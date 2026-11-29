@@ -15,6 +15,7 @@ import "../../../core/legal/terms_screen.dart";
 import "../../../core/widgets/calendar_sync_section.dart";
 import "../../../core/widgets/blocked_users_screen.dart";
 import "../../../core/widgets/delete_account_screen.dart";
+import "../../../core/notifications/ios_preview_tip.dart";
 import "../../../core/notifications/push_prompt.dart";
 import "../../../core/widgets/change_password_form.dart";
 import "../../../core/widgets/widgets.dart";
@@ -29,11 +30,13 @@ import "client_visits_section.dart";
 import "membership_hub_screen.dart";
 import "payment_details_section.dart";
 import "../../../core/utils/phone_guard.dart";
+import "../sms/sms_opt_in_prompt.dart";
 
 /// Mirrors ProfileSettingsScreen.jsx, trimmed to the rows that don't need
 /// Stripe/2FA/the full intake questionnaire: Edit Profile (name/email/
 /// phone/city), Access Hub (reuses MembershipHubScreen), Merit Badges, a disabled Payment
-/// Details row, and a "coming soon" notification-preferences row. The
+/// Details row, and a Notifications row that opens the App notifications +
+/// Text messages (SMS) switches. The
 /// Two-Factor row is skipped entirely since it's gated behind a platform
 /// setting that defaults to "off".
 class ProfileSettingsScreen extends ConsumerStatefulWidget {
@@ -263,12 +266,16 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.line)),
               ),
-              child:           _SettingRow(
-            icon: LucideIcons.bell,
-            label: "Notifications",
-            detail: ref.watch(pushNoticeProvider).authorized ? "On" : "Off",
-            onTap: () => ref.read(pushNoticeProvider.notifier).enable(),
-          ),
+              child: _SettingRow(
+                icon: LucideIcons.bell,
+                label: "Notifications",
+                detail: notificationsRowDetail(
+                  pushOptIn: info.pushOptIn,
+                  pushAllowedOnDevice: ref.watch(pushNoticeProvider).authorized,
+                  smsOptIn: info.smsOptIn,
+                ),
+                onTap: () => setState(() => _section = "notifications"),
+              ),
             ),
           ),
 
@@ -318,6 +325,21 @@ String membershipStatusLabel(
   List<Booking> bookings,
 ) {
   return "${sessionsRemainingBalance(info, plan, bookings)}";
+}
+
+/// One-line summary under the Notifications row. App notifications only
+/// count as on when the switch is on and the phone allows them.
+String notificationsRowDetail({
+  required bool pushOptIn,
+  required bool pushAllowedOnDevice,
+  required bool smsOptIn,
+}) {
+  final app = !pushOptIn
+      ? "off"
+      : pushAllowedOnDevice
+          ? "on"
+          : "off in phone settings";
+  return "App notifications $app · Texts ${smsOptIn ? "on" : "off"}";
 }
 
 Widget _profileLayout({required bool wide, required List<Widget> children}) {
@@ -427,6 +449,12 @@ class _SettingRow extends StatelessWidget {
 /// notifications and SMS, both on by default. Email notifications (plan
 /// assigned, milestones, payment receipts) are transactional, not marketing,
 /// so they aren't gated behind a toggle here.
+/// Shown on the Text messages card only when the profile had replied STOP.
+const kSmsRestartNote =
+    "You texted STOP to ONE Fitness before. After turning texts on, also text "
+    "START to the ONE Fitness number (the one our texts come from), or your "
+    "carrier will keep blocking them.";
+
 class _NotificationPreferencesSection extends ConsumerStatefulWidget {
   const _NotificationPreferencesSection({required this.onBack});
   final VoidCallback onBack;
@@ -438,16 +466,47 @@ class _NotificationPreferencesSection extends ConsumerStatefulWidget {
 class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPreferencesSection> {
   bool _saving = false;
 
+  /// True when the profile had replied STOP (profiles.sms_opted_out) when
+  /// this screen opened. Turning texts back on here clears our flag, but
+  /// Twilio keeps blocking the number until the person texts START, so they
+  /// get a short note.
+  bool _wasOptedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SupabaseService.mySmsOptedOut().then((optedOut) {
+      if (mounted && optedOut) setState(() => _wasOptedOut = true);
+    });
+  }
+
+  /// On records consent the same way the opt-in prompt does: the exact
+  /// disclosure on this screen, and it clears a previous STOP. Off is a
+  /// decline.
   Future<void> _toggle(bool value) => _save(() async {
         final info = ref.read(clientInfoProvider);
-        await SupabaseService.updateSmsOptIn(info.id, value);
+        if (value) {
+          final signedIn = SupabaseService.currentUser?.id ?? info.id;
+          final saved = await SupabaseService.recordSmsConsent(signedIn);
+          if (!saved) throw StateError("sms consent not saved");
+        } else {
+          await SupabaseService.updateSmsOptIn(info.id, false);
+        }
         ref.read(clientInfoProvider.notifier).update((c) => c.copyWith(smsOptIn: value));
+        try {
+          await ref.read(smsOptInPromptProvider.notifier).refresh();
+        } catch (_) {}
       });
 
+  /// Turning app notifications on also asks the phone for permission (or
+  /// opens this app's Settings page if it was refused before).
   Future<void> _togglePush(bool value) => _save(() async {
         final info = ref.read(clientInfoProvider);
         await SupabaseService.updatePushOptIn(info.id, value);
         ref.read(clientInfoProvider.notifier).update((c) => c.copyWith(pushOptIn: value));
+        if (value && !kIsWeb && mounted) {
+          await requestPushThenIosTip(context, () => ref.read(pushNoticeProvider.notifier).enable());
+        }
       });
 
   Future<void> _save(Future<void> Function() write) async {
@@ -467,6 +526,7 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
   @override
   Widget build(BuildContext context) {
     final info = ref.watch(clientInfoProvider);
+    final pushNotice = ref.watch(pushNoticeProvider);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -489,6 +549,7 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
                             : "Booking confirmations, reminders, messages from your coach and other updates on this phone.",
                         style: TextStyle(fontSize: 12, color: AppColors.mute),
                       ),
+                      const IosPreviewTipNote(),
                     ],
                   ),
                 ),
@@ -500,6 +561,20 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
               ],
             ),
           ),
+          if (!kIsWeb && info.pushOptIn && pushNotice.known && !pushNotice.authorized)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: GestureDetector(
+                onTap: () => requestPushThenIosTip(
+                  context,
+                  () => ref.read(pushNoticeProvider.notifier).enable(),
+                ),
+                child: Text(
+                  "Notifications are turned off in your phone's settings. Tap to open them.",
+                  style: TextStyle(fontSize: 12, color: AppColors.gold),
+                ),
+              ),
+            ),
           const SizedBox(height: 10),
           // The SMS opt-in, worded to satisfy carrier review for A2P 10DLC:
           // who is texting, what about, how often, that rates may apply, and
@@ -522,6 +597,23 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
                     ),
                   ],
                 ),
+                if (_wasOptedOut) ...[
+                  const SizedBox(height: 2),
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.gold.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.45)),
+                    ),
+                    child: Text(
+                      kSmsRestartNote,
+                      style: TextStyle(fontSize: 12, color: AppColors.txt, height: 1.4),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 2),
                 Text(
                   kSmsConsentLabel,

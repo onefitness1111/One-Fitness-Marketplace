@@ -8,6 +8,7 @@ import "../../../core/chat/unread_chat.dart";
 import "../../../core/legal/sms_opt_in_prompt.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/push_service.dart";
+import "../../../core/notifications/ios_preview_tip.dart";
 import "../../../core/session/login_prompts.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -374,7 +375,9 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     await LoginPrompts.whenDashboardReady();
     if (!mounted) return;
     await runLoginPromptSequence(
-      requestNotifications: PushService.registerForCurrentUser,
+      // iOS: right after they allow notifications, a one-time lock-screen
+      // previews tip.
+      requestNotifications: () => requestPushThenIosTip(context, PushService.registerForCurrentUser),
       waiverNeeded: () {
         if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return false;
         final person = ref.read(clientInfoProvider);
