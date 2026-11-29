@@ -6,6 +6,7 @@ import "package:shared_preferences/shared_preferences.dart";
 import "package:app_settings/app_settings.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
+import "ios_preview_tip.dart";
 import "push_service.dart";
 
 const _snoozeKey = "push_banner_hide_until";
@@ -92,7 +93,9 @@ class TurnOnNotificationsBanner extends ConsumerWidget {
           side: BorderSide(color: AppColors.line),
         ),
         child: InkWell(
-          onTap: gateLoginTap(() => ref.read(pushNoticeProvider.notifier).enable()),
+          onTap: gateLoginTap(
+            () => requestPushThenIosTip(context, () => ref.read(pushNoticeProvider.notifier).enable()),
+          ),
           borderRadius: BorderRadius.circular(12),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
@@ -127,7 +130,9 @@ class PushOffHint extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: GestureDetector(
-        onTap: gateLoginTap(() => ref.read(pushNoticeProvider.notifier).enable()),
+        onTap: gateLoginTap(
+          () => requestPushThenIosTip(context, () => ref.read(pushNoticeProvider.notifier).enable()),
+        ),
         child: Text(
           "Notifications are off. Tap to turn them on.",
           style: TextStyle(fontSize: 12, color: AppColors.mute),
