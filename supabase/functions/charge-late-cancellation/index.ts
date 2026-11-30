@@ -1,5 +1,7 @@
 // Takes the cancel fee while the booking still exists.
 // Outside 12 hours: nothing. Inside 12 hours: $15. Inside 4 hours: $25.
+// Once the session's start time has passed: nothing. Nothing while the
+// client is frozen, and never for the exempt client.
 // The session is not used. The client is told either way when money moves.
 //
 // Proposed. Not deployed until you deploy this function.
@@ -7,6 +9,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireCoachPermission } from "../_shared/coachPermissions.ts";
 import { collectSessionFee } from "../_shared/sessionFee.ts";
+import { isFeeExempt } from "../_shared/feeExempt.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -35,6 +38,12 @@ serve(async (req) => {
     if (!allowed) throw new Error("You can't cancel that session.");
     // A client cancelling their own session is not a staff action. A coach needs the fee switch.
     if (user.id !== booking.client_id) await requireCoachPermission(admin, user.id, String(role), "charge_fees");
+
+    if (isFeeExempt(booking.client_id)) {
+      return new Response(JSON.stringify({ charged: false, feeCents: 0, kind: "skipped", skipped: true, reason: "exempt" }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
 
     const result = await collectSessionFee(admin, bookingId, "cancel", false);
     return new Response(JSON.stringify(result), {
