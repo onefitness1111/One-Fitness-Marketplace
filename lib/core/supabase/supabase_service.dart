@@ -61,6 +61,7 @@ import "../../data/models/squad.dart";
 import "../../data/models/squad_chat_message.dart";
 import "../../data/models/trainer.dart";
 import "../../data/models/trainer_note.dart";
+import "../payments/balance_breakdown.dart";
 import "../payments/outstanding_balance.dart";
 import "../../data/models/waitlist_entry.dart";
 import "../../data/models/waiver_doc.dart";
@@ -4198,6 +4199,19 @@ class SupabaseService {
   /// read every client. No card number and no billing address.
   static Future<List<dynamic>> loadClientLedger(String clientId) =>
       _rpcList("client_ledger_for", {"p_client": clientId});
+
+  /// Every item that adds up to this client's account balance.
+  /// Coach names only. No legal name, phone, address, or Stripe id.
+  static Future<List<BalanceBreakdownItem>> loadBalanceBreakdown(String clientId) async {
+    final rows = await _rpcList("client_balance_breakdown_for", {"p_client": clientId});
+    final items = <BalanceBreakdownItem>[];
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final item = balanceItemFromRow(raw);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
 
   /// Whether Stripe has a card saved for this client. Null when the lookup
   /// did not answer. The preview never includes the full card number.
