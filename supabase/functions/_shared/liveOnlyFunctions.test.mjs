@@ -33,19 +33,14 @@ test("no secrets or env values were copied in", () => {
 });
 
 test("no copied function assigns or reads a coach assignment (primary_trainer_id)", () => {
-  // delete-account / delete-coach-account only CLEAR the column so a deleted
-  // coach leaves no dangling reference (the FK is NO ACTION).
-  const clearOnly = new Set(["delete-account", "delete-coach-account"]);
+  // Including delete-account / delete-coach-account: the old column's FK is
+  // ON DELETE SET NULL, so deletion never has to clear it by hand.
   for (const slug of LIVE_ONLY) {
-    const src = code(`${slug}/index.ts`);
-    if (clearOnly.has(slug)) {
-      for (const m of src.matchAll(/primary_trainer_id[^\n]*/g)) {
-        assert.match(m[0], /primary_trainer_id: null|\.eq\("primary_trainer_id"/, `${slug}: ${m[0]}`);
-      }
-      continue;
-    }
-    assert.doesNotMatch(src, /primary_trainer_id|primaryTrainerId/, slug);
+    assert.doesNotMatch(code(`${slug}/index.ts`), /primary_trainer_id|primaryTrainerId/, slug);
   }
+  const fk = readFileSync(new URL("../../migrations/20261130150000_primary_trainer_fk_set_null.sql", import.meta.url), "utf8");
+  assert.match(fk, /on delete set null/);
+  assert.doesNotMatch(fk.replace(/^--.*$/gm, ""), /drop column|update public\.clients/i);
 });
 
 test("TCPA: nothing texts a client without an explicit opt-in", () => {

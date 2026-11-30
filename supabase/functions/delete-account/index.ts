@@ -227,7 +227,8 @@ serve(async (req) => {
     await admin.from("device_tokens").delete().eq("profile_id", uid);
     if (isCoach) {
       await admin.from("coach_merit_badges").delete().eq("trainer_id", uid);
-      await admin.from("clients").update({ primary_trainer_id: null }).eq("primary_trainer_id", uid);
+      // Clients are not assigned to a coach. The old assignment column is
+      // ON DELETE SET NULL (migration 20261130150000), so it is not touched here.
       await admin.from("clients").update({ referred_by_trainer_id: null }).eq("referred_by_trainer_id", uid);
     }
 
