@@ -2,12 +2,16 @@
 // Early cancel is free. Late cancel follows the clock and gives the session
 // back. A no-show is $25 and the session is used (the attendance mark
 // already did that; this function does not change the session count).
+// Only for a session dated today (Pacific); a late cancel may also be for
+// an upcoming day. Never for a session from an earlier day, never while the
+// client is frozen, and never for the exempt client.
 //
 // Proposed. Not deployed until you deploy this function.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireCoachPermission } from "../_shared/coachPermissions.ts";
 import { collectSessionFee } from "../_shared/sessionFee.ts";
+import { isFeeExempt } from "../_shared/feeExempt.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -34,6 +38,13 @@ serve(async (req) => {
       throw new Error("Only a coach or the owner can mark attendance.");
     }
     await requireCoachPermission(admin, user.id, String(me.role), "charge_fees");
+
+    const { data: booking } = await admin.from("bookings").select("client_id").eq("id", bookingId).maybeSingle();
+    if (isFeeExempt(booking?.client_id)) {
+      return new Response(JSON.stringify({ charged: false, feeCents: 0, kind: "skipped", skipped: true, reason: "exempt" }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
 
     const result = await collectSessionFee(admin, bookingId, "attendance", body.skipNotice === true);
     return new Response(JSON.stringify(result), {
