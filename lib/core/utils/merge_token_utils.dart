@@ -198,6 +198,37 @@ bool isCurrentSignature(SignedDocument sig, WaiverDoc doc) => sig.docId == doc.i
 /// the membership slot: a package bought alongside a membership never takes
 /// that slot, so checking it alone silently excused that package's contract
 /// from both the prompt and the booking gate.
+/// Combines signatures from `client_records.data.signatures` with the
+/// authoritative `waiver_signatures` rows. A later copy with a document
+/// version hash wins, so a table row can fill in a blob entry that was
+/// missing one.
+List<SignedDocument> mergeSignedDocuments(
+  List<SignedDocument> fromRecord,
+  List<SignedDocument> fromTable,
+) {
+  final byDoc = <String, SignedDocument>{};
+  void put(SignedDocument sig) {
+    final key = (sig.docId != null && sig.docId!.isNotEmpty)
+        ? sig.docId!
+        : sig.id;
+    if (key.isEmpty) return;
+    final existing = byDoc[key];
+    final incomingHasHash = (sig.documentVersionHash ?? "").isNotEmpty;
+    final existingHasHash = (existing?.documentVersionHash ?? "").isNotEmpty;
+    if (existing == null || (incomingHasHash && !existingHasHash)) {
+      byDoc[key] = sig;
+    }
+  }
+
+  for (final sig in fromRecord) {
+    put(sig);
+  }
+  for (final sig in fromTable) {
+    put(sig);
+  }
+  return byDoc.values.toList();
+}
+
 List<WaiverDoc> outstandingWaivers({
   required List<WaiverDoc> allDocs,
   required List<SignedDocument> signatures,

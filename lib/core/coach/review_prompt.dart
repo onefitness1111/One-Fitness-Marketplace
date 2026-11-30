@@ -34,6 +34,9 @@ class ReviewDeferral {
   final String? deferredOn;
 }
 
+DateTime? sessionEndWallUtc(CheckedInSession session) =>
+    _sessionEndWallUtc(session);
+
 DateTime? _sessionEndWallUtc(CheckedInSession session) {
   final parts = session.date.split("-");
   if (parts.length != 3) return null;
@@ -44,6 +47,30 @@ DateTime? _sessionEndWallUtc(CheckedInSession session) {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   final dur = session.durationMin > 0 ? session.durationMin : 60;
   return DateTime.utc(year, month, day, 0, session.slot + dur);
+}
+
+/// True when this booked session's start plus duration is already in the past
+/// in Pacific time.
+bool sessionEnded(CheckedInSession session, {DateTime? now}) {
+  final wait = timeUntilSessionEnd(session, now: now);
+  return wait != null && wait <= Duration.zero;
+}
+
+/// How long until this booked session ends, in Pacific wall time.
+/// Zero or negative means it has already ended. Null if the date is bad.
+Duration? timeUntilSessionEnd(CheckedInSession session, {DateTime? now}) {
+  final end = _sessionEndWallUtc(session);
+  if (end == null) return null;
+  final wall = pacificWallNow(now);
+  final wallUtc = DateTime.utc(
+    wall.year,
+    wall.month,
+    wall.day,
+    wall.hour,
+    wall.minute,
+    wall.second,
+  );
+  return end.difference(wallUtc);
 }
 
 /// The newest own checked-in, uncancelled session that finished in Pacific
@@ -105,4 +132,74 @@ Set<String> ratedBookingIds(dynamic rows) {
       else if (row is Map && row["booking_id"] != null)
         row["booking_id"].toString(),
   };
+}
+
+
+/// Result of deciding whether to ask for a review on this open or tick.
+class ReviewPromptDecision {
+  const ReviewPromptDecision({
+    required this.askId,
+    required this.considered,
+    required this.firstOpenAfterUpdate,
+  });
+
+  /// Booking to prompt, if any.
+  final String? askId;
+
+  /// Ended booking ids that must be persisted so they are not asked again.
+  final Set<String> considered;
+
+  /// True on the very first launch of this prompt logic for the client.
+  final bool firstOpenAfterUpdate;
+}
+
+/// Decides whether to ask for a review, and which ended sessions to remember.
+///
+/// [storedConsidered] is null on the very first launch after this update.
+/// That open records every session that has already ended and does not ask
+/// about those older sessions. The store-update time is not available, so
+/// the first open of the new code is the seed moment: sessions that already
+/// ended by then are skipped and never asked. Later opens ask once for a
+/// booked session that ended after that seed — including one that ended
+/// while the app was closed — then remember it so a later open does not
+/// ask again. A reviewed session, or one the client tapped Not today on,
+/// is never asked. A logged workout does not figure into this decision.
+ReviewPromptDecision reviewPromptOnOpen({
+  required List<CheckedInSession> checkedIn,
+  required Set<String> reviewedBookingIds,
+  required List<ReviewDeferral> deferrals,
+  required Set<String>? storedConsidered,
+  String? currentClientId,
+  DateTime? now,
+}) {
+  final ended = <String>{};
+  for (final session in checkedIn) {
+    if (session.bookingId.isEmpty) continue;
+    if (currentClientId != null && session.clientId != currentClientId) continue;
+    if (session.cancelled || session.attendanceStatus != "checked-in") continue;
+    if (sessionEnded(session, now: now)) ended.add(session.bookingId);
+  }
+
+  if (storedConsidered == null) {
+    return ReviewPromptDecision(
+      askId: null,
+      considered: ended,
+      firstOpenAfterUpdate: true,
+    );
+  }
+
+  final dismissed = {for (final row in deferrals) row.bookingId};
+  final skip = {...storedConsidered, ...reviewedBookingIds, ...dismissed};
+  final askId = nextSessionToRate(
+    checkedIn: checkedIn,
+    reviewedBookingIds: skip,
+    deferrals: deferrals,
+    currentClientId: currentClientId,
+    now: now,
+  );
+  return ReviewPromptDecision(
+    askId: askId,
+    considered: {...storedConsidered, ...ended},
+    firstOpenAfterUpdate: false,
+  );
 }
