@@ -36,7 +36,7 @@ serve(async (req) => {
       name, firstName, lastName, email, phone, city, birthday,
       password: chosenPassword, photo, coachCode,
     } = await req.json();
-    // primaryTrainerId from older app builds is ignored: clients are never
+    // A coach id sent by older app builds is ignored: clients are never
     // assigned to a coach (no primary_trainer_id). Every coach and the owner
     // see every client.
     const cleanFirst = String(firstName ?? "").trim();

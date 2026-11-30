@@ -3,19 +3,19 @@
 // profile". The old deleteTrainerRow path only ever removed the `trainers`
 // row, leaving `profiles`, the Supabase Auth account, and every reference
 // to this coach fully intact — which both breaks re-signup with the same
-// email and leaves clients with a dangling `primary_trainer_id`/
-// `referred_by_trainer_id` pointing at a coach who no longer exists (silent
-// invisibility under a coach-scoped roster — see Delete/Archive audit).
+// email and leaves clients with a dangling `referred_by_trainer_id`
+// pointing at a coach who no longer exists.
 // This function does the full, irreversible job in one authorized call:
 //   1. Null out "who did this" audit columns that point at this coach on
 //      OTHER people's rows (never delete someone else's data just because
 //      this coach once acted on it).
 //   2. Delete this coach's own subject-of-record rows that a plain
 //      `profiles` cascade can't reach (NO ACTION FKs).
-//   3. Clear the dangling primary_trainer_id/referred_by_trainer_id on
-//      every client who pointed at this coach — both a NO ACTION FK (would
-//      otherwise reject the delete outright) and the actual fix for the
-//      "invisible under own-scoped roster" gap.
+//   3. Clear the dangling referred_by_trainer_id on every client this
+//      coach referred (a NO ACTION FK that would otherwise reject the
+//      delete). Clients are not assigned to a coach, so nothing here reads
+//      or writes the old coach-assignment column; its foreign key is
+//      ON DELETE SET NULL (migration 20261130150000) until it is dropped.
 //   4. Delete the Supabase Auth user itself via the GoTrue Admin REST API
 //      (same call shape as admin-reset-mfa) — this CASCADEs profiles ->
 //      trainers -> bookings (trainer_id), blocked_time (trainer_id),
@@ -73,10 +73,8 @@ serve(async (req) => {
     await admin.from("coach_merit_badges").delete().eq("trainer_id", trainerId);
     await admin.from("coach_pr_events").delete().eq("trainer_id", trainerId);
 
-    // 3. Clear the dangling trainer reference on every client who pointed
-    // at this coach — required both to satisfy the NO ACTION FK and to fix
-    // the "client invisible under own-scoped roster" gap.
-    await admin.from("clients").update({ primary_trainer_id: null }).eq("primary_trainer_id", trainerId);
+    // 3. Clear the referral link on every client this coach referred
+    // (NO ACTION FK). Access never depends on a coach assignment.
     await admin.from("clients").update({ referred_by_trainer_id: null }).eq("referred_by_trainer_id", trainerId);
 
     // 4. Delete the Auth account — cascades profiles -> trainers ->
