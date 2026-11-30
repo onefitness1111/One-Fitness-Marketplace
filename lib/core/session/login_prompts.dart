@@ -2,6 +2,8 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 
+import "prompt_data.dart";
+
 /// Notification permission, then the waiver, on the first tap after login.
 ///
 /// A scroll never calls [claim]. Buttons do. The first one wins and the
@@ -68,6 +70,7 @@ class LoginPrompts {
     _handler = null;
     finishDashboardLoad();
     _ready = Future<void>.value();
+    PromptData.reset();
   }
 }
 

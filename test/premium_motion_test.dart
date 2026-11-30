@@ -32,6 +32,21 @@ void main() {
     );
   });
 
+  test(
+    "opening the app baselines existing workouts and does not replay them",
+    () {
+      final open = baselineWorkoutComplete(
+        logs: const [
+          LoggedWorkout(id: "a", loggedAt: "2026-01-01", didWork: true),
+          LoggedWorkout(id: "b", loggedAt: "2026-02-01", didWork: true),
+        ],
+        storedSeen: ["a"],
+      );
+      expect(open.showId, isNull);
+      expect(open.seen, containsAll(["a", "b"]));
+    },
+  );
+
   test("old workouts are seeded as seen, and a new one shows once", () {
     final first = nextWorkoutComplete(
       logs: const [LoggedWorkout(id: "a", loggedAt: "2026-01-01", didWork: true)],

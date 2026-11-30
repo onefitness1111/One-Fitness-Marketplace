@@ -12,14 +12,36 @@ class WorkoutCompleteDecision {
   /// Null when nothing should be shown.
   final String? showId;
 
-  /// The seen list to store. Includes a first-run seed of every existing id.
+  /// The seen list to store.
   final List<String> seen;
   final bool seeded;
 }
 
-/// The next time the client opens the app, show the newest finished workout
-/// they have not tapped Done on. The first time this runs, existing workouts
-/// are marked seen so old history does not replay.
+List<String> _workedIds(List<LoggedWorkout> logs) => [
+  for (final log in logs)
+    if (log.didWork && log.id.isNotEmpty) log.id,
+];
+
+/// On app open, remember every workout already on the record and show
+/// nothing. A finished workout must not replay when the app is launched.
+WorkoutCompleteDecision baselineWorkoutComplete({
+  required List<LoggedWorkout> logs,
+  required List<String>? storedSeen,
+}) {
+  final ids = _workedIds(logs);
+  if (storedSeen == null) {
+    return WorkoutCompleteDecision(showId: null, seen: ids, seeded: true);
+  }
+  final seen = <String>{...storedSeen, ...ids};
+  return WorkoutCompleteDecision(
+    showId: null,
+    seen: seen.toList(),
+    seeded: seen.length != storedSeen.length,
+  );
+}
+
+/// After the launch baseline, a newly logged workout may show its summary
+/// once, immediately. It is not shown again on a later open.
 WorkoutCompleteDecision nextWorkoutComplete({
   required List<LoggedWorkout> logs,
   required List<String>? storedSeen,

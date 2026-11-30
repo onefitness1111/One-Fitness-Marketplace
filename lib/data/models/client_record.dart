@@ -14,6 +14,7 @@ import "session_feedback.dart";
 import "signature.dart";
 import "trainer_note.dart";
 import "workout_log.dart";
+import "../../core/utils/merge_token_utils.dart" show mergeSignedDocuments;
 
 /// Mirrors the per-client record loaded via sb.loadClientRecord (App.jsx
 /// `clientRecords`) — trimmed to what the dashboard / calendar need.
@@ -256,6 +257,11 @@ class ClientRecord {
 
   /// Merges the home-read slice into an existing record so a late or
   /// background home refresh never wipes Plans, Log Progress, or comms.
+  /// Adds authoritative waiver_signatures rows without dropping ones already
+  /// on the record.
+  ClientRecord mergeSignaturesFrom(List<SignedDocument> extra) =>
+      copyWith(signatures: mergeSignedDocuments(signatures, extra));
+
   ClientRecord mergeHomeFrom(ClientRecord home) => copyWith(
         id: id.isEmpty && home.id.isNotEmpty ? home.id : null,
         habits: home.habits,
@@ -264,7 +270,7 @@ class ClientRecord {
         tourSeenDashboard: home.tourSeenDashboard,
         tourSeenDrawer: home.tourSeenDrawer,
         intake: home.intake,
-        signatures: home.signatures,
+        signatures: mergeSignedDocuments(home.signatures, signatures),
         workoutLogs: home.workoutLogs,
         loggedDates: home.loggedDates,
         adoptedSignatureImage: home.adoptedSignatureImage,

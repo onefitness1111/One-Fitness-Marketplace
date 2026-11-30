@@ -10,6 +10,7 @@ import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/push_service.dart";
 import "../../../core/notifications/ios_preview_tip.dart";
 import "../../../core/session/login_prompts.dart";
+import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/web/portal_layout.dart";
@@ -170,6 +171,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   @override
   void initState() {
     super.initState();
+    PromptData.ready.addListener(_onPromptDataReady);
     // Each time the client area opens (a sign-in), start on Dashboard with
     // an empty history — the previous session's trail must not resurface.
     _smsPromptOpens = SmsOptInPromptBus.opens.listen((_) {
@@ -180,6 +182,10 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       ref.read(clientScreenProvider.notifier).reset();
       if (SmsOptInPromptBus.takePending()) _openSmsPromptFromPush();
     });
+  }
+
+  void _onPromptDataReady() {
+    if (mounted) setState(() {});
   }
 
   /// A tapped push opens the opt-in sheet. "Not now" on the card does not
@@ -275,6 +281,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   /// True while the prompt is still due this session — keeps the tour from
   /// opening underneath it in the very frame it's about to appear.
   bool get _waiverPromptPending {
+    if (!PromptData.ready.value) return false;
     if (!_waiverPromptArmed) return false;
     if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return false;
     final info = ref.read(clientInfoProvider);
@@ -287,6 +294,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   }
 
   Future<void> _maybePromptWaiver(String screen, void Function(String) go) async {
+    if (!PromptData.ready.value) return;
     if (!_waiverPromptArmed || _waiverPromptOpen || screen != "dashboard") return;
     if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return;
     final info = ref.read(clientInfoProvider);
@@ -348,6 +356,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
 
   void _syncDashboardTour(String screen, bool tourSeenDashboard) {
     final shouldShow = screen == "dashboard" &&
+        PromptData.ready.value &&
         !tourSeenDashboard &&
         _dashboardTourArmed &&
         !_waiverPromptOpen &&
@@ -373,6 +382,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
 
   Future<void> _runFirstTap(void Function(String) go) async {
     await LoginPrompts.whenDashboardReady();
+    await PromptData.whenReady();
     if (!mounted) return;
     await runLoginPromptSequence(
       // iOS: right after they allow notifications, a one-time lock-screen
@@ -411,6 +421,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
 
   @override
   void dispose() {
+    PromptData.ready.removeListener(_onPromptDataReady);
     _smsPromptOpens?.cancel();
     _dashboardTourEntry?.remove();
     super.dispose();
@@ -484,6 +495,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       // waiver. Until that tap, neither the waiver nor the tour covers the
       // dashboard. A scroll does not count as that tap.
       if (LoginPrompts.armed || LoginPrompts.holding) return;
+      if (!PromptData.ready.value) return;
       // The waiver question comes first; the tour waits until it's answered.
       _maybePromptWaiver(screen, go);
       _syncDashboardTour(screen, client.tourSeenDashboard);
@@ -901,8 +913,9 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
     // mount, removed in dispose() whichever way the Drawer closes (Skip/
     // Got it, swipe-to-dismiss, tapping outside, or the back button).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !ref.read(clientRecordProvider).tourSeenDrawer)
-        _showTour();
+      if (!mounted) return;
+      if (!PromptData.ready.value) return;
+      if (!ref.read(clientRecordProvider).tourSeenDrawer) _showTour();
     });
   }
 

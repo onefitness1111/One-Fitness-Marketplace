@@ -335,13 +335,18 @@ void main() {
 
     final deferred = <ReviewDeferral>[];
     var loadCalls = 0;
+    // 10:30 AM PT — session still in progress, so a launch must not ask.
+    var now = DateTime.utc(2026, 11, 24, 18, 30);
+    final tick = ChangeNotifier();
+    addTearDown(tick.dispose);
 
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
         home: SessionRatingHost(
           currentClientId: "c1",
-          now: () => nowPt2pm,
+          now: () => now,
+          recheck: tick,
           loadState: () async {
             loadCalls++;
             return (reviewed: <String>{}, deferred: List<ReviewDeferral>.from(deferred));
@@ -353,8 +358,11 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    expect(find.byType(SessionRatingCard), findsNothing);
 
-    expect(loadCalls, 1);
+    now = nowPt2pm;
+    tick.notifyListeners();
+    await tester.pumpAndSettle();
     expect(find.byType(SessionRatingCard), findsOneWidget);
 
     await tester.tap(find.text("Not today"));
@@ -363,7 +371,9 @@ void main() {
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(loadCalls, 2);
+    // Resume rechecks once in case a session ended in the background,
+    // but a dismissed session must not appear again.
+    expect(loadCalls, 3);
     expect(find.byType(SessionRatingCard), findsNothing);
   });
 
@@ -389,12 +399,17 @@ void main() {
     final reviewed = <String>{};
     var failNextSubmit = true;
 
+    var now = DateTime.utc(2026, 11, 24, 18, 30);
+    final tick = ChangeNotifier();
+    addTearDown(tick.dispose);
+
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
         home: SessionRatingHost(
           currentClientId: "c1",
-          now: () => nowPt2pm,
+          now: () => now,
+          recheck: tick,
           loadState: () async => (reviewed: Set<String>.from(reviewed), deferred: const <ReviewDeferral>[]),
           submitReview: ({required bookingId, required trainerId, required stars, body}) async {
             if (failNextSubmit) {
@@ -405,6 +420,11 @@ void main() {
         ),
       ),
     ));
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionRatingCard), findsNothing);
+
+    now = nowPt2pm;
+    tick.notifyListeners();
     await tester.pumpAndSettle();
 
     expect(find.byType(SessionRatingCard), findsOneWidget);

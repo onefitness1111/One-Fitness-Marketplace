@@ -8,14 +8,17 @@ import "../../../core/motion/pr_bus.dart";
 import "../../../core/motion/pr_celebration.dart";
 import "../../../core/motion/pr_logic.dart";
 import "../../../core/motion/workout_complete_gate.dart";
+import "../../../core/session/prompt_data.dart";
 import "../../../core/motion/workout_complete_screen.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/workout_logging.dart";
+import "../../../data/models/client_record.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/providers/client_providers.dart";
 
-/// Client-only overlays: a live PR, then a finished-workout summary the next
-/// time the app is open. Neither waits on the other to load the shell.
+/// Client-only overlays: a live PR, then a finished-workout summary shown
+/// once, immediately after that workout is logged. It is never replayed
+/// when the app is opened later.
 class ClientMoments extends ConsumerStatefulWidget {
   const ClientMoments({super.key});
 
@@ -33,9 +36,10 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PrBus.instance.flash.addListener(_onFlash);
+    PromptData.ready.addListener(_onPromptReady);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _watchLive();
-      unawaited(_checkComplete());
+      unawaited(_baselineComplete());
     });
   }
 
@@ -43,6 +47,7 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     PrBus.instance.flash.removeListener(_onFlash);
+    PromptData.ready.removeListener(_onPromptReady);
     final channel = _live;
     if (channel != null) {
       try {
@@ -54,7 +59,7 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_checkComplete());
+    // A finished workout is not replayed when the app comes back.
   }
 
   void _onFlash() {
@@ -106,30 +111,58 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
     }
   }
 
-  Future<void> _checkComplete() async {
-    if (_checking || _completeId != null) return;
+  bool _baselined = false;
+  List<String> _seenIds = const [];
+
+  void _onPromptReady() {
+    if (PromptData.ready.value) unawaited(_baselineComplete());
+  }
+
+  List<LoggedWorkout> _logged(List<WorkoutLogEntry> logs) => [
+    for (final log in logs)
+      LoggedWorkout(
+        id: log.id,
+        loggedAt: log.loggedAt ?? log.date,
+        didWork: _didWork(log),
+      ),
+  ];
+
+  /// Remember every workout already on the record when the shell is ready.
+  /// Nothing is shown. This is what stops a stale summary from replaying
+  /// on launch.
+  Future<void> _baselineComplete() async {
+    if (_checking || _baselined) return;
+    if (!PromptData.ready.value) return;
     final id = ref.read(clientInfoProvider).id;
     if (id.isEmpty) return;
     _checking = true;
     try {
       final stored = await SupabaseService.loadWorkoutCompleteSeen(id);
-      final logs = ref.read(clientRecordProvider).workoutLogs;
-      final decision = nextWorkoutComplete(
-        logs: [
-          for (final log in logs)
-            LoggedWorkout(id: log.id, loggedAt: log.loggedAt ?? log.date, didWork: _didWork(log)),
-        ],
+      final decision = baselineWorkoutComplete(
+        logs: _logged(ref.read(clientRecordProvider).workoutLogs),
         storedSeen: stored,
       );
+      _seenIds = decision.seen;
+      _baselined = true;
       if (decision.seeded) {
         await SupabaseService.saveWorkoutCompleteSeen(id, decision.seen);
       }
-      if (!mounted) return;
-      if (decision.showId != null) setState(() => _completeId = decision.showId);
     } catch (_) {
+      _baselined = true;
     } finally {
       _checking = false;
     }
+  }
+
+  /// A workout just logged in this sitting may show its summary once.
+  void _onLogsChanged(List<WorkoutLogEntry> logs) {
+    if (!_baselined || _completeId != null) return;
+    final decision = nextWorkoutComplete(
+      logs: _logged(logs),
+      storedSeen: _seenIds,
+    );
+    if (decision.showId == null) return;
+    setState(() => _completeId = decision.showId);
   }
 
   Future<void> _done() async {
@@ -138,13 +171,22 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
     setState(() => _completeId = null);
     if (id.isEmpty || shown == null) return;
     try {
-      final stored = await SupabaseService.loadWorkoutCompleteSeen(id) ?? const <String>[];
-      await SupabaseService.saveWorkoutCompleteSeen(id, [...stored, shown]);
+      final stored = await SupabaseService.loadWorkoutCompleteSeen(id) ?? _seenIds;
+      final next = {...stored, shown}.toList();
+      _seenIds = next;
+      await SupabaseService.saveWorkoutCompleteSeen(id, next);
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<ClientRecord>(clientRecordProvider, (prev, next) {
+      final prevLogs = prev == null
+          ? const <WorkoutLogEntry>[]
+          : prev.workoutLogs;
+      if (!identical(prevLogs, next.workoutLogs))
+        _onLogsChanged(next.workoutLogs);
+    });
     final flash = PrBus.instance.flash.value;
     final completeId = _completeId;
     if (flash != null) {

@@ -8,6 +8,8 @@ import "../../core/live_log/live_log_sync.dart";
 import "../../core/legal/sms_opt_in_prompt.dart";
 import "../../core/notifications/push_service.dart";
 import "../../core/session/login_prompts.dart";
+import "../../core/session/prompt_data.dart";
+import "../../core/utils/tour_seen.dart";
 import "../../core/startup/launch_timing.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/utils/charges_due.dart";
@@ -28,6 +30,7 @@ import "../models/points_ledger_entry.dart";
 import "../models/squad.dart";
 import "../models/trainer.dart";
 import "../models/waiver_doc.dart";
+import "../models/waiver_signature_record.dart";
 import "client_providers.dart";
 import "platform_settings_provider.dart";
 import "role_provider.dart";
@@ -444,6 +447,8 @@ Future<void> loadAndSeedCoreData(
   final settingsF = _timed("settings", SupabaseService.fetchSettingsJson(), null);
   final waiverF = _timed("waivers", SupabaseService.fetchWaiverRows(), <Map<String, dynamic>>[]);
 
+  if (userId != null) PromptData.beginLoad();
+
   final cached = userId == null ? null : await _cachedScreen(userId);
   if (generation != _loadGeneration) return;
   if (cached != null) {
@@ -471,7 +476,10 @@ Future<void> loadAndSeedCoreData(
       cached.bookings,
       cached.records,
     );
-    if (ownId == _signedOut) return;
+    if (ownId == _signedOut) {
+      PromptData.reset();
+      return;
+    }
     LaunchTiming.markDashboardUsable("cached dashboard");
     LaunchQueryLog.note("warm open from cache for $userId; refresh in the background");
     final cachedRole = cached.profile?["role"] as String?;
@@ -597,6 +605,7 @@ Future<void> _openForRole({
     return;
   }
   if (role == "coach" || role == "owner") {
+    PromptData.markReadyViaStaff();
     await _openStaff(
       hold: hold,
       generation: generation,
@@ -610,6 +619,7 @@ Future<void> _openForRole({
     );
     return;
   }
+  PromptData.reset();
   LoginPrompts.finishDashboardLoad();
   LaunchTiming.markDashboardUsable("no profile");
 }
@@ -636,6 +646,11 @@ Future<void> _openClient({
     "home-record",
     SupabaseService.fetchRecordRowsOffMain(clientHomeRecordColumns, profileId: me),
     <Map<String, dynamic>>[],
+  );
+  final signaturesF = _timed(
+    "waiver-signatures",
+    SupabaseService.loadWaiverSignatures(clientId: me),
+    <WaiverSignatureRecord>[],
   );
   final clientRows = await clientF;
   final bookingRows = await bookingF;
@@ -666,13 +681,18 @@ Future<void> _openClient({
   if (homeRows != null) hold.details.set(true);
   if (clearSamples) {
     final ownId = _restoreSession(hold, profile, roster, const [], bookings, records);
-    if (ownId == _signedOut) return;
+    if (ownId == _signedOut) {
+      PromptData.reset();
+      return;
+    }
   } else {
     final homeRecord = records[me];
     if (homeRecord != null) {
       hold.ownRecord.update((existing) => existing.mergeHomeFrom(homeRecord));
     }
   }
+  _applyTourSeenFromClientRows(hold, clientRows, me);
+  unawaited(_applyWaiverSignatures(hold, signaturesF, generation));
   LoginPrompts.finishDashboardLoad();
   LaunchTiming.markDashboardUsable("client home");
   LaunchQueryLog.note("client home painted; rounds=${blockingSignInRounds("client")}");
@@ -788,7 +808,10 @@ Future<void> _openStaff({
   );
   if (clearSamples) {
     final ownId = _restoreSession(hold, profile, roster, trainers, bookings, const {});
-    if (ownId == _signedOut) return;
+    if (ownId == _signedOut) {
+      PromptData.reset();
+      return;
+    }
   }
   LoginPrompts.finishDashboardLoad();
   LaunchTiming.markDashboardUsable("staff home");
@@ -823,6 +846,46 @@ Future<void> _openStaff({
   )));
 }
 
+void _applyTourSeenFromClientRows(
+  _Hold hold,
+  List<Map<String, dynamic>> clientRows,
+  String me,
+) {
+  Map<String, dynamic>? row;
+  for (final r in clientRows) {
+    if (r["profile_id"]?.toString() == me) {
+      row = r;
+      break;
+    }
+  }
+  if (row == null) return;
+  final flags = tourSeenFromJson(row["tour_seen"] ?? row["tourSeen"]);
+  if (!flags.dashboard && !flags.drawer) return;
+  hold.ownRecord.update(
+    (r) => r.copyWith(
+      tourSeenDashboard: r.tourSeenDashboard || flags.dashboard,
+      tourSeenDrawer: r.tourSeenDrawer || flags.drawer,
+    ),
+  );
+}
+
+Future<void> _applyWaiverSignatures(
+  _Hold hold,
+  Future<List<WaiverSignatureRecord>> signaturesF,
+  int generation,
+) async {
+  try {
+    final rows = await signaturesF;
+    final docs = [for (final row in rows) row.toSignedDocument()];
+    if (docs.isNotEmpty) {
+      hold.ownRecord.update((r) => r.mergeSignaturesFrom(docs));
+    }
+  } catch (_) {
+  } finally {
+    if (generation == _loadGeneration) PromptData.signaturesLoaded();
+  }
+}
+
 void _applyWhenReady(
   _Hold hold,
   int generation,
@@ -838,6 +901,9 @@ void _applyWhenReady(
     if (generation != _loadGeneration) return;
     hold.waivers.setAll(SupabaseService.waiversFromRows(rows));
     _sectionInflight[GymSection.waivers] = Future<void>.value();
+    PromptData.waiversLoaded();
+  }).catchError((Object _) {
+    if (generation == _loadGeneration) PromptData.waiversLoaded();
   }));
 }
 

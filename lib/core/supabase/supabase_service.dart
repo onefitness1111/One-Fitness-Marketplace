@@ -2795,6 +2795,24 @@ class SupabaseService {
   static Future<void> saveWorkoutCompleteSeen(String profileId, List<String> ids) =>
       patchClientRecord(profileId, {"workoutCompleteSeen": ids});
 
+  /// Booking ids already considered for a coach-review prompt.
+  ///
+  /// Null means this client has never run the post-update seeder: the first
+  /// open records every already-ended session and does not ask about them.
+  /// An empty list means that first open already happened and nothing had
+  /// ended yet.
+  static Future<Set<String>?> loadReviewPromptConsidered(String profileId) async {
+    final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
+    final data = row?["data"];
+    if (data is! Map || !data.containsKey("reviewPromptConsidered")) return null;
+    final list = data["reviewPromptConsidered"];
+    if (list is! List) return const <String>{};
+    return {for (final e in list) if (e.toString().isNotEmpty) e.toString()};
+  }
+
+  static Future<void> saveReviewPromptConsidered(String profileId, Set<String> ids) =>
+      patchClientRecord(profileId, {"reviewPromptConsidered": ids.toList()});
+
   static Future<CoachReviewSummary> coachReviewSummary(String trainerId) async {
     final data = await client.rpc("coach_review_summary", params: {"p_trainer": trainerId});
     final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
@@ -3737,6 +3755,23 @@ class SupabaseService {
       if (dashboard != null) "dashboard": dashboard,
       if (drawer != null) "drawer": drawer,
     };
+    try {
+      final clientRow = await client
+          .from("clients")
+          .select("tour_seen")
+          .eq("profile_id", profileId)
+          .maybeSingle();
+      final fromColumn = clientRow?["tour_seen"];
+      final columnMap = fromColumn is Map
+          ? fromColumn.cast<String, dynamic>()
+          : const <String, dynamic>{};
+      await client
+          .from("clients")
+          .update({
+            "tour_seen": {...columnMap, ...nextTourSeen},
+          })
+          .eq("profile_id", profileId);
+    } catch (_) {}
     await client.from("client_records").upsert({
       "profile_id": profileId,
       "data": {...current, "tourSeen": nextTourSeen},

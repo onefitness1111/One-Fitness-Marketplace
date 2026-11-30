@@ -1,3 +1,5 @@
+import "signature.dart";
+
 /// One row of `waiver_signatures` — a completed, immutable signing event.
 /// Listed without its PDF (which can be large); the PDF is fetched on
 /// demand when someone opens it.
@@ -41,4 +43,16 @@ class WaiverSignatureRecord {
         emailedTo: r["emailed_to"] as String?,
         signerIp: r["signer_ip"] as String?,
       );
+
+  SignedDocument toSignedDocument() => SignedDocument(
+    id: id,
+    docId: docId.isEmpty ? null : docId,
+    title: docTitle,
+    signedAt: signedAt.toIso8601String(),
+    documentVersionHash: documentVersionHash.isEmpty
+        ? null
+        : documentVersionHash,
+    guardianName: guardianName,
+    photoVideoOptOut: !photoVideoRelease,
+  );
 }
