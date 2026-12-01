@@ -14,17 +14,6 @@ import "package:onefitness/features/trainer/shell/trainer_shell_state.dart";
 /// under More. The two owner Dashboard cards live under Customize Platform
 /// → Extras.
 void main() {
-  test(
-    "collapsed More carries the new-coach count, and drops it once open",
-    () {
-      expect(moreNavLabel(0, expanded: false), "More");
-      expect(moreNavLabel(1, expanded: false), "More (1 new)");
-      expect(moreNavLabel(2, expanded: false), "More (2 new)");
-      expect(moreNavLabel(1, expanded: true), "More");
-      expect(staffNavLabel(1), "Staff (1 new)");
-    },
-  );
-
   void ignoreOverflow() {
     final original = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -123,7 +112,7 @@ void main() {
       expect(inDrawer("Sign out"), findsOneWidget);
     });
 
-    testWidgets("a new coach shows on collapsed More, and on Staff once open", (
+    testWidgets("More stays More, and Staff still shows the new-coach count", (
       tester,
     ) async {
       final container = await boot(tester, as: "owner");
@@ -139,13 +128,29 @@ void main() {
       await tester.pumpAndSettle();
       await openDrawer(tester);
 
-      expect(inDrawer("More (1 new)"), findsOneWidget);
+      expect(inDrawer("More"), findsOneWidget);
+      expect(inDrawer("More (1 new)"), findsNothing);
       expect(inDrawer("Staff (1 new)"), findsNothing);
 
       await tapMore(tester);
       expect(inDrawer("More"), findsOneWidget);
       expect(inDrawer("More (1 new)"), findsNothing);
       expect(inDrawer("Staff (1 new)"), findsOneWidget);
+      expect(inDrawer("Reports"), findsOneWidget);
+      expect(inDrawer("Customize Platform"), findsOneWidget);
+      expect(inDrawer("Waivers & Contracts"), findsOneWidget);
+      expect(
+        tester.getTopLeft(inDrawer("Staff (1 new)")).dy,
+        lessThan(tester.getTopLeft(inDrawer("Reports")).dy),
+      );
+      expect(
+        tester.getTopLeft(inDrawer("Reports")).dy,
+        lessThan(tester.getTopLeft(inDrawer("Customize Platform")).dy),
+      );
+      expect(
+        tester.getTopLeft(inDrawer("Customize Platform")).dy,
+        lessThan(tester.getTopLeft(inDrawer("Waivers & Contracts")).dy),
+      );
     });
 
     testWidgets("a coach still sees Reports on its own, with no More group", (

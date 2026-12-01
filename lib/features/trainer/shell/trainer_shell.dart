@@ -111,11 +111,6 @@ List<PortalNavEntry> _trainerWideNav({
 /// opened yet, the way the old Coaches entry did.
 String staffNavLabel(int newCoachCount) => newCoachCount > 0 ? "Staff ($newCoachCount new)" : "Staff";
 
-/// The same count, on the collapsed More row, so a new coach is not hidden
-/// inside the group. Once More is open the Staff row shows it instead.
-String moreNavLabel(int newCoachCount, {required bool expanded}) =>
-    !expanded && newCoachCount > 0 ? "More ($newCoachCount new)" : "More";
-
 /// Screen keys that were folded into another page. A stale mode, a test or
 /// an old deep link that still names one lands on the page that replaced it.
 const kTrainerModeAliases = {
@@ -741,7 +736,6 @@ class _TrainerDrawer extends ConsumerWidget {
                         ),
                       _OwnerMoreGroup(
                         mode: mode,
-                        newCoachCount: newCoachCount,
                         entries: ownerMore,
                         onGo: onGo,
                       ),
@@ -859,13 +853,11 @@ class _DrawerRow extends StatelessWidget {
 class _OwnerMoreGroup extends StatefulWidget {
   const _OwnerMoreGroup({
     required this.mode,
-    required this.newCoachCount,
     required this.entries,
     required this.onGo,
   });
 
   final String mode;
-  final int newCoachCount;
   final List<_DrawerEntry> entries;
   final void Function(String) onGo;
 
@@ -882,9 +874,9 @@ class _OwnerMoreGroupState extends State<_OwnerMoreGroup> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _DrawerRow(
-          entry: _DrawerEntry(
+          entry: const _DrawerEntry(
             LucideIcons.ellipsis,
-            moreNavLabel(widget.newCoachCount, expanded: _open),
+            "More",
             "more",
             true,
           ),
