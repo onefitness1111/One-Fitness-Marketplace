@@ -499,25 +499,13 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                 notifySessionMilestoneIfCrossed(toEmail: client.email ?? "", toName: client.name, totalCheckedIn: total, profileId: client.id);
                               }
                               if (opt.key == "early-cancel" || opt.key == "late-cancel" || opt.key == "no-show") {
-                                final settings = ref.read(platformSettingsProvider);
                                 final coaches = ref.read(trainersProvider).where((t) => t.id == b.trainerId);
                                 final coachName = coaches.isEmpty ? "Your coach" : coaches.first.displayTitle;
-                                final window = cancelWindow(
-                                  b,
-                                  lateCancellationHours: settings.lateCancellationHours,
-                                  noShowCancelHours: settings.noShowCancelHours,
-                                );
-                                final cents = opt.key == "no-show"
-                                    ? settings.noShowFeeCents
-                                    : opt.key == "late-cancel"
-                                        ? cancelFeeCentsFor(
-                                            window,
-                                            lateCents: settings.lateCancellationFeeCents,
-                                            closeCents: settings.noShowFeeCents,
-                                          )
-                                        : 0;
                                 marked.then((fee) {
                                   if (fee?["balanceRecorded"] == true) return;
+                                  // The amount the server actually took. A late cancel before
+                                  // the start can be $0, $15, or $25.
+                                  final cents = attendanceFeeCents(fee);
                                   notifyPush(
                                     profileId: b.clientId,
                                     title: opt.key == "no-show" ? "No-show fee" : "Session updated",

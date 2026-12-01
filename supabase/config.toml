@@ -19,6 +19,11 @@ verify_jwt = true
 [functions.rollover-membership-sessions]
 verify_jwt = false
 
+# Automatic 48-hour no-show. pg_cron sends no JWT. The function checks the
+# Vault cron secret.
+[functions.auto-noshow-48h]
+verify_jwt = false
+
 # The database calls this with pg_net and does not send a JWT.
 # The function trusts only a message id and re-reads with the service key.
 [functions.chat-auto-reply-sms]
