@@ -5,6 +5,7 @@ import "habit_def.dart";
 import "habit_log_entry.dart";
 import "intake_schema.dart";
 import "measurement.dart";
+import "nutrition_display.dart";
 import "nutrition_plan.dart";
 import "program_day.dart";
 import "progress_goal.dart";
@@ -44,6 +45,7 @@ class ClientRecord {
     this.savedNutritionPrograms = const [],
     this.myMeals = const {},
     this.foodLog = const FoodLog(),
+    this.nutritionDisplay = const NutritionDisplay(),
     this.challengeBadges = const [],
     this.adoptedSignatureImage,
     this.adoptedInitialsImage,
@@ -137,6 +139,11 @@ class ClientRecord {
   /// estimate, or a restaurant suggestion). Separate from the meal plan.
   final FoodLog foodLog;
 
+  /// Calories and macros the client has chosen to hide on their Nutrition
+  /// page. Missing on older records, which show both. Coaches and the owner
+  /// do not use this when they open the same log.
+  final NutritionDisplay nutritionDisplay;
+
   /// Challenge badges awarded to this client (client.challengeBadges) — a
   /// winner badge and/or a "complete-{challengeId}" participation badge per
   /// finished challenge, written by a coach's "Award badges" action.
@@ -189,6 +196,7 @@ class ClientRecord {
     List<NutritionProgramEntry>? savedNutritionPrograms,
     Map<String, List<NutritionMeal>>? myMeals,
     FoodLog? foodLog,
+    NutritionDisplay? nutritionDisplay,
     List<ChallengeBadge>? challengeBadges,
     bool? tourSeenDashboard,
     bool? tourSeenDrawer,
@@ -223,6 +231,7 @@ class ClientRecord {
         savedNutritionPrograms: savedNutritionPrograms ?? this.savedNutritionPrograms,
         myMeals: myMeals ?? this.myMeals,
         foodLog: foodLog ?? this.foodLog,
+        nutritionDisplay: nutritionDisplay ?? this.nutritionDisplay,
         challengeBadges: challengeBadges ?? this.challengeBadges,
         adoptedSignatureImage: adoptedSignatureImage ?? this.adoptedSignatureImage,
         adoptedInitialsImage: adoptedInitialsImage ?? this.adoptedInitialsImage,
@@ -243,6 +252,7 @@ class ClientRecord {
         savedNutritionPrograms: loaded.savedNutritionPrograms,
         foodLog: loaded.foodLog,
         myMeals: loaded.myMeals,
+        nutritionDisplay: loaded.nutritionDisplay,
       );
 
   /// Merges the Log Progress slice (measurements, goal, photos) into an
@@ -277,5 +287,6 @@ class ClientRecord {
         adoptedInitialsImage: home.adoptedInitialsImage,
         photoVideoOptOut: home.photoVideoOptOut,
         guardianName: home.guardianName,
+        nutritionDisplay: home.nutritionDisplay,
       );
 }

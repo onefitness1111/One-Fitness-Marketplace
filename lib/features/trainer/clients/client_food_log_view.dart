@@ -11,6 +11,9 @@ import "../../../data/providers/trainer_providers.dart";
 
 /// Read-only food log for one client. Coaches open it from a client they
 /// already have; the owner opens it for anyone. Nothing here can be edited.
+///
+/// The client's choice to hide calories or macros applies only on their
+/// own Nutrition tab. This page always shows the full numbers.
 class ClientFoodLogView extends ConsumerWidget {
   const ClientFoodLogView({super.key, required this.clientId});
 

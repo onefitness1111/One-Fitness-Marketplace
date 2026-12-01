@@ -71,7 +71,8 @@ void main() {
 
   test("the client home record leaves programs and nutrition for later", () {
     expect(clientHomeRecordColumns.contains("savedPrograms"), isFalse);
-    expect(clientHomeRecordColumns.contains("nutrition"), isFalse);
+    expect(clientHomeRecordColumns.contains("nutrition:data->nutrition"), isFalse);
+    expect(clientHomeRecordColumns.contains("nutritionDisplay"), isTrue);
     expect(clientHomeRecordColumns.contains("habitSettings"), isTrue);
     expect(clientHomeRecordColumns.contains("workoutLogs"), isTrue);
     expect(clientHomeRecordColumns.contains("signatures"), isTrue);
@@ -180,6 +181,7 @@ void main() {
     expect(clientPlansRecordColumns.contains("savedNutritionPrograms"), isTrue);
     expect(clientPlansRecordColumns.contains("foodLog"), isTrue);
     expect(clientPlansRecordColumns.contains("myMeals"), isTrue);
+    expect(clientPlansRecordColumns.contains("nutritionDisplay"), isTrue);
     expect(clientPlansRecordColumns.contains("photos"), isFalse);
     expect(clientPlansRecordColumns.contains("primary_trainer_id"), isFalse);
 
@@ -256,6 +258,7 @@ void main() {
             {"id": "m1", "name": "Egg Whites", "calories": 300, "protein": 30, "carbs": 20, "fats": 8},
           ],
         },
+        "nutritionDisplay": {"hideCalories": true, "hideMacros": false},
         "measurements": [
           {"id": "meas-1", "date": "2026-11-20", "weight": "165"},
         ],
@@ -273,6 +276,7 @@ void main() {
     expect(payload["savedNutritionPrograms"], isA<List>());
     expect(payload["foodLog"], isA<Map>());
     expect(payload["myMeals"], isA<Map>());
+    expect(payload["nutritionDisplay"], isA<Map>());
     expect(payload["measurements"], isA<List>());
     expect(payload["progressGoal"], isA<Map>());
     expect(payload["photos"], isA<List>());
@@ -289,6 +293,8 @@ void main() {
     expect(rec.savedNutritionPrograms, hasLength(1));
     expect(rec.foodLog.totalsFor("2026-11-24").calories, 350);
     expect(rec.myMeals["breakfast"], hasLength(1));
+    expect(rec.nutritionDisplay.hideCalories, isTrue);
+    expect(rec.nutritionDisplay.hideMacros, isFalse);
     expect(rec.measurements, hasLength(1));
     expect(rec.measurements.first.weight, "165");
     expect(rec.progressGoal?.target, 155);

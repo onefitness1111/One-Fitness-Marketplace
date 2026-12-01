@@ -44,6 +44,7 @@ import "../../data/models/intake_schema.dart";
 import "../../data/models/meal_def.dart";
 import "../../data/models/measurement.dart";
 import "../../data/models/membership_plan.dart";
+import "../../data/models/nutrition_display.dart";
 import "../../data/models/nutrition_library_entry.dart";
 import "../../data/models/nutrition_plan.dart";
 import "../../data/models/order.dart";
@@ -92,6 +93,10 @@ class SupabaseService {
   static SupabaseClient get client => Supabase.instance.client;
 
   static bool _started = false;
+
+  /// True after [initialize]. Tests and a cold start before sign-in skip
+  /// writes instead of calling a client that is not set up yet.
+  static bool get isReady => _started;
 
   static Future<void> initialize() async {
     if (_started) return;
@@ -1125,6 +1130,7 @@ class SupabaseService {
       "savedNutritionPrograms": pick("savedNutritionPrograms"),
       "foodLog": pick("foodLog"),
       "myMeals": pick("myMeals"),
+      "nutritionDisplay": pick("nutritionDisplay"),
       "measurements": pick("measurements"),
       "progressGoal": pick("progressGoal"),
       "photos": pick("photos"),
@@ -3861,6 +3867,15 @@ class SupabaseService {
     "myMeals": {
       for (final e in byCategory.entries) e.key: e.value.map(_nutritionMealToJson).toList(),
     },
+  });
+
+  /// `client_records.data.nutritionDisplay`. The client's own choice of
+  /// which numbers to hide on the Nutrition page. A missing field shows both.
+  static Future<void> updateClientNutritionDisplay(
+    String profileId,
+    NutritionDisplay display,
+  ) => patchClientRecord(profileId, {
+    NutritionDisplay.jsonKey: display.toJson(),
   });
 
   /// `client_records.data.foodLog` only. Goes through the row-locked patch
@@ -6877,6 +6892,7 @@ class SupabaseService {
           e.key.toString(): _nutritionMealListFromJson(e.value),
       },
       foodLog: FoodLog.fromJson(j["foodLog"]),
+      nutritionDisplay: NutritionDisplay.fromJson(j[NutritionDisplay.jsonKey]),
       savedNutritionPrograms: _safeMap(
         ((j["savedNutritionPrograms"] as List?) ?? const [])
             .whereType<Map>()
