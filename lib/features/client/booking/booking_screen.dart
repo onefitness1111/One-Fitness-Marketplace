@@ -1052,6 +1052,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     // Time-aware, not just date: this morning's session is gone by tonight.
     final myUpcoming = bookings.where((b) => b.clientId == info.id && !sessionHasStarted(b.date, b.slot)).toList()
       ..sort((a, b) => (a.date + a.slot.toString().padLeft(4, '0')).compareTo(b.date + b.slot.toString().padLeft(4, '0')));
+    final shownUpcoming = _showAllUpcoming ? myUpcoming : myUpcoming.take(4).toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -1079,27 +1080,22 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
 
           if (myUpcoming.isNotEmpty) ...[
             const SectionLabel("Your upcoming sessions"),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              // Fixed count, not max-extent: 4 across on every screen, with
-              // the cards themselves flexing to whatever width that leaves.
-              // At 4 columns a card is roughly half the width it had at 3, so
-              // the actions inside stack instead of sitting side by side —
-              // see UpcomingSessionCard, which lays itself out from its own
-              // measured width rather than assuming either shape.
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                // Just tall enough for the date, time, coach and the two
-                // actions — no empty space under them.
-                mainAxisExtent: 108,
-                crossAxisSpacing: 6,
-                mainAxisSpacing: 8,
-              ),
-              itemCount: (_showAllUpcoming ? myUpcoming : myUpcoming.take(4).toList()).length,
+            // Four across on every screen. The cards flex to whatever width
+            // that leaves, and at this width the actions stack — see
+            // UpcomingSessionCard, which measures itself rather than
+            // assuming a row or a column.
+            //
+            // Not a fixed-height grid. 108px is only enough for the
+            // collapsed card. Opening one adds the discipline, the fee
+            // note, and pushes Reschedule / Late Cancel down; that used
+            // to spill out of the cell and cover View all, the type row,
+            // and the calendar. Each row is as tall as its tallest card.
+            _UpcomingSessionsGrid(
+              itemCount: shownUpcoming.length,
               itemBuilder: (context, i) {
-                final b = (_showAllUpcoming ? myUpcoming : myUpcoming.take(4).toList())[i];
+                final b = shownUpcoming[i];
                 return UpcomingSessionCard(
+                  key: ValueKey(b.id),
                   booking: b,
                   trainers: trainers,
                   onReschedule: _startReschedule,
@@ -1307,6 +1303,56 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Four upcoming-session cards across, one row at a time.
+///
+/// A collapsed card is at least [_collapsedExtent] tall (date, time, coach,
+/// stacked actions). An opened card grows with its discipline, fee note, and
+/// buttons, and the row grows with it, so nothing below gets painted over.
+class _UpcomingSessionsGrid extends StatelessWidget {
+  const _UpcomingSessionsGrid({required this.itemCount, required this.itemBuilder});
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  static const _columns = 4;
+  static const _crossAxisSpacing = 6.0;
+  static const _mainAxisSpacing = 8.0;
+
+  /// Floor for a collapsed tile. Not a cap — opening a card grows past it.
+  static const _collapsedExtent = 108.0;
+
+  @override
+  Widget build(BuildContext context) {
+    if (itemCount == 0) return const SizedBox.shrink();
+    final rows = <Widget>[];
+    for (var start = 0; start < itemCount; start += _columns) {
+      final count = itemCount - start < _columns ? itemCount - start : _columns;
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(top: start == 0 ? 0 : _mainAxisSpacing),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var column = 0; column < _columns; column++) ...[
+                if (column > 0) const SizedBox(width: _crossAxisSpacing),
+                Expanded(
+                  child: column < count
+                      ? ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: _collapsedExtent),
+                          child: itemBuilder(context, start + column),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
   }
 }
 
