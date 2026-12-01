@@ -111,6 +111,11 @@ List<PortalNavEntry> _trainerWideNav({
 /// opened yet, the way the old Coaches entry did.
 String staffNavLabel(int newCoachCount) => newCoachCount > 0 ? "Staff ($newCoachCount new)" : "Staff";
 
+/// The same count, on the collapsed More row, so a new coach is not hidden
+/// inside the group. Once More is open the Staff row shows it instead.
+String moreNavLabel(int newCoachCount, {required bool expanded}) =>
+    !expanded && newCoachCount > 0 ? "More ($newCoachCount new)" : "More";
+
 /// Screen keys that were folded into another page. A stale mode, a test or
 /// an old deep link that still names one lands on the page that replaced it.
 const kTrainerModeAliases = {
@@ -599,66 +604,68 @@ class _TrainerDrawer extends ConsumerWidget {
         .watch(trainersProvider)
         .where((t) => !t.reviewedByOwner)
         .length;
-    // Admin (owner) hamburger order follows a fixed spec exactly: Dashboard,
-    // Requests, Build Workout Program, Build Nutrition Program, Exercises,
-    // Equipment Library, Challenges, Waitlist, Access Hub, Products, Staff
-    // (the one merged Staff page, U7 — also the bottom-right tab),
-    // Collect Payments (always listed, U2), Reports, Customize Platform,
-    // Waivers & Contracts, Support. Coach (non-owner) menu is a separate
-    // list: badge progress lives on My Profile (U8) and Calendar Sync has
-    // its own row (U13).
-    final entries = isOwner
-        ? [
-            _DrawerEntry(LucideIcons.dumbbell, "Dashboard", "dashboard", true),
-            _DrawerEntry(LucideIcons.clipboardList, "Requests", "requests", true),
-            _DrawerEntry(
-              LucideIcons.clipboardList,
-              "Build Workout Program",
-              "builderWorkout",
-              true,
-            ),
-            _DrawerEntry(
-              LucideIcons.apple,
-              "Build Nutrition Program",
-              "builderNutrition",
-              true,
-            ),
-            _DrawerEntry(LucideIcons.dumbbell, "Exercises", "exercises", true),
-            _DrawerEntry(LucideIcons.wrench, "Equipment Library", "equipment", true),
-            _DrawerEntry(LucideIcons.trophy, "Challenges", "challenges", true),
-            _DrawerEntry(LucideIcons.clock, "Waitlist", "waitlist", true),
-            _DrawerEntry(
-              LucideIcons.clipboardList,
-              "Access Hub",
-              "memberships",
-              true,
-            ),
-            _DrawerEntry(LucideIcons.package, "Products", "products", true),
-            _DrawerEntry(
-              LucideIcons.users,
-              staffNavLabel(newCoachCount),
-              "staff",
-              true,
-            ),
-            const _DrawerEntry(LucideIcons.wallet, "Collect Payments", "collect", true),
-            _DrawerEntry(LucideIcons.clipboardCheck, "Reports", "reports", true),
-            const _DrawerEntry(LucideIcons.slidersHorizontal, "Customize Platform", "platformSettings", true),
-            const _DrawerEntry(LucideIcons.fileSignature, "Waivers & Contracts", "waivers", true),
-            _DrawerEntry(LucideIcons.phone, "Support", "support", true),
-          ]
-        : [
-            _DrawerEntry(LucideIcons.dumbbell, "Dashboard", "dashboard", true),
-            _DrawerEntry(LucideIcons.clipboardList, "Requests", "requests", true),
-            _DrawerEntry(LucideIcons.clock, "Waitlist", "waitlist", true),
-            _DrawerEntry(LucideIcons.dumbbell, "Exercises", "exercises", true),
-            _DrawerEntry(LucideIcons.wrench, "Equipment Library", "equipment", true),
-            _DrawerEntry(LucideIcons.trophy, "Challenges", "challenges", true),
-            _DrawerEntry(LucideIcons.user, "My Profile", "myprofile", true),
-            _DrawerEntry(LucideIcons.clipboardCheck, "Reports", "reports", true),
-            _DrawerEntry(LucideIcons.clipboardCheck, "My Pay", "mypay", canSeePay),
-            _DrawerEntry(LucideIcons.calendar, "Calendar Sync", "calendarsync", true),
-            _DrawerEntry(LucideIcons.phone, "Support", "support", true),
-          ];
+    // Owner hamburger. More starts collapsed and holds the four rows that
+    // used to sit on their own: Staff (the coaches list — the phone build
+    // still labels this "Coaches"), Reports, Customize Platform, and
+    // Waivers & Contracts. Collect Payments and Support stay out. Sign out
+    // is pinned under the list, not inside More. The coach menu is a
+    // separate list (My Profile, their own Reports, Calendar Sync) and is
+    // not grouped.
+    final ownerBeforeMore = <_DrawerEntry>[
+      _DrawerEntry(LucideIcons.dumbbell, "Dashboard", "dashboard", true),
+      _DrawerEntry(LucideIcons.clipboardList, "Requests", "requests", true),
+      _DrawerEntry(
+        LucideIcons.clipboardList,
+        "Build Workout Program",
+        "builderWorkout",
+        true,
+      ),
+      _DrawerEntry(
+        LucideIcons.apple,
+        "Build Nutrition Program",
+        "builderNutrition",
+        true,
+      ),
+      _DrawerEntry(LucideIcons.dumbbell, "Exercises", "exercises", true),
+      _DrawerEntry(LucideIcons.wrench, "Equipment Library", "equipment", true),
+      _DrawerEntry(LucideIcons.trophy, "Challenges", "challenges", true),
+      _DrawerEntry(LucideIcons.clock, "Waitlist", "waitlist", true),
+      _DrawerEntry(
+        LucideIcons.clipboardList,
+        "Access Hub",
+        "memberships",
+        true,
+      ),
+      _DrawerEntry(LucideIcons.package, "Products", "products", true),
+      const _DrawerEntry(LucideIcons.wallet, "Collect Payments", "collect", true),
+    ];
+    final ownerMore = <_DrawerEntry>[
+      _DrawerEntry(
+        LucideIcons.users,
+        staffNavLabel(newCoachCount),
+        "staff",
+        true,
+      ),
+      _DrawerEntry(LucideIcons.clipboardCheck, "Reports", "reports", true),
+      const _DrawerEntry(LucideIcons.slidersHorizontal, "Customize Platform", "platformSettings", true),
+      const _DrawerEntry(LucideIcons.fileSignature, "Waivers & Contracts", "waivers", true),
+    ];
+    const ownerAfterMore = <_DrawerEntry>[
+      _DrawerEntry(LucideIcons.phone, "Support", "support", true),
+    ];
+    final coachEntries = <_DrawerEntry>[
+      _DrawerEntry(LucideIcons.dumbbell, "Dashboard", "dashboard", true),
+      _DrawerEntry(LucideIcons.clipboardList, "Requests", "requests", true),
+      _DrawerEntry(LucideIcons.clock, "Waitlist", "waitlist", true),
+      _DrawerEntry(LucideIcons.dumbbell, "Exercises", "exercises", true),
+      _DrawerEntry(LucideIcons.wrench, "Equipment Library", "equipment", true),
+      _DrawerEntry(LucideIcons.trophy, "Challenges", "challenges", true),
+      _DrawerEntry(LucideIcons.user, "My Profile", "myprofile", true),
+      _DrawerEntry(LucideIcons.clipboardCheck, "Reports", "reports", true),
+      _DrawerEntry(LucideIcons.clipboardCheck, "My Pay", "mypay", canSeePay),
+      _DrawerEntry(LucideIcons.calendar, "Calendar Sync", "calendarsync", true),
+      _DrawerEntry(LucideIcons.phone, "Support", "support", true),
+    ];
 
     return Drawer(
       backgroundColor: AppColors.card,
@@ -718,49 +725,41 @@ class _TrainerDrawer extends ConsumerWidget {
             ),
             _MenuTourHost(isOwner: isOwner),
             Expanded(
-              // Every row is built up front so the tour can walk the whole
-              // menu, then scroll the one it's explaining into view.
+              // Rows are built up front so the tour can walk the menu.
+              // Items inside More are built only while it is open.
               child: SingleChildScrollView(
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
-                    for (final e in entries)
-                      TapHighlight(
-                        key: kStaffTourKeys["staff-drawer-${e.key}"],
-                        onTap: () => onGo(e.key),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 15,
-                          ),
-                          decoration: BoxDecoration(
-                            color: mode == e.key ? AppColors.gold : Colors.transparent,
-                            border: Border(
-                              bottom: BorderSide(color: AppColors.line),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(e.icon, size: 17, color: mode == e.key ? AppColors.onGold : AppColors.gold),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  e.label,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: mode == e.key ? AppColors.onGold : AppColors.txt,
-                                  ),
-                                ),
-                              ),
-                              if (e.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                const UnreadDot(),
-                              ],
-                            ],
-                          ),
+                    if (isOwner) ...[
+                      for (final e in ownerBeforeMore)
+                        _DrawerRow(
+                          entry: e,
+                          selected: mode == e.key,
+                          showUnread: false,
+                          onTap: () => onGo(e.key),
                         ),
+                      _OwnerMoreGroup(
+                        mode: mode,
+                        newCoachCount: newCoachCount,
+                        entries: ownerMore,
+                        onGo: onGo,
                       ),
+                      for (final e in ownerAfterMore)
+                        _DrawerRow(
+                          entry: e,
+                          selected: mode == e.key,
+                          showUnread: false,
+                          onTap: () => onGo(e.key),
+                        ),
+                    ] else
+                      for (final e in coachEntries)
+                        _DrawerRow(
+                          entry: e,
+                          selected: mode == e.key,
+                          showUnread: e.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                          onTap: () => onGo(e.key),
+                        ),
                   ],
                 ),
               ),
@@ -795,6 +794,118 @@ class _TrainerDrawer extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// One hamburger row. Same padding, gold icon, and divider as the rest of
+/// the owner and coach menus.
+class _DrawerRow extends StatelessWidget {
+  const _DrawerRow({
+    required this.entry,
+    required this.selected,
+    required this.showUnread,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final _DrawerEntry entry;
+  final bool selected;
+  final bool showUnread;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return TapHighlight(
+      key: kStaffTourKeys["staff-drawer-${entry.key}"],
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.gold : Colors.transparent,
+          border: Border(bottom: BorderSide(color: AppColors.line)),
+        ),
+        child: Row(
+          children: [
+            Icon(entry.icon, size: 17, color: selected ? AppColors.onGold : AppColors.gold),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                entry.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AppColors.onGold : AppColors.txt,
+                ),
+              ),
+            ),
+            if (showUnread) ...[
+              const SizedBox(width: 8),
+              const UnreadDot(),
+            ],
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Owner-only group. Starts closed. A second tap closes it again.
+class _OwnerMoreGroup extends StatefulWidget {
+  const _OwnerMoreGroup({
+    required this.mode,
+    required this.newCoachCount,
+    required this.entries,
+    required this.onGo,
+  });
+
+  final String mode;
+  final int newCoachCount;
+  final List<_DrawerEntry> entries;
+  final void Function(String) onGo;
+
+  @override
+  State<_OwnerMoreGroup> createState() => _OwnerMoreGroupState();
+}
+
+class _OwnerMoreGroupState extends State<_OwnerMoreGroup> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _DrawerRow(
+          entry: _DrawerEntry(
+            LucideIcons.ellipsis,
+            moreNavLabel(widget.newCoachCount, expanded: _open),
+            "more",
+            true,
+          ),
+          selected: false,
+          showUnread: false,
+          onTap: () => setState(() => _open = !_open),
+          trailing: AnimatedRotation(
+            turns: _open ? 0.25 : 0,
+            duration: const Duration(milliseconds: 150),
+            child: Icon(LucideIcons.chevronRight, size: 16, color: AppColors.mute),
+          ),
+        ),
+        if (_open)
+          for (final e in widget.entries)
+            _DrawerRow(
+              entry: e,
+              selected: widget.mode == e.key,
+              showUnread: false,
+              onTap: () => widget.onGo(e.key),
+            ),
+      ],
     );
   }
 }
