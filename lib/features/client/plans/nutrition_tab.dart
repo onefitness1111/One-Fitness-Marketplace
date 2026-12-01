@@ -9,6 +9,7 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/food_log.dart";
 import "../../../data/models/ingredient_grocery_item.dart";
 import "../../../data/models/meal_def.dart";
+import "../../../data/models/nutrition_display.dart";
 import "../../../data/models/nutrition_plan.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../core/legal/health_sources.dart";
@@ -238,6 +239,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
         padding: const EdgeInsets.all(18),
         children: [
           dayHeader,
+          const SizedBox(height: 8),
+          const _NutritionNumbersControl(),
+          const SizedBox(height: 12),
           FoodLogSection(day: _day, dayType: _dayType),
           const HintBox(
             text:
@@ -247,6 +251,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
       );
     }
 
+    final display = client.nutritionDisplay;
     final targets = _dayType == "training"
         ? n.trainingTargets.asMap()
         : n.restTargets.asMap();
@@ -279,14 +284,25 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             dayType: _dayType,
             onChanged: (value) => setState(() => _dayType = value),
           ),
+          const SizedBox(height: 12),
+          const _NutritionNumbersControl(),
           if (hasTargets) ...[
             const SizedBox(height: 16),
             SectionLabel(
               "${_dayType == 'training' ? 'Training' : 'Rest'} Day Targets",
             ),
-            _TargetStrip(targets: targets),
-            const SizedBox(height: 16),
-            _CalorieBudgetPanel(mealBudgets: budgets, dailyCalTarget: dailyCal),
+            _TargetStrip(
+              targets: targets,
+              showCalories: display.showCalories,
+              showMacros: display.showMacros,
+            ),
+            if (display.showCalories) ...[
+              const SizedBox(height: 16),
+              _CalorieBudgetPanel(
+                mealBudgets: budgets,
+                dailyCalTarget: dailyCal,
+              ),
+            ],
           ],
           if (n.guidelines != null && n.guidelines!.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -342,6 +358,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
                 onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
                 onEditMeal: (meal) => _editMeal(c.$1, meal),
                 onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
+                showCalories: display.showCalories,
+                showMacros: display.showMacros,
               ),
           ],
           if (_panel == 2)
@@ -515,9 +533,88 @@ class _DayTypeButton extends StatelessWidget {
   }
 }
 
+class _NutritionNumbersControl extends ConsumerWidget {
+  const _NutritionNumbersControl();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final display = ref.watch(clientRecordProvider).nutritionDisplay;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionLabel("Hide numbers"),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              _DayTypeButton(
+                key: const Key("nutrition-hide-calories"),
+                label: display.hideCalories ? "Calories hidden" : "Hide calories",
+                selected: display.hideCalories,
+                onTap: () => _saveNutritionDisplay(
+                  context,
+                  ref,
+                  display.copyWith(hideCalories: !display.hideCalories),
+                ),
+                fontSize: 11,
+              ),
+              _DayTypeButton(
+                key: const Key("nutrition-hide-macros"),
+                label: display.hideMacros ? "Macros hidden" : "Hide macros",
+                selected: display.hideMacros,
+                onTap: () => _saveNutritionDisplay(
+                  context,
+                  ref,
+                  display.copyWith(hideMacros: !display.hideMacros),
+                ),
+                fontSize: 11,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _saveNutritionDisplay(
+  BuildContext context,
+  WidgetRef ref,
+  NutritionDisplay next,
+) async {
+  final id = ref.read(clientInfoProvider).id;
+  ref.read(clientRecordProvider.notifier).update(
+    (r) => r.copyWith(nutritionDisplay: next),
+  );
+  if (!SupabaseService.isReady || id.isEmpty) return;
+  try {
+    await SupabaseService.updateClientNutritionDisplay(id, next);
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          "Couldn't save that. Check your connection and try again.",
+        ),
+      ),
+    );
+  }
+}
+
 class _TargetStrip extends StatelessWidget {
-  const _TargetStrip({required this.targets});
+  const _TargetStrip({
+    required this.targets,
+    required this.showCalories,
+    required this.showMacros,
+  });
   final Map<String, String?> targets;
+  final bool showCalories;
+  final bool showMacros;
 
   static const _fields = [
     ("calories", "CAL", false),
@@ -529,21 +626,31 @@ class _TargetStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fields = [
+      for (final field in _fields)
+        if (_visible(field.$1)) field,
+    ];
     return Row(
       key: const Key("nutrition-targets"),
       children: [
-        for (var i = 0; i < _fields.length; i++)
+        for (var i = 0; i < fields.length; i++)
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
               child: _TargetTile(
-                label: _fields[i].$2,
-                value: _value(targets[_fields[i].$1], _fields[i].$3),
+                label: fields[i].$2,
+                value: _value(targets[fields[i].$1], fields[i].$3),
               ),
             ),
           ),
       ],
     );
+  }
+
+  bool _visible(String key) {
+    if (key == "calories") return showCalories;
+    if (key == "protein" || key == "carbs" || key == "fats") return showMacros;
+    return true;
   }
 
   static String _value(String? raw, bool percent) {
@@ -934,6 +1041,8 @@ class _MealSection extends StatelessWidget {
     this.onRemoveChoice,
     this.onEditMeal,
     this.onFitUploaded,
+    this.showCalories = true,
+    this.showMacros = true,
   });
   final String title;
   final List<NutritionMeal> meals;
@@ -953,6 +1062,8 @@ class _MealSection extends StatelessWidget {
   /// the coach's suggested meals, which stay as prescribed.
   final ValueChanged<NutritionMeal>? onEditMeal;
   final ValueChanged<NutritionMeal>? onFitUploaded;
+  final bool showCalories;
+  final bool showMacros;
 
   @override
   Widget build(BuildContext context) {
@@ -976,7 +1087,9 @@ class _MealSection extends StatelessWidget {
                   ),
                   icon: const Icon(Icons.add, size: 15),
                   label: Text(
-                    budget != null ? "Choose (~$budget kcal)" : "Choose",
+                    showCalories && budget != null
+                        ? "Choose (~$budget kcal)"
+                        : "Choose",
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -1032,18 +1145,13 @@ class _MealSection extends StatelessWidget {
                   Builder(
                     builder: (context) {
                       final m = effectiveMacros(meal);
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _MacroChip(label: "Cal", value: "${m.calories}"),
-                          _MacroChip(
-                            label: "Pg",
-                            value: "${m.protein.toInt()}",
-                          ),
-                          _MacroChip(label: "Cg", value: "${m.carbs.toInt()}"),
-                          _MacroChip(label: "Fg", value: "${m.fats.toInt()}"),
-                        ],
+                      return _NutritionChipRow(
+                        showCalories: showCalories,
+                        showMacros: showMacros,
+                        calories: m.calories,
+                        protein: m.protein,
+                        carbs: m.carbs,
+                        fats: m.fats,
                       );
                     },
                   ),
@@ -1161,23 +1269,19 @@ class _MealSection extends StatelessWidget {
                         ),
                     ],
                   ),
-                  if (meal.calories > 0 || meal.protein > 0) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        _MacroChip(label: "Cal", value: "${meal.calories}"),
-                        _MacroChip(
-                          label: "Pg",
-                          value: "${meal.protein.toInt()}",
-                        ),
-                        _MacroChip(label: "Cg", value: "${meal.carbs.toInt()}"),
-                        _MacroChip(label: "Fg", value: "${meal.fats.toInt()}"),
-                      ],
+                  if ((meal.calories > 0 || meal.protein > 0) &&
+                      (showCalories || showMacros))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: _NutritionChipRow(
+                        showCalories: showCalories,
+                        showMacros: showMacros,
+                        calories: meal.calories,
+                        protein: meal.protein,
+                        carbs: meal.carbs,
+                        fats: meal.fats,
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                  ],
                   ...meal.ingredients.map(
                     (ing) => Container(
                       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -1300,6 +1404,38 @@ class _MealSection extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _NutritionChipRow extends StatelessWidget {
+  const _NutritionChipRow({
+    required this.showCalories,
+    required this.showMacros,
+    required this.calories,
+    required this.protein,
+    required this.carbs,
+    required this.fats,
+  });
+
+  final bool showCalories;
+  final bool showMacros;
+  final int calories;
+  final num protein;
+  final num carbs;
+  final num fats;
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = <Widget>[
+      if (showCalories) _MacroChip(label: "Cal", value: "$calories"),
+      if (showMacros) ...[
+        _MacroChip(label: "Pg", value: "${protein.toInt()}"),
+        _MacroChip(label: "Cg", value: "${carbs.toInt()}"),
+        _MacroChip(label: "Fg", value: "${fats.toInt()}"),
+      ],
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 8, runSpacing: 6, children: chips);
   }
 }
 

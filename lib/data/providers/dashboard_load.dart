@@ -111,13 +111,13 @@ const coachDashboardRecordColumns =
 /// Those were the multi-megabyte body whose decode froze the phone between
 /// network rounds. They load when that screen opens.
 const clientHomeRecordColumns =
-    "profile_id,habitSettings:data->habitSettings,habitLogs:data->habitLogs,tourSeen:data->tourSeen,intake:data->intake,signatures:data->signatures,workoutLogs:data->workoutLogs";
+    "profile_id,habitSettings:data->habitSettings,habitLogs:data->habitLogs,tourSeen:data->tourSeen,intake:data->intake,signatures:data->signatures,workoutLogs:data->workoutLogs,nutritionDisplay:data->nutritionDisplay";
 
 /// Programs, nutrition, meal choices, and food log for the client's Plans
 /// and Nutrition screens. Photos stay out so opening Plans does not pull
 /// multi-megabyte inline images.
 const clientPlansRecordColumns =
-    "profile_id,savedPrograms:data->savedPrograms,nutrition:data->nutrition,programDays:data->programDays,savedNutritionPrograms:data->savedNutritionPrograms,foodLog:data->foodLog,myMeals:data->myMeals";
+    "profile_id,savedPrograms:data->savedPrograms,nutrition:data->nutrition,programDays:data->programDays,savedNutritionPrograms:data->savedNutritionPrograms,foodLog:data->foodLog,myMeals:data->myMeals,nutritionDisplay:data->nutritionDisplay";
 
 /// Measurements, goal, and progress photos for the client's Log Progress
 /// screen. Kept out of both the home read and the Plans read.

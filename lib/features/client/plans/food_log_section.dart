@@ -119,29 +119,39 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     final totals = log.totalsFor(_date);
     final daily = _dailyCalories;
     final macros = _macroTargets();
+    final showCalories = record.nutritionDisplay.showCalories;
+    final showMacros = record.nutritionDisplay.showMacros;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppCard(
-          child: Column(
-            children: [
-              _CalorieRing(
-                consumed: totals.calories,
-                target: daily,
-                selectionKey: "$_date|$_dayType",
-              ),
-              const SizedBox(height: 14),
-              _MacroBar(
-                label: "Protein",
-                grams: totals.protein,
-                target: macros.$1,
-              ),
-              _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2),
-              _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
-            ],
+        if (showCalories || showMacros)
+          AppCard(
+            child: Column(
+              children: [
+                if (showCalories)
+                  _CalorieRing(
+                    consumed: totals.calories,
+                    target: daily,
+                    selectionKey: "$_date|$_dayType",
+                  ),
+                if (showCalories && showMacros) const SizedBox(height: 14),
+                if (showMacros) ...[
+                  _MacroBar(
+                    label: "Protein",
+                    grams: totals.protein,
+                    target: macros.$1,
+                  ),
+                  _MacroBar(
+                    label: "Carbs",
+                    grams: totals.carbs,
+                    target: macros.$2,
+                  ),
+                  _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
+                ],
+              ],
+            ),
           ),
-        ),
         for (final slot in const [
           ("breakfast", "Breakfast", "Breakfast"),
           ("lunch", "Lunch", "Lunch"),
@@ -162,6 +172,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
                     ? log.totalsForSlot(_date, "smoothies").calories
                     : 0),
             budget: _slotCalories(record.nutrition, slot.$1),
+            showCalories: showCalories,
             onAdd: () => _openAdd(slot.$1, slot.$3),
             onRemove: (id) {
               final inSnacks = log
@@ -662,6 +673,7 @@ class _MealRow extends StatelessWidget {
     required this.lines,
     required this.calories,
     required this.budget,
+    required this.showCalories,
     required this.onAdd,
     required this.onRemove,
   });
@@ -669,11 +681,13 @@ class _MealRow extends StatelessWidget {
   final List<FoodLogItem> lines;
   final int calories;
   final int? budget;
+  final bool showCalories;
   final VoidCallback onAdd;
   final ValueChanged<String> onRemove;
 
   String get _summary {
     final count = lines.length == 1 ? "1 item" : "${lines.length} items";
+    if (!showCalories) return count;
     final kcal = budget != null
         ? "$calories of $budget kcal"
         : "$calories kcal";
@@ -707,7 +721,7 @@ class _MealRow extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: AppColors.mute),
                     ),
                   ),
-                  if (budget != null)
+                  if (showCalories && budget != null)
                     Text(
                       "$budget kcal budget",
                       style: TextStyle(fontSize: 12, color: AppColors.mute),
@@ -720,7 +734,7 @@ class _MealRow extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              "${line.name} · ${line.calories} kcal${foodLogEntryIsEstimated(line) ? " · Estimated" : ""}",
+                              _loggedLineLabel(line, showCalories: showCalories),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: AppColors.txt,
@@ -769,6 +783,12 @@ class _MealRow extends StatelessWidget {
       ),
     );
   }
+}
+
+String _loggedLineLabel(FoodLogItem line, {required bool showCalories}) {
+  final estimated = foodLogEntryIsEstimated(line) ? " · Estimated" : "";
+  if (!showCalories) return "${line.name}$estimated";
+  return "${line.name} · ${line.calories} kcal$estimated";
 }
 
 String _relogId(FoodLogItem line) {
