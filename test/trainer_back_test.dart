@@ -54,18 +54,29 @@ void main() {
   Future<void> openMenuItem(WidgetTester tester, String label) async {
     await tester.tap(find.byIcon(LucideIcons.menu));
     await tester.pumpAndSettle();
+    final scrollable = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ).first;
     // Scope to the drawer — "Chat"/"Clients" also label bottom-bar tabs.
-    final item = find.descendant(
+    Finder item() => find.descendant(
       of: find.byType(Drawer),
       matching: find.text(label),
     );
-    await tester.scrollUntilVisible(item, 60,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ).first);
+    // Owner-only: Staff, Reports, Customize Platform, and Waivers sit under More.
+    if (item().evaluate().isEmpty) {
+      final more = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.textContaining("More"),
+      );
+      await tester.scrollUntilVisible(more, 60, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(item(), 60, scrollable: scrollable);
     await tester.pumpAndSettle();
-    await tester.tap(item.first);
+    await tester.tap(item().first);
     await tester.pumpAndSettle();
   }
 

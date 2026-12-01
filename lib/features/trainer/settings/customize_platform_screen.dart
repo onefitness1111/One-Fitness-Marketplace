@@ -20,6 +20,8 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "automation_emails_screen.dart";
 import "manage_coupons_screen.dart";
+import "../dashboard/sms_opt_in_ask_card.dart";
+import "../dashboard/update_announcement_card.dart";
 import "../memberships/manage_intake_forms_screen.dart";
 
 /// Dropdown option key/label pairs — mirrors SubTabs.jsx's mobile `<select>`
@@ -37,6 +39,7 @@ const _tabs = [
   ("emails", "Automation Emails"),
   ("intake", "Intake Forms"),
   ("location", "Location"),
+  ("extras", "Extras"),
 ];
 
 const _sessionTypeOptions = [
@@ -258,6 +261,32 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [tabSelector, const Expanded(child: AutomationEmailsScreen())],
+      );
+    }
+
+    // Owner actions that used to sit on the Dashboard. They are not part of
+    // this screen's Save draft: nothing is sent until the button on the card
+    // is tapped. Text opt-in stays an app notification, not a text message.
+    // This whole screen only opens for the owner.
+    if (_tab == "extras") {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          tabSelector,
+          const Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionLabel("Extras"),
+                  UpdateAnnouncementCard(),
+                  SmsOptInAskCard(),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 

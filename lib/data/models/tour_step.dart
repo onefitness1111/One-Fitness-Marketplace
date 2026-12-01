@@ -72,8 +72,9 @@ const kOwnerHomeTourSteps = [
   TourStep("staff-nav-staff", "Staff", "Coaches, what they can do, and who can sign in."),
 ];
 
-/// One step for every row in the owner menu. Coaches, Customize Platform,
-/// and Waivers are their own rows — they are not tucked under Reports.
+/// One step for every row in the owner menu. Staff, Reports, Customize
+/// Platform, and Waivers sit under More, which starts collapsed. Those
+/// four steps only highlight once More is open.
 const kOwnerMenuTourSteps = [
   TourStep("staff-drawer-dashboard", "Dashboard", "Back to the gym overview."),
   TourStep("staff-drawer-requests", "Requests", "Time-off and schedule requests from the team."),
@@ -85,8 +86,9 @@ const kOwnerMenuTourSteps = [
   TourStep("staff-drawer-waitlist", "Waitlist", "People waiting for an open spot."),
   TourStep("staff-drawer-memberships", "Access Hub", "Plans, packages, and who can buy them."),
   TourStep("staff-drawer-products", "Products", "Things the shop sells."),
-  TourStep("staff-drawer-staff", "Staff", "Every coach in one place: approval code, profiles, pay, and new coaches waiting on you."),
   TourStep("staff-drawer-collect", "Collect Payments", "Clients who owe money, and charging what's due."),
+  TourStep("staff-drawer-more", "More", "Staff, reports, Customize Platform, and waivers are tucked in here."),
+  TourStep("staff-drawer-staff", "Staff", "Every coach in one place: approval code, profiles, pay, and new coaches waiting on you."),
   TourStep("staff-drawer-reports", "Reports", "Money, attendance, and how the business is doing. Just the reports."),
   TourStep("staff-drawer-platformSettings", "Customize Platform", "The gym's name, hours, and the options clients see."),
   TourStep("staff-drawer-waivers", "Waivers & Contracts", "What a client signs before they train."),
