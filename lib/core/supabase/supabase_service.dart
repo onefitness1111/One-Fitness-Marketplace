@@ -4613,20 +4613,6 @@ class SupabaseService {
         .eq("id", id);
   }
 
-  /// Opportunistic no-cron sweep (same shape as [checkGymCitizenExpiry] —
-  /// safe to call speculatively on coach dashboard load, a no-op when
-  /// `bookingIds` is empty) that auto-resolves past bookings nobody ever
-  /// marked attendance for to "no-show", so a coach isn't left reacting to
-  /// sessions that already happened. Reversible like any other attendance
-  /// write — a coach can still change it after.
-  static Future<void> markBookingsNoShow(List<String> bookingIds) async {
-    if (bookingIds.isEmpty) return;
-    await client
-        .from("bookings")
-        .update({"attendance_status": "no-show"})
-        .inFilter("id", bookingIds);
-  }
-
   /// There is no insert/update/delete RLS policy on `points_ledger` or
   /// `merit_badges` for any role, by design (see grant-points/index.ts's own
   /// doc comment) — every write to either table has to go through one of

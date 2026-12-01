@@ -18,7 +18,6 @@ import "../../../core/utils/intake_resubmit.dart";
 import "../../../core/utils/quiet_nudge.dart";
 import "../../../core/utils/booking_utils.dart";
 import "../../../core/utils/late_fee_notice.dart";
-import "../../../data/providers/platform_settings_provider.dart";
 import "../../../core/utils/client_status_utils.dart";
 import "../../../core/utils/payments_to_collect.dart";
 import "../../../core/utils/date_utils.dart";
@@ -186,8 +185,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     }
     LiveActivity.changed();
   }
-  bool _noShowSweepDone = false;
-
   @override
   void initState() {
     super.initState();
@@ -197,7 +194,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       _sessionClientId = saved.openClientId;
       if (saved.openClientId != null) _openedClientIds.add(saved.openClientId!);
     }
-    _sweepStaleAttendance();
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances());
   }
 
@@ -208,35 +204,9 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     ref.read(clientBalancesProvider.notifier).refresh(ids);
   }
 
-  /// Opportunistic, one-shot per screen visit — same "no cron, safe to call
-  /// speculatively" shape as checkGymCitizenExpiry. A past booking nobody
-  /// ever marked attendance for is auto-resolved to "no-show" so it stops
-  /// sitting there for the coach to react to; still changeable after.
-  Future<void> _sweepStaleAttendance() async {
-    if (_noShowSweepDone) return;
-    _noShowSweepDone = true;
-    final trainerAuth = ref.read(trainerAuthProvider);
-    final isOwner = trainerAuth == "owner";
-    final today = isoToday();
-    final stale = ref
-        .read(allBookingsProvider)
-        .where(
-          (b) =>
-              b.attendanceStatus == null &&
-              b.date.compareTo(today) < 0 &&
-              (isOwner || b.trainerId == trainerAuth),
-        )
-        .toList();
-    if (stale.isEmpty) return;
-    try {
-      await SupabaseService.markBookingsNoShow(stale.map((b) => b.id).toList());
-      if (!mounted) return;
-      final notifier = ref.read(allBookingsProvider.notifier);
-      for (final b in stale) {
-        notifier.updateAttendance(b.id, "no-show");
-      }
-    } catch (_) {}
-  }
+  // Unmarked past sessions are no longer marked no-show here. The server
+  // marks a session no-show and charges the no-show fee only once it is
+  // still unmarked 48 hours after it started (auto-noshow-48h).
 
   Future<void> _saveCoachSession(String clientId, WorkoutLogEntry entry) async {
     final record = ref.read(trainerClientRecordsProvider)[clientId];
@@ -1123,22 +1093,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                       });
                                       if (next == "early-cancel" || next == "late-cancel" || next == "no-show") {
                                         final coachName = t.isNotEmpty ? t.first.displayTitle : "Your coach";
-                                        final settings = ref.read(platformSettingsProvider);
-                                        final window = cancelWindow(
-                                          b,
-                                          lateCancellationHours: settings.lateCancellationHours,
-                                          noShowCancelHours: settings.noShowCancelHours,
-                                        );
-                                        final cents = next == "no-show"
-                                            ? settings.noShowFeeCents
-                                            : next == "late-cancel"
-                                                ? cancelFeeCentsFor(
-                                                    window,
-                                                    lateCents: settings.lateCancellationFeeCents,
-                                                    closeCents: settings.noShowFeeCents,
-                                                  )
-                                                : 0;
                                         marked.then((fee) {
+                                          // The amount the server actually took. A late cancel before
+                                          // the start follows the 12-hour / 4-hour clock ($0, $15,
+                                          // or $25). From the start until 48 hours after it is $15,
+                                          // then $0. Freeze and the exempt client are decided there.
+                                          final cents = attendanceFeeCents(fee);
                                           final onBalance = fee?["balanceRecorded"] == true;
                                           final coachBody = "${attendee.name} was marked ${next == "no-show" ? "a no-show" : next == "late-cancel" ? "a late cancel" : "an early cancel"}.";
                                           if (onBalance) {

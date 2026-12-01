@@ -12,6 +12,14 @@ Future<Map<String, dynamic>?> takeLateCancelFee(String bookingId) async {
   }
 }
 
+/// The fee the server took for an attendance mark, from charge-attendance-fee's
+/// reply. 0 when there was no reply, no fee, or the client is frozen or exempt.
+int attendanceFeeCents(Map<String, dynamic>? fee) {
+  if (fee == null || fee["skipped"] == true) return 0;
+  final cents = (fee["feeCents"] as num?)?.toInt() ?? 0;
+  return cents > 0 ? cents : 0;
+}
+
 /// What the client is told when a coach marks attendance that can cost money.
 String attendanceMarkedNotice({
   required String coachName,
@@ -24,6 +32,7 @@ String attendanceMarkedNotice({
     return "$coachName marked this session. You have an outstanding balance of $amount. Please pay your balance to book sessions.";
   }
   if (status == "no-show") {
+    if (cents <= 0) return "$coachName marked this session as a no-show. This session was used.";
     return "$coachName marked this session as a no-show. A $amount fee was charged and this session was used.";
   }
   if (status == "late-cancel") {
