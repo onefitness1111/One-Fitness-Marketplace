@@ -1,6 +1,8 @@
 -- Local check for 20261201014000_session_fee_48h_rules.sql and
 -- 20261201014100_auto_noshow_cron.sql, on top of the already-live
--- 20261130160000_session_fee_guards.sql. Never run against the live project.
+-- 20261130160000_session_fee_guards.sql. Section 6 checks
+-- 20261201040000_unmarked_session_warning.sql (and that the warning timer
+-- file does not move go-live). Never run against the live project.
 -- Uses a throwaway database with stub tables:
 --   createdb fee_48h_test
 --   psql -d fee_48h_test -f supabase/tests/session_fee_48h_rules_local.sql
@@ -307,4 +309,240 @@ do $$ declare bad text; begin
   select string_agg(label || ' => ' || got, '; ') into bad from perm where got not like expect || '%';
   if bad is not null then raise exception 'permission mismatch: %', bad; end if;
 end $$;
+\echo === 6. warning 36 hours after the start, once, to the client and the coach of that session
+alter table public.bookings add column if not exists discipline text;
+alter table public.trainers add column if not exists coach_name text;
+update public.trainers set coach_name = 'Coach Chris' where profile_id = :'t';
+create or replace function public.coach_public_name(p_id uuid)
+returns text language sql stable security definer set search_path to 'public' as $$
+  select coalesce(nullif(btrim(t.coach_name), ''), 'your coach')
+  from public.profiles p
+  left join public.trainers t on t.profile_id = p.id
+  where p.id = p_id and p.role = 'coach';
+$$;
+create table if not exists public.scheduled_notices (
+  kind text not null,
+  ref text not null,
+  profile_id uuid not null,
+  sent_at timestamptz not null default now(),
+  primary key (kind, ref, profile_id)
+);
+alter table public.client_notices add column if not exists enrollment_start date;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'client_notices_one') then
+    alter table public.client_notices
+      add constraint client_notices_one unique (client_id, kind, plan_id, enrollment_start);
+  end if;
+end $$;
+\ir ../migrations/20261201040000_unmarked_session_warning.sql
+\ir ../migrations/20261201040000_unmarked_session_warning.sql
+
+do $$
+declare
+  c2 uuid := '00000000-0000-0000-0000-0000000000c2';
+  coach uuid := '00000000-0000-0000-0000-0000000000aa';
+  fz uuid := '00000000-0000-0000-0000-0000000000f1';
+  ex uuid := '5ac0e6b7-0000-0000-0000-000000000001';
+  saved timestamptz;
+  w1 uuid;
+  skip_id uuid;
+  blank_id uuid;
+  empty_id uuid;
+  late_id uuid;
+  late_after uuid;
+  noshow_id uuid;
+  got jsonb;
+  fee jsonb;
+  mark jsonb;
+  day text;
+  client_body text;
+  coach_body text;
+  tail text := ' has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it will automatically become a no-show, ';
+begin
+  if public.unmarked_session_day_label('2026-12-01') is distinct from 'Tuesday, Dec 1' then
+    raise exception 'day label %', public.unmarked_session_day_label('2026-12-01');
+  end if;
+
+  select starts_at into saved from session_fee_rule_dates where rule = 'auto_noshow';
+  update profiles set name = 'Alex Morgan' where id = c2;
+
+  w1 := pg_temp.book(c2, now() - interval '36 hours 30 minutes');
+  update bookings set discipline = 'Boxing' where id = w1;
+  if not public.unmarked_session_warning_eligible(w1) then
+    raise exception 'unmarked at 36.5h was not due';
+  end if;
+  if (select count(*) from public.unmarked_session_warning_due(100)) <> 1 then
+    raise exception 'expected one session due for a warning';
+  end if;
+
+  delete from session_fee_rule_dates where rule = 'auto_noshow';
+  if public.unmarked_session_warning_eligible(w1) then
+    raise exception 'a warning was due with no go-live time';
+  end if;
+  insert into session_fee_rule_dates (rule, starts_at) values ('auto_noshow', saved);
+
+  update session_fee_rule_dates set starts_at = now() + interval '1 day' where rule = 'auto_noshow';
+  if public.unmarked_session_warning_eligible(w1) then
+    raise exception 'a session from before go-live was warned';
+  end if;
+  update session_fee_rule_dates set starts_at = saved where rule = 'auto_noshow';
+
+  got := public.unmarked_session_warning_claim(w1);
+  day := public.unmarked_session_day_label((select date from bookings where id = w1));
+  client_body := 'Your “Boxing” Session on “' || day || '” with “Coach Chris”' || tail || 'charging you the no-show fee';
+  coach_body := 'Your “Boxing” Session on “' || day || '” with “Coach Chris”' || tail || 'charging Alex the no-show fee';
+  if got->>'claimed' is distinct from 'true' then raise exception 'warning was not claimed'; end if;
+  if got->>'title' is distinct from 'Session not marked yet' then raise exception 'title %', got->>'title'; end if;
+  if got->>'clientBody' is distinct from client_body then raise exception 'client text: %', got->>'clientBody'; end if;
+  if got->>'coachBody' is distinct from coach_body then raise exception 'coach text: %', got->>'coachBody'; end if;
+  if position('Morgan' in got->>'coachBody') > 0 then raise exception 'coach saw a last name'; end if;
+  if position('Alex' in got->>'clientBody') > 0 then raise exception 'client notice included the client name'; end if;
+  if got->>'clientId' is distinct from c2::text then raise exception 'wrong client'; end if;
+  if got->>'trainerId' is distinct from coach::text then raise exception 'wrong coach'; end if;
+  if (select attendance_status from bookings where id = w1) is not null then raise exception 'warning marked attendance'; end if;
+  if exists (select 1 from charges where booking_id = w1) then raise exception 'warning created a charge'; end if;
+  if exists (select 1 from client_balance_ledger where booking_id = w1) then raise exception 'warning wrote a balance'; end if;
+  if (select count(*) from scheduled_notices where kind = 'unmarked-36h' and ref = w1::text) <> 2 then
+    raise exception 'warning was not recorded once for the client and the coach';
+  end if;
+  if (select body from client_notices where kind = 'unmarked_36h' and client_id = c2 and plan_id = w1::text) is distinct from client_body then
+    raise exception 'in-app notice for the client did not match';
+  end if;
+  if (select body from client_notices where kind = 'unmarked_36h' and client_id = coach and plan_id = w1::text) is distinct from coach_body then
+    raise exception 'in-app notice for the coach did not match';
+  end if;
+
+  got := public.unmarked_session_warning_claim(w1);
+  if got->>'claimed' is distinct from 'false' then raise exception 'a later run claimed the warning again'; end if;
+  if (select count(*) from scheduled_notices where kind = 'unmarked-36h' and ref = w1::text) <> 2 then
+    raise exception 'a later run wrote another warning';
+  end if;
+  if (select count(*) from client_notices where kind = 'unmarked_36h' and plan_id = w1::text) <> 2 then
+    raise exception 'a later run wrote another in-app notice';
+  end if;
+  if exists (select 1 from public.unmarked_session_warning_due(100) d where d.booking_id = w1) then
+    raise exception 'a later run still listed the warned session';
+  end if;
+
+  foreach skip_id in array array[
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', 'checked-in'),
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', 'early-cancel'),
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', 'late-cancel'),
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', 'no-show'),
+    pg_temp.book(c2, now() - interval '35 hours 30 minutes'),
+    pg_temp.book(c2, now() - interval '37 hours 10 minutes'),
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', null, 'cancelled'),
+    pg_temp.book(c2, now() - interval '36 hours 25 minutes', null, 'assessment'),
+    pg_temp.book(fz, now() - interval '36 hours 25 minutes'),
+    pg_temp.book(ex, now() - interval '36 hours 25 minutes')
+  ] loop
+    if public.unmarked_session_warning_eligible(skip_id) then
+      raise exception 'a skipped session was due: %', skip_id;
+    end if;
+    if (public.unmarked_session_warning_claim(skip_id))->>'claimed' = 'true' then
+      raise exception 'a skipped session was warned: %', skip_id;
+    end if;
+  end loop;
+
+  skip_id := pg_temp.book(c2, now() - interval '36 hours 25 minutes');
+  update bookings set is_staff = true where id = skip_id;
+  if public.unmarked_session_warning_eligible(skip_id) then raise exception 'a staff session was warned'; end if;
+
+  late_id := pg_temp.book(c2, now() - interval '36 hours 30 minutes', 'late-cancel');
+  fee := public.attendance_fee_for(late_id);
+  if (fee->>'cents')::int <> 1500 or fee->>'kind' <> 'late' or fee->>'returnsSession' <> 'true' then
+    raise exception 'late cancel inside 48h changed: %', fee;
+  end if;
+  late_after := pg_temp.book(c2, now() - interval '50 hours', 'late-cancel');
+  fee := public.attendance_fee_for(late_after);
+  if (fee->>'cents')::int <> 0 or fee->>'reason' <> 'after-48h' or fee->>'returnsSession' <> 'true' then
+    raise exception 'late cancel after 48h changed: %', fee;
+  end if;
+  if public.auto_noshow_eligible(late_after) then raise exception 'a late cancel was treated as an automatic no-show'; end if;
+  if public.unmarked_session_warning_eligible(late_id) or public.unmarked_session_warning_eligible(late_after) then
+    raise exception 'a late cancel was warned';
+  end if;
+
+  update trainers set coach_name = '' where profile_id = coach;
+  blank_id := pg_temp.book(c2, now() - interval '36 hours 20 minutes');
+  update bookings set discipline = '   ' where id = blank_id;
+  got := public.unmarked_session_warning_claim(blank_id);
+  day := public.unmarked_session_day_label((select date from bookings where id = blank_id));
+  client_body := 'Your Session on “' || day || '” with “your coach”' || tail || 'charging you the no-show fee';
+  if got->>'claimed' is distinct from 'true' then raise exception 'blank coach name was not warned'; end if;
+  if got->>'clientBody' is distinct from client_body then raise exception 'blank discipline or coach: %', got->>'clientBody'; end if;
+  if position('“”' in got->>'clientBody') > 0 or position('Coach Chris' in got->>'clientBody') > 0
+     or position(' E ' in ' ' || (got->>'clientBody') || ' ') > 0 then
+    raise exception 'a legal or stale coach name was used: %', got->>'clientBody';
+  end if;
+  update trainers set coach_name = 'Coach Chris' where profile_id = coach;
+
+  update profiles set name = '   ' where id = c2;
+  empty_id := pg_temp.book(c2, now() - interval '36 hours 15 minutes');
+  got := public.unmarked_session_warning_claim(empty_id);
+  day := public.unmarked_session_day_label((select date from bookings where id = empty_id));
+  coach_body := 'Your Session on “' || day || '” with “Coach Chris”' || tail || 'charging the client the no-show fee';
+  client_body := 'Your Session on “' || day || '” with “Coach Chris”' || tail || 'charging you the no-show fee';
+  if got->>'coachBody' is distinct from coach_body then raise exception 'empty client name: %', got->>'coachBody'; end if;
+  if got->>'clientBody' is distinct from client_body then raise exception 'empty name client text: %', got->>'clientBody'; end if;
+  if position('Alex' in got->>'clientBody') > 0 or position('Morgan' in got->>'coachBody') > 0 then
+    raise exception 'an empty name leaked a client name';
+  end if;
+  update profiles set name = 'A2' where id = c2;
+
+  noshow_id := pg_temp.book(c2, now() - interval '50 hours');
+  if public.unmarked_session_warning_eligible(noshow_id) then raise exception 'a 50h session got the 36h warning'; end if;
+  if not public.auto_noshow_eligible(noshow_id) then raise exception 'an unmarked session at 50h was not an automatic no-show'; end if;
+  mark := public.auto_noshow_mark(noshow_id);
+  if mark->>'due' is distinct from 'true' or mark->>'marked' is distinct from 'true' then
+    raise exception '48h mark failed: %', mark;
+  end if;
+  if (select attendance_status from bookings where id = noshow_id) is distinct from 'no-show' then
+    raise exception '48h did not mark no-show';
+  end if;
+  fee := public.attendance_fee_for(noshow_id);
+  if (fee->>'cents')::int <> 2500 or fee->>'kind' <> 'noshow' or fee->>'returnsSession' <> 'false' then
+    raise exception '48h no-show fee changed: %', fee;
+  end if;
+
+  raise notice 'W36 ok: one warning to client and coach, skips held, 48h no-show unchanged';
+end $$;
+
+do $$
+declare got text;
+begin
+  perform set_config('test.role', 'authenticated', true);
+  perform set_config('test.uid', '00000000-0000-0000-0000-0000000000c1', true);
+  begin
+    perform public.unmarked_session_warning_claim('00000000-0000-0000-0000-0000000000c1');
+    got := 'allowed';
+  exception when others then
+    got := 'refused';
+  end;
+  if got <> 'refused' then
+    perform set_config('test.role', '', true);
+    raise exception 'a client could send the warning';
+  end if;
+  begin
+    perform 1 from public.unmarked_session_warning_due(10);
+    got := 'allowed';
+  exception when others then
+    got := 'refused';
+  end;
+  perform set_config('test.role', '', true);
+  perform set_config('test.uid', '', true);
+  if got <> 'refused' then raise exception 'a client could list warnings'; end if;
+end $$;
+
+create temp table go_live_hold as select starts_at from session_fee_rule_dates where rule = 'auto_noshow';
+\ir ../migrations/20261201040100_unmarked_session_warning_cron.sql
+\ir ../migrations/20261201040100_unmarked_session_warning_cron.sql
+do $$ begin
+  if (select count(*) from session_fee_rule_dates) <> 1 then raise exception 'warning timer added a rule row'; end if;
+  if (select starts_at from session_fee_rule_dates where rule = 'auto_noshow')
+     is distinct from (select starts_at from go_live_hold) then
+    raise exception 'warning timer moved the go-live time';
+  end if;
+end $$;
+
 \echo ALL CHECKS PASSED

@@ -24,6 +24,11 @@ verify_jwt = false
 [functions.auto-noshow-48h]
 verify_jwt = false
 
+# Unmarked-session warning at 36 hours. pg_cron sends no JWT. The function
+# checks the Vault cron secret. Not deployed until Coach Chris says so.
+[functions.unmarked-session-warning]
+verify_jwt = false
+
 # The database calls this with pg_net and does not send a JWT.
 # The function trusts only a message id and re-reads with the service key.
 [functions.chat-auto-reply-sms]
