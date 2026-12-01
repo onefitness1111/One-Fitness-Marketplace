@@ -310,6 +310,7 @@ do $$ declare bad text; begin
   if bad is not null then raise exception 'permission mismatch: %', bad; end if;
 end $$;
 \echo === 6. warning 36 hours after the start, once, to the client and the coach of that session
+alter table public.bookings add column if not exists discipline text;
 alter table public.trainers add column if not exists coach_name text;
 update public.trainers set coach_name = 'Coach Chris' where profile_id = :'t';
 create or replace function public.coach_public_name(p_id uuid)
@@ -356,7 +357,7 @@ declare
   day text;
   client_body text;
   coach_body text;
-  tail text := ' has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it automatically becomes a no-show.';
+  tail text := ' has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it will automatically become a no-show, ';
 begin
   if public.unmarked_session_day_label('2026-12-01') is distinct from 'Tuesday, Dec 1' then
     raise exception 'day label %', public.unmarked_session_day_label('2026-12-01');
@@ -366,6 +367,7 @@ begin
   update profiles set name = 'Alex Morgan' where id = c2;
 
   w1 := pg_temp.book(c2, now() - interval '36 hours 30 minutes');
+  update bookings set discipline = 'Boxing' where id = w1;
   if not public.unmarked_session_warning_eligible(w1) then
     raise exception 'unmarked at 36.5h was not due';
   end if;
@@ -387,8 +389,8 @@ begin
 
   got := public.unmarked_session_warning_claim(w1);
   day := public.unmarked_session_day_label((select date from bookings where id = w1));
-  client_body := 'Your session on ' || day || ' with Coach Chris' || tail;
-  coach_body := 'Alex''s session on ' || day || ' with Coach Chris' || tail;
+  client_body := 'Your “Boxing” Session on “' || day || '” with “Coach Chris”' || tail || 'charging you the no-show fee';
+  coach_body := 'Your “Boxing” Session on “' || day || '” with “Coach Chris”' || tail || 'charging Alex the no-show fee';
   if got->>'claimed' is distinct from 'true' then raise exception 'warning was not claimed'; end if;
   if got->>'title' is distinct from 'Session not marked yet' then raise exception 'title %', got->>'title'; end if;
   if got->>'clientBody' is distinct from client_body then raise exception 'client text: %', got->>'clientBody'; end if;
@@ -463,10 +465,14 @@ begin
 
   update trainers set coach_name = '' where profile_id = coach;
   blank_id := pg_temp.book(c2, now() - interval '36 hours 20 minutes');
+  update bookings set discipline = '   ' where id = blank_id;
   got := public.unmarked_session_warning_claim(blank_id);
+  day := public.unmarked_session_day_label((select date from bookings where id = blank_id));
+  client_body := 'Your Session on “' || day || '” with “your coach”' || tail || 'charging you the no-show fee';
   if got->>'claimed' is distinct from 'true' then raise exception 'blank coach name was not warned'; end if;
-  if position('your coach' in got->>'clientBody') = 0 then raise exception 'missing your coach: %', got->>'clientBody'; end if;
-  if position('Coach Chris' in got->>'clientBody') > 0 or position(' E ' in ' ' || (got->>'clientBody') || ' ') > 0 then
+  if got->>'clientBody' is distinct from client_body then raise exception 'blank discipline or coach: %', got->>'clientBody'; end if;
+  if position('“”' in got->>'clientBody') > 0 or position('Coach Chris' in got->>'clientBody') > 0
+     or position(' E ' in ' ' || (got->>'clientBody') || ' ') > 0 then
     raise exception 'a legal or stale coach name was used: %', got->>'clientBody';
   end if;
   update trainers set coach_name = 'Coach Chris' where profile_id = coach;
@@ -474,8 +480,13 @@ begin
   update profiles set name = '   ' where id = c2;
   empty_id := pg_temp.book(c2, now() - interval '36 hours 15 minutes');
   got := public.unmarked_session_warning_claim(empty_id);
-  if got->>'coachBody' not like 'A client''s session on %' then
-    raise exception 'empty client name: %', got->>'coachBody';
+  day := public.unmarked_session_day_label((select date from bookings where id = empty_id));
+  coach_body := 'Your Session on “' || day || '” with “Coach Chris”' || tail || 'charging the client the no-show fee';
+  client_body := 'Your Session on “' || day || '” with “Coach Chris”' || tail || 'charging you the no-show fee';
+  if got->>'coachBody' is distinct from coach_body then raise exception 'empty client name: %', got->>'coachBody'; end if;
+  if got->>'clientBody' is distinct from client_body then raise exception 'empty name client text: %', got->>'clientBody'; end if;
+  if position('Alex' in got->>'clientBody') > 0 or position('Morgan' in got->>'coachBody') > 0 then
+    raise exception 'an empty name leaked a client name';
   end if;
   update profiles set name = 'A2' where id = c2;
 

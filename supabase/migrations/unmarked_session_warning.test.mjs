@@ -10,15 +10,20 @@ const fn = stripTs(readFileSync(new URL("../functions/unmarked-session-warning/i
 const config = readFileSync(new URL("../config.toml", import.meta.url), "utf8");
 
 const TAIL =
-  "has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it automatically becomes a no-show.";
+  "has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it will automatically become a no-show, ";
 
-test("the warning text names the day and the coach, and says 12 hours then a no-show", () => {
+test("the warning text names the discipline, day, and coach, then the no-show fee", () => {
   assert.match(sql, /title text := 'Session not marked yet'/);
   assert.ok(sql.includes(TAIL), TAIL);
-  assert.match(sql, /'Your session on ' \|\| day_label \|\| ' with ' \|\| coach \|\| tail/);
-  assert.match(sql, /possessive \|\| ' session on ' \|\| day_label \|\| ' with ' \|\| coach \|\| tail/);
+  assert.ok(sql.includes("opening := 'Your “' || disc || '” Session on “' || day_label || '” with “' || coach || '”'"));
+  assert.ok(sql.includes("opening := 'Your Session on “' || day_label || '” with “' || coach || '”'"));
+  assert.ok(sql.includes("client_body := opening || tail || 'charging you the no-show fee'"));
+  assert.ok(sql.includes("coach_body := opening || tail || 'charging the client the no-show fee'"));
+  assert.ok(sql.includes("coach_body := opening || tail || 'charging ' || who || ' the no-show fee'"));
+  assert.match(sql, /nullif\(btrim\(coalesce\(b\.discipline, ''\)\), ''\)/);
   assert.match(sql, /coach_public_name\(b\.trainer_id\)/);
   assert.match(sql, /split_part\(btrim\(coalesce\(b\.client_name, ''\)\), ' ', 1\)/);
+  assert.equal(sql.includes("it automatically becomes a no-show."), false);
 });
 
 test("only an unmarked session inside the hour at 36 hours, same skips as the automatic no-show", () => {

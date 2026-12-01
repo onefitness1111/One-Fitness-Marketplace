@@ -1,9 +1,11 @@
 -- Warning 12 hours before an unmarked session becomes an automatic no-show.
 --
 -- 36 hours after a session starts, if it is still unmarked, the client and
--- the coach of that session are told once. The words say the day, the
--- coach's public name, that 12 hours are left to mark a status, and that
--- after 48 hours an unmarked session becomes a no-show.
+-- the coach of that session are told once. The words name the session
+-- discipline when there is one, the day, and the coach's public name. They
+-- say 12 hours are left to mark a status, and that after 48 hours an
+-- unmarked session becomes a no-show and the no-show fee is charged. This
+-- file does not charge that fee.
 --
 -- Same sessions the automatic no-show skips: already marked, cancelled,
 -- staff, physical assessment, a frozen client, the exempt client, and
@@ -135,12 +137,13 @@ declare
   b record;
   day_label text;
   coach text;
+  disc text;
   who text;
-  possessive text;
+  opening text;
   client_body text;
   coach_body text;
   title text := 'Session not marked yet';
-  tail constant text := ' has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it automatically becomes a no-show.';
+  tail constant text := ' has not had its status marked yet. You still have 12 more hours to mark a status. After 48 hours, if it is still unmarked, it will automatically become a no-show, ';
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception 'Only the server can send this warning.';
@@ -150,7 +153,7 @@ begin
     return jsonb_build_object('claimed', false);
   end if;
 
-  select b0.client_id, b0.trainer_id, b0.date, p.name as client_name
+  select b0.client_id, b0.trainer_id, b0.date, b0.discipline, p.name as client_name
     into b
   from public.bookings b0
   join public.profiles p on p.id = b0.client_id
@@ -158,15 +161,20 @@ begin
 
   day_label := public.unmarked_session_day_label(b.date);
   coach := coalesce(nullif(btrim(public.coach_public_name(b.trainer_id)), ''), 'your coach');
-  who := coalesce(nullif(split_part(btrim(coalesce(b.client_name, '')), ' ', 1), ''), 'A client');
-  if who = 'A client' then
-    possessive := 'A client''s';
+  disc := nullif(btrim(coalesce(b.discipline, '')), '');
+  who := nullif(split_part(btrim(coalesce(b.client_name, '')), ' ', 1), '');
+  if disc is null then
+    opening := 'Your Session on “' || day_label || '” with “' || coach || '”';
   else
-    possessive := who || '''s';
+    opening := 'Your “' || disc || '” Session on “' || day_label || '” with “' || coach || '”';
   end if;
 
-  client_body := 'Your session on ' || day_label || ' with ' || coach || tail;
-  coach_body := possessive || ' session on ' || day_label || ' with ' || coach || tail;
+  client_body := opening || tail || 'charging you the no-show fee';
+  if who is null then
+    coach_body := opening || tail || 'charging the client the no-show fee';
+  else
+    coach_body := opening || tail || 'charging ' || who || ' the no-show fee';
+  end if;
 
   insert into public.scheduled_notices (kind, ref, profile_id)
   values ('unmarked-36h', p_booking::text, b.client_id)
