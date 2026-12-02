@@ -20,7 +20,10 @@ import "../programs/boxing_drill_form.dart";
 /// "used in these programs" delete guard (this trimmed build's programs
 /// library is small enough that a plain confirm suffices).
 class ExercisesScreen extends ConsumerStatefulWidget {
-  const ExercisesScreen({super.key});
+  const ExercisesScreen({super.key, this.startOnBoxing = false});
+
+  /// Opens on the boxing drills list. The app menu leaves this false.
+  final bool startOnBoxing;
 
   /// Forces [build] to fail so a test can check the fallback message.
   /// Left false in the app.
@@ -35,7 +38,7 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
   final _search = TextEditingController();
   ExerciseDef? _editing;
   bool _creatingNew = false;
-  bool _boxingLibrary = false;
+  late bool _boxingLibrary = widget.startOnBoxing;
   bool _editingDrill = false;
 
   @override
@@ -155,7 +158,7 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
               _creatingNew = false;
             });
           },
-          onDelete: _editing == null
+          onDelete: _editing == null || (_editing!.isBoxingDrill && !catalog.any((row) => row.id == _editing!.id))
               ? null
               : () async {
                   final id = _editing!.id;
@@ -247,12 +250,10 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
           ...visible.map(
             (e) => AppCard(
               onTap: () => setState(() {
-                if (e.isBoxingDrill) {
-                  _editing = e;
-                  _editingDrill = true;
-                } else {
-                  _editing = e;
-                }
+                // A drill already in the library opens the same editor as a
+                // gym exercise. Create stays title and description only.
+                _editing = e;
+                _editingDrill = false;
               }),
               child: Row(
                 children: [
@@ -268,12 +269,20 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
                           ),
                         ),
                         const SizedBox(height: 3),
+                        if (e.isBoxingDrill && (e.description ?? "").isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              e.description!,
+                              style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.3),
+                            ),
+                          ),
                         Wrap(
                           spacing: 5,
                           runSpacing: 5,
                           children: [
-                            Tag(text: e.primaryMuscle, gold: true),
-                            Tag(text: e.movementPattern),
+                            Tag(text: e.isBoxingDrill ? "Boxing" : e.primaryMuscle, gold: true),
+                            if (!e.isBoxingDrill) Tag(text: e.movementPattern),
                             // Which exercises still need filming is the one
                             // thing a coach can't tell from this list
                             // otherwise, short of opening every one.
@@ -293,7 +302,7 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
             ),
           ),
           if (visible.isEmpty)
-            const HintBox(text: "No exercises match that search."),
+            HintBox(text: _boxingLibrary ? "No boxing drills match that search." : "No exercises match that search."),
         ],
       ),
     );
@@ -381,6 +390,8 @@ class _ExerciseEditForm extends StatefulWidget {
 
 class _ExerciseEditFormState extends State<_ExerciseEditForm> {
   late final _name = TextEditingController(text: widget.initial?.name ?? "");
+  late final _description = TextEditingController(text: widget.initial?.description ?? "");
+  bool get _boxing => widget.initial?.isBoxingDrill ?? false;
   late String _movement =
       widget.initial?.movementPattern ?? kMovementPatterns.first;
   late String _muscle = widget.initial?.primaryMuscle ?? kMuscleGroups.first;
@@ -458,6 +469,7 @@ class _ExerciseEditFormState extends State<_ExerciseEditForm> {
   @override
   void dispose() {
     _name.dispose();
+    _description.dispose();
     _newEquipment.dispose();
     _setup.dispose();
     _cues.dispose();
@@ -481,13 +493,22 @@ class _ExerciseEditFormState extends State<_ExerciseEditForm> {
         children: [
           BackBar(
             onBack: widget.onCancel,
-            title: widget.initial != null ? "Edit Exercise" : "New Exercise",
+            title: widget.initial == null
+                ? "New Exercise"
+                : (_boxing ? "Edit boxing drill" : "Edit Exercise"),
           ),
           const SizedBox(height: 14),
           FieldLabeled(
             label: "Name",
             child: AppField(kind: FieldKind.name, controller: _name),
           ),
+          if (_boxing) ...[
+            const SizedBox(height: 10),
+            FieldLabeled(
+              label: "Description",
+              child: AppField(controller: _description, maxLines: 3, placeholder: "What happens in the round"),
+            ),
+          ],
           const SizedBox(height: 10),
           Text(
             "MOVEMENT PATTERN",
@@ -673,6 +694,10 @@ class _ExerciseEditFormState extends State<_ExerciseEditForm> {
                               movementPattern: _movement,
                               primaryMuscle: _muscle,
                               equipment: _equipment.toList(),
+                              library: _boxing ? "boxing" : "gym",
+                              description: _boxing && _description.text.trim().isNotEmpty
+                                  ? _description.text.trim()
+                                  : null,
                               setup: _setup.text.trim().isEmpty
                                   ? null
                                   : _setup.text.trim(),

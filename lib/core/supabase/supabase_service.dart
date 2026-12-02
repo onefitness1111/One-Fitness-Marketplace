@@ -6140,7 +6140,7 @@ class SupabaseService {
     "photoPath": e.photoPath,
     "photoName": e.photoName,
     if (e.isBoxingDrill) "library": "boxing",
-    if ((e.description ?? "").isNotEmpty) "description": e.description,
+    if (e.isBoxingDrill) "description": e.description ?? "",
   };
 
   static Future<List<BoxingTemplate>> loadBoxingTemplates() async {
