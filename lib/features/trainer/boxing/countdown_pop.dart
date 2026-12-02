@@ -76,6 +76,10 @@ CountdownPose countdownPoseAt(double t) {
   );
 }
 
+/// Settled size is a quarter of the full-bleed numeral. The pop still
+/// runs from 0.6 to 1.15 of this smaller size.
+const countdownNumeralScale = 0.25;
+
 /// The big countdown numeral. Restarts on each new label so the pop lines
 /// up with the beep. A frozen frame shows the settled white pose.
 class CountdownPop extends StatefulWidget {
@@ -181,7 +185,7 @@ class _Numeral extends StatelessWidget {
         alignment: Alignment.center,
         transform: Matrix4.identity()
           ..rotateZ(pose.rotation)
-          ..scaleByDouble(pose.scaleX, pose.scaleY, 1, 1),
+          ..scaleByDouble(pose.scaleX * countdownNumeralScale, pose.scaleY * countdownNumeralScale, 1, 1),
         child: FittedBox(
           fit: BoxFit.contain,
           child: Text(
