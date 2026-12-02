@@ -5,6 +5,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nutrition_utils.dart";
+import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/food_log.dart";
@@ -22,6 +23,7 @@ import "../../../core/utils/nutrition_helpers.dart"
     show effectiveIngredients, effectiveMacros;
 import "add_meal_screen.dart";
 import "food_log_section.dart";
+import "meal_fold.dart";
 import "meal_ingredient_editor.dart";
 import "client_meal_picker.dart";
 import "restaurant_sheet.dart";
@@ -31,7 +33,10 @@ import "restaurant_sheet.dart";
 /// the client can drag those blocks into a new order, or press and hold a
 /// block to hide it. Meals and the grocery list stay on their own tabs.
 class NutritionTab extends ConsumerStatefulWidget {
-  const NutritionTab({super.key});
+  const NutritionTab({super.key, this.estimateIngredient});
+
+  /// Quick Add uses this instead of the server. Tests pass a stand-in.
+  final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
 
   @override
   ConsumerState<NutritionTab> createState() => _NutritionTabState();
@@ -58,7 +63,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
 
   /// Saves the client's own picks for one category, and keeps the screen in
   /// step whether or not the write reaches the server.
-  Future<void> _saveChoices(String category, List<NutritionMeal> meals) async {
+  Future<void> _saveChoices(String category, List<NutritionMeal> meals, {bool quiet = false}) async {
     final id = ref.read(clientInfoProvider).id;
     final next = {...ref.read(clientRecordProvider).myMeals, category: meals};
     ref
@@ -67,7 +72,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     try {
       await SupabaseService.updateClientChosenMeals(id, next);
     } catch (e) {
-      if (mounted) {
+      if (!quiet && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -207,13 +212,65 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
   }
 
   Future<void> _removeChoice(String category, NutritionMeal meal) async {
-    final current =
-        ref.read(clientRecordProvider).myMeals[category] ??
-        const <NutritionMeal>[];
-    await _saveChoices(
-      category,
-      current.where((m) => m.id != meal.id).toList(),
-    );
+    final current = [
+      ...(ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[]),
+    ];
+    final index = current.indexWhere((m) => m.id == meal.id);
+    if (index < 0) return;
+    current.removeAt(index);
+    await _saveChoices(category, current, quiet: true);
+    if (!mounted) return;
+    showDeleteUndo(context, label: meal.name, onUndo: () {
+      final latest = [
+        ...(ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[]),
+      ];
+      latest.insert(index.clamp(0, latest.length), meal);
+      _saveChoices(category, latest, quiet: true);
+    });
+  }
+
+  List<NutritionMeal> _planMeals(NutritionPlan plan, String category) => switch (category) {
+        "breakfast" => plan.breakfast,
+        "lunch" => plan.lunch,
+        "dinner" => plan.dinner,
+        "snacks" => plan.snacks,
+        _ => plan.smoothies,
+      };
+
+  NutritionPlan _withPlanMeals(NutritionPlan plan, String category, List<NutritionMeal> meals) => switch (category) {
+        "breakfast" => plan.copyWith(breakfast: meals),
+        "lunch" => plan.copyWith(lunch: meals),
+        "dinner" => plan.copyWith(dinner: meals),
+        "snacks" => plan.copyWith(snacks: meals),
+        _ => plan.copyWith(smoothies: meals),
+      };
+
+  /// Removes one meal the coach put on this slot. The client's own picks
+  /// are a different list. Undo puts this meal back in the same place.
+  Future<void> _removePlanMeal(String category, NutritionMeal meal) async {
+    final plan = ref.read(clientRecordProvider).nutrition;
+    if (plan == null) return;
+    final current = [..._planMeals(plan, category)];
+    final index = current.indexWhere((m) => m.id == meal.id);
+    if (index < 0) return;
+    current.removeAt(index);
+    await _savePlan(_withPlanMeals(plan, category, current));
+    if (!mounted) return;
+    showDeleteUndo(context, label: meal.name, onUndo: () {
+      final latest = ref.read(clientRecordProvider).nutrition;
+      if (latest == null) return;
+      final restored = [..._planMeals(latest, category)];
+      restored.insert(index.clamp(0, restored.length), meal);
+      _savePlan(_withPlanMeals(latest, category, restored));
+    });
+  }
+
+  Future<void> _savePlan(NutritionPlan plan) async {
+    final id = ref.read(clientInfoProvider).id;
+    ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(nutrition: plan));
+    try {
+      await SupabaseService.updateClientNutrition(id, plan);
+    } catch (_) {}
   }
 
   void _copyGrocery(List<IngredientGroceryItem> grocery) {
@@ -331,6 +388,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           dayType: _dayType,
           part: FoodLogPart.dial,
           compact: compact,
+          estimateIngredient: widget.estimateIngredient,
         );
       case NutritionLogWidgets.macros:
         return FoodLogSection(
@@ -338,6 +396,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           dayType: _dayType,
           part: FoodLogPart.macros,
           compact: compact,
+          estimateIngredient: widget.estimateIngredient,
         );
       case NutritionLogWidgets.meals:
         return FoodLogSection(
@@ -345,6 +404,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           dayType: _dayType,
           part: FoodLogPart.meals,
           compact: compact,
+          estimateIngredient: widget.estimateIngredient,
         );
       default:
         return const SizedBox.shrink();
@@ -588,6 +648,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           ("smoothies", "Smoothies"),
         ])
           _MealSection(
+            userId: ref.read(clientInfoProvider).id,
+            slot: c.$1,
             title: c.$2,
             meals: switch (c.$1) {
               "breakfast" => n.breakfast,
@@ -605,6 +667,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
                 ? () => _restaurant(c.$1, c.$2)
                 : null,
             onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
+            onRemoveUploaded: (meal) => _removePlanMeal(c.$1, meal),
             onEditMeal: (meal) => _editMeal(c.$1, meal),
             onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
             showCalories: true,
@@ -1326,6 +1389,8 @@ class _BudgetValue extends StatelessWidget {
 
 class _MealSection extends StatelessWidget {
   const _MealSection({
+    required this.userId,
+    required this.slot,
     required this.title,
     required this.meals,
     this.chosen = const [],
@@ -1334,11 +1399,14 @@ class _MealSection extends StatelessWidget {
     this.onAddMeal,
     this.onRestaurant,
     this.onRemoveChoice,
+    this.onRemoveUploaded,
     this.onEditMeal,
     this.onFitUploaded,
     this.showCalories = true,
     this.showMacros = true,
   });
+  final String userId;
+  final String slot;
   final String title;
   final List<NutritionMeal> meals;
 
@@ -1352,6 +1420,7 @@ class _MealSection extends StatelessWidget {
   final VoidCallback? onAddMeal;
   final VoidCallback? onRestaurant;
   final ValueChanged<NutritionMeal>? onRemoveChoice;
+  final ValueChanged<NutritionMeal>? onRemoveUploaded;
 
   /// Opens the ingredient editor for one of the client's own picks. Null on
   /// the coach's suggested meals, which stay as prescribed.
@@ -1365,38 +1434,52 @@ class _MealSection extends StatelessWidget {
     if (meals.isEmpty && chosen.isEmpty && onChoose == null) {
       return const SizedBox.shrink();
     }
+    final picked = [
+      for (final meal in chosen)
+        (name: meal.name, calories: effectiveMacros(meal).calories),
+    ];
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: SectionLabel(title)),
-              if (onChoose != null)
-                TextButton.icon(
-                  onPressed: onChoose,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.gold,
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: const Icon(Icons.add, size: 15),
-                  label: Text(
-                    showCalories && budget != null
-                        ? "Choose (~$budget kcal)"
-                        : "Choose",
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: MealFold(
+        storageKey: mealFoldStorageKey(userId: userId, surface: "meals", slot: slot),
+        tapKey: Key("meal-fold-meals-$slot"),
+        title: title.toUpperCase(),
+        titleStyle: TextStyle(
+          color: AppColors.mute,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.5,
+        ),
+        lines: mealCategoryFoldLines(
+          budgetKcal: budget,
+          showCalories: showCalories,
+          picked: picked,
+          optionCount: meals.length,
+        ),
+        trailing: onChoose == null
+            ? null
+            : TextButton.icon(
+                onPressed: onChoose,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.gold,
+                  padding: EdgeInsets.zero,
                 ),
-            ],
-          ),
+                icon: const Icon(Icons.add, size: 15),
+                label: Text(
+                  showCalories && budget != null ? "Choose (~$budget kcal)" : "Choose",
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           // The client's own picks first — they're what that person actually
           // plans to eat; the coach's suggestions stay below.
           ...chosen.map(
-            (meal) => AppCard(
+            (meal) => SwipeToDelete(
+              enabled: onRemoveChoice != null,
+              onDelete: () => onRemoveChoice?.call(meal),
+              child: AppCard(
               borderColor: AppColors.gold,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1422,17 +1505,6 @@ class _MealSection extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      if (onRemoveChoice != null)
-                        IconButton(
-                          tooltip: "Remove",
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => onRemoveChoice!(meal),
-                          icon: Icon(
-                            Icons.close,
-                            size: 16,
-                            color: AppColors.mute,
-                          ),
-                        ),
                     ],
                   ),
                   // Recomputed from the ingredient quantities, so changing
@@ -1539,9 +1611,13 @@ class _MealSection extends StatelessWidget {
                 ],
               ),
             ),
+              ),
           ),
           ...meals.map(
-            (meal) => AppCard(
+            (meal) => SwipeToDelete(
+              enabled: onRemoveUploaded != null,
+              onDelete: () => onRemoveUploaded?.call(meal),
+              child: AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1678,6 +1754,7 @@ class _MealSection extends StatelessWidget {
                 ],
               ),
             ),
+              ),
           ),
           if (onAddMeal != null || onRestaurant != null)
             Wrap(
@@ -1696,7 +1773,8 @@ class _MealSection extends StatelessWidget {
                   ),
               ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,11 +1,16 @@
 import "dart:async";
+import "dart:io";
+import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:onefitness/core/nutrition/food_log_view.dart";
+import "package:onefitness/core/nutrition/ingredient_log.dart";
 import "package:onefitness/core/nutrition/quick_add_macros.dart";
+import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/data/models/food_log.dart";
 import "package:onefitness/features/client/plans/food_log_section.dart";
 
@@ -63,6 +68,8 @@ void main() {
     );
     await tester.tap(find.text("Dismiss"));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("quick-add-mode")));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), "Banana");
     await tester.enterText(find.byType(TextField).at(1), "210");
@@ -96,6 +103,8 @@ void main() {
     );
     await tester.tap(find.text("Dismiss"));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("quick-add-mode")));
+    await tester.pumpAndSettle();
 
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), "Trail mix");
@@ -121,6 +130,8 @@ void main() {
       return {"ok": true, "protein": 10, "carbs": 40, "fats": 10};
     });
     await tester.tap(find.text("Dismiss"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("quick-add-mode")));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), "Mystery stew");
@@ -153,6 +164,8 @@ void main() {
       estimateMacros: (name, calories) => gate.future,
     );
     await tester.tap(find.text("Dismiss"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("quick-add-mode")));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), "Mystery stew");
@@ -193,54 +206,317 @@ void main() {
     expect(item.fats, 0);
     expect(foodLogEntryIsEstimated(item), isFalse);
   });
+
+  testWidgets("add ingredient fills every blank macro for feta and can be edited", (tester) async {
+    final saved = await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async {
+        expect(name, "Feta cheese");
+        expect(quantity, 1);
+        expect(unit, "oz");
+        return {"ok": true, "protein": 4, "carbs": 1.2, "fats": 6, "fiber": 0};
+      },
+    );
+    await _enterIngredient(tester, name: "Feta cheese", ounces: "1");
+    await tester.ensureVisible(find.text("Estimate"));
+    await tester.tap(find.text("Estimate"));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key("ai-tag-protein")), findsOneWidget);
+    expect(find.byKey(const Key("ai-tag-carbs")), findsOneWidget);
+    expect(find.byKey(const Key("ai-tag-fat")), findsOneWidget);
+    expect(find.byKey(const Key("ai-tag-calories")), findsOneWidget);
+    expect(_fieldText(tester, "ingredient-protein"), "4");
+    expect(_fieldText(tester, "ingredient-carbs"), "1.2");
+    expect(_fieldText(tester, "ingredient-fat"), "6");
+    expect(find.text("Calories · 75"), findsOneWidget);
+    expect(find.byKey(const Key("ingredient-calories")), findsOneWidget);
+
+    await _enterIngredient(tester, fat: "5");
+    expect(find.byKey(const Key("ai-tag-fat")), findsNothing);
+    await tester.ensureVisible(find.text("Add to meal"));
+    await tester.tap(find.text("Add to meal"));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text("Log meal"));
+    await tester.tap(find.text("Log meal"));
+    await tester.pumpAndSettle();
+
+    final item = saved.item!;
+    expect(item.name, "Feta cheese");
+    expect(item.qty, 1);
+    expect(item.unit, "oz");
+    expect(item.protein, 4);
+    expect(item.carbs, 1.2);
+    expect(item.fats, 5);
+    expect(item.calories, caloriesFromMacros(4, 1.2, 5));
+    expect(item.id, startsWith("est-ing-"));
+    expect(foodLogEntryIsEstimated(item), isTrue);
+  });
+
+  testWidgets("add ingredient keeps typed carbs and fills the rest for mango", (tester) async {
+    final saved = await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async {
+        expect(name, "Mango");
+        expect(quantity, 6);
+        expect(unit, "oz");
+        return {"ok": true, "protein": 1.2, "carbs": 40, "fats": 0.6, "fiber": 3};
+      },
+    );
+    await _enterIngredient(tester, name: "Mango", ounces: "6", carbs: "25");
+    await tester.ensureVisible(find.text("Estimate"));
+    await tester.tap(find.text("Estimate"));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key("ai-tag-carbs")), findsNothing);
+    expect(find.byKey(const Key("ai-tag-protein")), findsOneWidget);
+    expect(_fieldText(tester, "ingredient-carbs"), "25");
+    expect(_fieldText(tester, "ingredient-protein"), "1.2");
+    expect(_fieldText(tester, "ingredient-fat"), "0.6");
+    expect(_fieldText(tester, "ingredient-fiber"), "3");
+    expect(find.byKey(const Key("ai-tag-fiber")), findsOneWidget);
+    expect(find.byKey(const Key("ai-tag-carbs")), findsNothing);
+    await tester.ensureVisible(find.text("Add to meal"));
+    await tester.tap(find.text("Add to meal"));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text("Log meal"));
+    await tester.tap(find.text("Log meal"));
+    await tester.pumpAndSettle();
+
+    final item = saved.item!;
+    expect(item.carbs, 25);
+    expect(item.protein, 1.2);
+    expect(item.fats, 0.6);
+    expect(item.qty, 6);
+    expect(item.calories, caloriesFromMacros(1.2, 25, 0.6));
+    expect(item.id, startsWith("est-ing-"));
+  });
+
+  testWidgets("a failed ingredient estimate still logs blanks as zero", (tester) async {
+    final saved = await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async => throw Exception("offline"),
+    );
+    await _enterIngredient(tester, name: "Feta cheese", ounces: "1", carbs: "25");
+    await tester.ensureVisible(find.text("Estimate"));
+    await tester.tap(find.text("Estimate"));
+    await tester.pumpAndSettle();
+
+    expect(find.text(ingredientEstimateFailedMessage), findsOneWidget);
+    expect(_fieldText(tester, "ingredient-protein"), isEmpty);
+    expect(_fieldText(tester, "ingredient-carbs"), "25");
+    await tester.ensureVisible(find.text("Add what I entered"));
+    await tester.tap(find.text("Add what I entered"));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text("Log meal"));
+    await tester.tap(find.text("Log meal"));
+    await tester.pumpAndSettle();
+
+    final item = saved.item!;
+    expect(item.protein, 0);
+    expect(item.carbs, 25);
+    expect(item.fats, 0);
+    expect(item.calories, 100);
+    expect(item.id, startsWith("log-ing-"));
+    expect(foodLogEntryIsEstimated(item), isFalse);
+  });
+
+  testWidgets("a saved ingredient shows under My foods in search", (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final saved = _SavedFood();
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                saved.selection = await showModalBottomSheet<LoggedSelection>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (ctx) => AddFoodSheet(
+                    mealLabel: "Lunch",
+                    mealSlot: "lunch",
+                    recents: const [],
+                    myFoods: const [
+                      MyFood(name: "Dragonfruit", calories: 20, protein: 0.3, carbs: 5, fats: 0.1),
+                    ],
+                    savedMeals: const [],
+                    onSnap: () async => null,
+                    onRestaurant: () async => null,
+                  ),
+                );
+              },
+              child: const Text("Open"),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text("Open"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Dismiss"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, "Search"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Dismiss"));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, "dragon");
+    await tester.pump();
+
+    expect(find.text("My foods"), findsOneWidget);
+    expect(find.textContaining("Dragonfruit"), findsWidgets);
+    await tester.tap(find.byKey(const Key("my-food-search-Dragonfruit")));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).last, "2");
+    await tester.pump();
+    await tester.tap(find.text("Log"));
+    await tester.pumpAndSettle();
+
+    final item = saved.item!;
+    expect(item.name, "Dragonfruit");
+    expect(item.qty, 2);
+    expect(item.unit, "oz");
+    expect(item.calories, 40);
+    expect(item.carbs, 10);
+    expect(item.id, startsWith("log-"));
+  });
+
+  testWidgets("add ingredient sheet can be captured with fake data", (tester) async {
+    final dir = Platform.environment["INGREDIENT_SCREENSHOT_DIR"];
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async => {"ok": true, "protein": 4, "carbs": 1.2, "fats": 6, "fiber": 0},
+      shot: true,
+    );
+    await _shot(tester, dir, "add-ingredient-empty");
+    await _enterIngredient(tester, name: "Feta cheese", ounces: "1");
+    await tester.ensureVisible(find.text("Estimate"));
+    await tester.tap(find.text("Estimate"));
+    await tester.pumpAndSettle();
+    expect(find.text("AI estimated"), findsWidgets);
+    await _shot(tester, dir, "add-ingredient-feta");
+  });
 }
 
 class _SavedFood {
-  FoodLogItem? item;
+  LoggedSelection? selection;
+  FoodLogItem? get item => selection?.item;
+}
+
+Future<void> _enterIngredient(
+  WidgetTester tester, {
+  String? name,
+  String? ounces,
+  String? protein,
+  String? carbs,
+  String? fat,
+}) async {
+  Future<void> write(String key, String? value) async {
+    if (value == null) return;
+    final fieldKey = key == "ingredient-ounces" ? "ingredient-amount" : key;
+    final field = find.descendant(of: find.byKey(Key(fieldKey)), matching: find.byType(TextField));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, value);
+  }
+
+  await write("ingredient-name", name);
+  await write("ingredient-ounces", ounces);
+  await write("ingredient-protein", protein);
+  await write("ingredient-carbs", carbs);
+  await write("ingredient-fat", fat);
+  await tester.pump();
+}
+
+String _fieldText(WidgetTester tester, String key) {
+  final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(TextField));
+  return tester.widget<TextField>(field).controller!.text;
+}
+
+Future<void> _shot(WidgetTester tester, String? dir, String name) async {
+  if (dir == null || dir.isEmpty) return;
+  await tester.pumpAndSettle();
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key("ingredient-shot")));
+  final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 2));
+  final bytes = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
+  await File("$dir/$name.png").writeAsBytes(bytes!.buffer.asUint8List());
+}
+
+Future<_SavedFood> _openIngredient(
+  WidgetTester tester, {
+  required Future<Map<String, dynamic>> Function(String name, double quantity, String unit) estimateIngredient,
+  bool shot = false,
+}) async {
+  final saved = await _openQuickAdd(
+    tester,
+    estimateMacros: (name, calories) async => {"ok": false},
+    estimateIngredient: estimateIngredient,
+    shot: shot,
+  );
+  await tester.tap(find.text("Dismiss"));
+  await tester.pumpAndSettle();
+  final chip = find.byKey(const Key("add-ingredient-mode"));
+  await tester.ensureVisible(chip);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  return saved;
 }
 
 Future<_SavedFood> _openQuickAdd(
   WidgetTester tester, {
   required Future<Map<String, dynamic>> Function(String name, int calories)
   estimateMacros,
+  Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient,
+  bool shot = false,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final saved = _SavedFood();
-  await tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              return TextButton(
-                onPressed: () async {
-                  saved.item = await showModalBottomSheet<FoodLogItem>(
-                    context: context,
-                    isScrollControlled: true,
-                    builder: (ctx) => AddFoodSheet(
-                      mealLabel: "Lunch",
-                      mealSlot: "lunch",
-                      recents: const [],
-                      savedMeals: const [],
-                      onSnap: () async => null,
-                      onRestaurant: () async => null,
-                      estimateMacros: estimateMacros,
-                    ),
-                  );
-                },
-                child: const Text("Open"),
-              );
-            },
-          ),
+  final app = ProviderScope(
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.current,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () async {
+                saved.selection = await showModalBottomSheet<LoggedSelection>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: const Color(0xFF161617),
+                  builder: (ctx) => AddFoodSheet(
+                    mealLabel: "Lunch",
+                    mealSlot: "lunch",
+                    recents: const [],
+                    savedMeals: const [],
+                    onSnap: () async => null,
+                    onRestaurant: () async => null,
+                    estimateMacros: estimateMacros,
+                    estimateIngredient: estimateIngredient,
+                  ),
+                );
+              },
+              child: const Text("Open"),
+            );
+          },
         ),
       ),
     ),
   );
+  await tester.pumpWidget(shot ? RepaintBoundary(key: const Key("ingredient-shot"), child: app) : app);
   await tester.tap(find.text("Open"));
   await tester.pumpAndSettle();
   await tester.tap(find.text("Dismiss"));
   await tester.pumpAndSettle();
-  final quickAdd = find.widgetWithText(ChoiceChip, "Quick add");
+  var quickAdd = find.widgetWithText(ChoiceChip, "Quick add");
+  if (quickAdd.evaluate().isEmpty) {
+    await tester.drag(find.byType(ListView).first, const Offset(-320, 0));
+    await tester.pumpAndSettle();
+    quickAdd = find.widgetWithText(ChoiceChip, "Quick add");
+  }
   await tester.ensureVisible(quickAdd);
   await tester.pumpAndSettle();
   await tester.tap(quickAdd);

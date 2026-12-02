@@ -542,11 +542,11 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const Key("meal-slot-breakfast")));
     await tester.tap(find.byKey(const Key("meal-slot-breakfast")));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text("Oats"), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key("meal-delete-oats")));
-    await tester.pump();
+    await tester.drag(find.byKey(const Key("meal-logged-oats")), const Offset(-400, 0));
+    await tester.pumpAndSettle();
     expect(find.text("Oats"), findsNothing);
     expect(find.text("0/550"), findsOneWidget);
 

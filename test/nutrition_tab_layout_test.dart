@@ -109,6 +109,12 @@ void main() {
     );
     await tester.tap(find.byKey(const Key("nutrition-segment-meals")));
     await tester.pump();
+    expect(find.text("~550 kcal"), findsOneWidget);
+    expect(find.text("1 option"), findsWidgets);
+    expect(find.text("Eggs & Oatmeal"), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key("meal-fold-meals-breakfast")));
+    await tester.tap(find.byKey(const Key("meal-fold-meals-breakfast")));
+    await tester.pump();
     expect(find.text("Eggs & Oatmeal"), findsOneWidget);
     expect(find.text("Nothing logged"), findsNothing);
     expect(find.byKey(const Key("calorie-ring-center")), findsNothing);
@@ -229,7 +235,7 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 500));
       expect(center(tester), 2000);
-      expect(find.text("500 of 550 kcal · 1 item"), findsOneWidget);
+      expect(find.text("Oats · 500 kcal"), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pump();
