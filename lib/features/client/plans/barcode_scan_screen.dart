@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import "package:mobile_scanner/mobile_scanner.dart";
 
 import "../../../core/nutrition/open_food_facts.dart";
 import "../../../core/theme/app_colors.dart";
@@ -95,7 +96,11 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
         ),
       ),
       body: switch (_phase) {
-        _Phase.scan => _ScannerBody(onCode: _onCode, camera: widget.camera),
+        _Phase.scan => _ScannerBody(
+            onCode: _onCode,
+            camera: widget.camera,
+            onTypeInstead: () => Navigator.pop(context, const BarcodeScanOutcome.manual()),
+          ),
         _Phase.loading => const _LookupWait(),
         _Phase.confirm => _ConfirmBody(
             mealLabel: widget.mealLabel,
@@ -110,50 +115,133 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
   }
 }
 
-class _ScannerBody extends StatelessWidget {
-  const _ScannerBody({required this.onCode, required this.camera});
+class _ScannerBody extends StatefulWidget {
+  const _ScannerBody({required this.onCode, required this.camera, required this.onTypeInstead});
 
   final ValueChanged<String> onCode;
   final Widget Function(ValueChanged<String> onCode)? camera;
+  final VoidCallback onTypeInstead;
+
+  @override
+  State<_ScannerBody> createState() => _ScannerBodyState();
+}
+
+class _ScannerBodyState extends State<_ScannerBody> with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep;
+  MobileScannerController? _torch;
+  var _lightOn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat(reverse: true);
+    if (widget.camera == null) _torch = MobileScannerController();
+  }
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    _torch?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleLight() async {
+    final torch = _torch;
+    if (torch == null) {
+      setState(() => _lightOn = !_lightOn);
+      return;
+    }
+    try {
+      await torch.toggleTorch();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _lightOn = torch.value.torchState == TorchState.on);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
+    final preview = widget.camera?.call(widget.onCode) ??
+        BarcodeDeviceCamera(onCode: widget.onCode, controller: _torch!);
+    return Column(
       children: [
-        camera?.call(onCode) ?? BarcodeDeviceCamera(onCode: onCode),
-        const IgnorePointer(child: _ScanFrame()),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 36),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 10),
+          child: Text(
+            "Point your camera at the barcode on the package",
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.txt, height: 1.35),
+          ),
+        ),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              preview,
+              IgnorePointer(
+                child: Center(
+                  child: SizedBox(
+                    key: const Key("barcode-scan-frame"),
+                    width: 260,
+                    height: 150,
+                    child: Stack(
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.gold, width: 3),
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                        AnimatedBuilder(
+                          animation: _sweep,
+                          builder: (context, _) {
+                            return Positioned(
+                              key: const Key("barcode-scan-line"),
+                              left: 14,
+                              right: 14,
+                              top: 10 + (116 * _sweep.value),
+                              child: Container(
+                                height: 3,
+                                color: Colors.white,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          "Hold the barcode inside the frame.",
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.3),
+        ),
+        TextButton.icon(
+          key: const Key("barcode-torch"),
+          onPressed: _toggleLight,
+          icon: Icon(_lightOn ? Icons.flash_on : Icons.flash_off, color: AppColors.gold, size: 20),
+          label: Text(
+            _lightOn ? "Light on" : "Light",
+            style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: TextButton(
+            key: const Key("barcode-type-instead"),
+            onPressed: widget.onTypeInstead,
             child: Text(
-              "Hold the barcode inside the frame.",
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.txt, height: 1.35),
+              "Type it in instead",
+              style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800, fontSize: 15, decoration: TextDecoration.underline),
             ),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ScanFrame extends StatelessWidget {
-  const _ScanFrame();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        key: const Key("barcode-scan-frame"),
-        width: 260,
-        height: 150,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.gold, width: 3),
-        ),
-      ),
     );
   }
 }

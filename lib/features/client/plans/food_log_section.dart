@@ -1027,6 +1027,7 @@ class AddFoodSheet extends ConsumerStatefulWidget {
 class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   int _tab = 0;
   final _seen = <int>{};
+  var _manualMacros = false;
 
   static const _tabs = ["Your meals", "Search", "Take a pic", "Restaurant", "Quick add"];
   static const _tipKeys = ["your-meals", "search", "take-a-pic", "restaurant", "quick-add"];
@@ -1118,7 +1119,13 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
       await _finish(widget.onSnap);
       return;
     }
-    if (outcome.enterManually) _select(4);
+    if (outcome.enterManually) {
+      setState(() {
+        _manualMacros = true;
+        _tab = 4;
+      });
+      _tip(4);
+    }
   }
 
   @override
@@ -1179,6 +1186,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
         return _QuickAddSheet(
           estimateMacros: widget.estimateMacros,
           estimateIngredient: widget.estimateIngredient,
+          startOnMacros: _manualMacros,
         );
       default:
         return ListView(
@@ -1516,10 +1524,14 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
 }
 
 class _QuickAddSheet extends StatefulWidget {
-  const _QuickAddSheet({this.estimateMacros, this.estimateIngredient});
+  const _QuickAddSheet({this.estimateMacros, this.estimateIngredient, this.startOnMacros = false});
 
   final Future<Map<String, dynamic>> Function(String name, int calories)? estimateMacros;
   final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
+
+  /// When true, the name, calories, protein, carbs, and fat boxes are showing
+  /// and empty. Used when a barcode was not found.
+  final bool startOnMacros;
 
   @override
   State<_QuickAddSheet> createState() => _QuickAddSheetState();
@@ -1536,6 +1548,12 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
   bool _review = false;
   bool _ingredient = true;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startOnMacros) _ingredient = false;
+  }
 
   @override
   void dispose() {

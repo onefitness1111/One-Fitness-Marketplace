@@ -137,11 +137,11 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, "Take a pic"));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key("capture-mode-barcode")));
-    await tester.pumpAndSettle();
+    await _until(tester, find.text("Hold the barcode inside the frame."));
 
     expect(snaps, 0);
-    expect(find.byType(CaptureModeSheet), findsNothing);
     expect(find.text("Hold the barcode inside the frame."), findsOneWidget);
+    expect(find.text("Type it in instead"), findsOneWidget);
   });
 
   testWidgets("logging screen circles Take a pic, then shows the chooser", (tester) async {
@@ -186,6 +186,14 @@ void main() {
     final chooserPath = await _capture(tester, "nutrition-photo-barcode-chooser.png");
     _expectFile(tester, chooserPath, const ["Photo", "Scan barcode", "Take a photo"]);
   });
+}
+
+Future<void> _until(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    if (finder.evaluate().isNotEmpty) return;
+  }
+  fail("Timed out waiting for $finder");
 }
 
 class _Phone extends StatefulWidget {

@@ -160,7 +160,8 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, "Take a pic"));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key("capture-mode-barcode")));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.byKey(const Key("barcode-fake-scan")));
     await tester.pump();
     await tester.pump();
@@ -232,7 +233,8 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, "Take a pic"));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key("capture-mode-barcode")));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text("Scan sample"));
     await tester.pump();
     await tester.pump();
@@ -290,14 +292,70 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, "Take a pic"));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key("capture-mode-barcode")));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text("Scan sample"));
     await tester.pump();
     await tester.pump();
     await tester.tap(find.text("Enter manually"));
     await tester.pumpAndSettle();
+    expect(find.text("Add to Breakfast"), findsOneWidget);
     expect(find.text("Add ingredient"), findsOneWidget);
-    expect(find.byKey(const Key("quick-add-mode")), findsOneWidget);
+    final quickAdd = tester.widget<ChoiceChip>(find.byKey(const Key("quick-add-mode")));
+    expect(quickAdd.selected, isTrue);
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.length, greaterThanOrEqualTo(5));
+    for (final field in fields.take(5)) {
+      expect(field.controller!.text, isEmpty);
+    }
+  });
+
+  testWidgets("type it in instead opens the same empty macro form", (tester) async {
+    SharedPreferences.setMockInitialValues({
+      for (final key in ["your-meals", "search", "take-a-pic", "restaurant", "quick-add"])
+        "food_tab_tip:demo-alex:$key": true,
+    });
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => AddFoodSheet(
+                    mealLabel: "Breakfast",
+                    mealSlot: "breakfast",
+                    recents: const [],
+                    savedMeals: const [],
+                    onSnap: () async => null,
+                    onRestaurant: () async => null,
+                    barcodeCamera: (_) => const ColoredBox(color: Color(0xFF111111)),
+                  ),
+                );
+              },
+              child: const Text("Open"),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text("Open"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, "Take a pic"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, "Take a pic"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("capture-mode-barcode")));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text("Type it in instead"));
+    await tester.pumpAndSettle();
+    expect(find.text("Add to Breakfast"), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(find.byKey(const Key("quick-add-mode"))).selected, isTrue);
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.take(5).every((field) => field.controller!.text.isEmpty), isTrue);
   });
 
   testWidgets("offline copy is different from a barcode that is not in the catalog", (tester) async {
