@@ -22,6 +22,7 @@ import "package:onefitness/data/providers/trainer_providers.dart";
 import "package:onefitness/core/boxing/shared_rounds.dart";
 import "package:onefitness/features/trainer/boxing/countdown_pop.dart";
 import "package:onefitness/features/trainer/boxing/boxing_timer_screen.dart";
+import "package:onefitness/features/trainer/boxing/round_drill_name.dart";
 import "package:onefitness/features/trainer/boxing/shared_boxing_timer_screen.dart";
 import "package:onefitness/features/trainer/programs/exercise_picker_sheet.dart";
 import "package:onefitness/features/trainer/programs/program_builder_screen.dart";
@@ -300,6 +301,50 @@ void main() {
     await _saveShot(tester, "countdown-pop-gray");
   });
 
+  testWidgets("the drill name sits under the clock on a small and a large phone", (tester) async {
+    Future<void> check(Size size, String fileName, String drill) async {
+      await tester.binding.setSurfaceSize(size);
+      final day = ProgramDay(
+        id: "box",
+        title: "Boxing",
+        boxing: const BoxingProgram(totalRounds: 6, roundSeconds: 180, breakSeconds: 60),
+        exercises: [
+          ExercisePrescription(id: "d", name: drill, rounds: 6, boxingDrill: true),
+        ],
+      );
+      final run = BoxingTimerRun(day: day)..skip();
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: BoxingTimerScreen(day: day, clientFirstName: "Alex", preview: run.frame),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final name = tester.getRect(find.byKey(const Key("round-drill-name")));
+      final clock = tester.getRect(find.text("3:00"));
+      final round = tester.getRect(find.text("Round 1 of 6"));
+      final client = tester.getRect(find.text("Alex"));
+      final controls = tester.getRect(find.text("End session"));
+      expect(name.top, greaterThanOrEqualTo(clock.bottom - 1));
+      expect(name.bottom, lessThanOrEqualTo(controls.top + 1));
+      expect(name.top, greaterThan(client.bottom));
+      expect(name.overlaps(round), isFalse);
+      expect(name.overlaps(clock), isFalse);
+      expect(name.overlaps(controls), isFalse);
+      final text = tester.widget<Text>(find.byKey(const Key("round-drill-name")));
+      expect(text.maxLines, 2);
+      expect(text.textAlign, TextAlign.center);
+      expect(text.style?.fontSize, roundDrillNameSize);
+      await _saveShot(tester, fileName);
+    }
+
+    const phone = Size(375, 667);
+    const large = Size(430, 932);
+    await check(phone, "drill-name-after-phone", "Power Punches");
+    await check(phone, "drill-name-after-phone-long", "Shadowboxing with slips, rolls, and a long combination");
+    await check(large, "drill-name-after-large-long", "Shadowboxing with slips, rolls, and a long combination");
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+  });
+
   testWidgets("the timer shows ONE, then green, yellow, red, and the break", (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -374,7 +419,8 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text("ONE"), findsWidgets);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text("Power Punches, Round 1 of 6"), findsOneWidget);
+    expect(find.text("Round 1 of 6"), findsOneWidget);
+    expect(find.textContaining("Punches"), findsWidgets);
     expect(find.text("0:20"), findsOneWidget);
   });
 

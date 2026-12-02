@@ -82,6 +82,8 @@ class BoxingTimerFrame {
     this.giant,
     this.nextLine,
     this.countdownNumber,
+    this.drillName,
+    this.roundLabel,
   });
 
   final BoxingFace face;
@@ -97,6 +99,12 @@ class BoxingTimerFrame {
   final String? giant;
   final String? nextLine;
   final int? countdownNumber;
+
+  /// Drill title shown under the clock during a round or a break.
+  final String? drillName;
+
+  /// "Round 2 of 6", kept above the clock so it stays clear of the drill name.
+  final String? roundLabel;
 
   bool get showRing => giant == null;
 }
@@ -344,9 +352,13 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
       ? ""
       : "${step.name}, Round ${step.programRound} of ${step.programTotal}";
   String? nextLine;
+  String? drillName = step?.name;
+  String? roundLabel = step == null ? null : "Round ${step.programRound} of ${step.programTotal}";
   if (run.phase == BoxingPhase.breakTime && run.stepIndex + 1 < run.steps.length) {
     final next = run.steps[run.stepIndex + 1];
     nextLine = "Next: ${next.name}, Round ${next.programRound}";
+    drillName = "Next: ${next.name}";
+    roundLabel = "Round ${next.programRound} of ${next.programTotal}";
   }
   final segment = switch (run.phase) {
     BoxingPhase.countdown => 1000,
@@ -373,6 +385,8 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
     giant: giant,
     nextLine: nextLine,
     countdownNumber: run.phase == BoxingPhase.countdown ? run.countdownNumber : null,
+    drillName: drillName,
+    roundLabel: roundLabel,
   );
 }
 

@@ -301,7 +301,8 @@ void main() {
     ));
     await tester.pump();
     expect(find.text("Alex"), findsOneWidget);
-    expect(find.text("Power Punches, Round 1 of 3"), findsOneWidget);
+    expect(find.text("Round 1 of 3"), findsOneWidget);
+    expect(find.textContaining("Punches"), findsWidgets);
     expect(find.text("Pause"), findsOneWidget);
     await _saveShot(tester, "single-timer-name");
   });

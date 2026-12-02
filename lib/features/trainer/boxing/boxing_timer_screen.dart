@@ -8,6 +8,7 @@ import "../../../core/boxing/boxing_timer_engine.dart";
 import "../../../core/boxing/screen_awake.dart";
 import "../../../data/models/program_day.dart";
 import "countdown_pop.dart";
+import "round_drill_name.dart";
 
 /// What the coach finished. The caller writes the workout log.
 /// This screen does not mark attendance or charge a fee.
@@ -140,16 +141,32 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  frame.headline,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    height: 1.15,
-                    fontWeight: FontWeight.w900,
+                if (frame.giant != null)
+                  Text(
+                    frame.headline,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      height: 1.15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  )
+                else if (frame.roundLabel != null)
+                  Text(
+                    frame.roundLabel!,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      height: 1.15,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
                 Expanded(
                   child: frame.giant != null
                       ? CountdownPop(
@@ -167,6 +184,11 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                           pulsing: frame.face == BoxingFace.flashRed || frame.face == BoxingFace.flashYellow,
                         ),
                 ),
+                if (frame.giant == null && frame.drillName != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 12),
+                    child: RoundDrillName(name: frame.drillName!),
+                  ),
                 if (frame.paused)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
