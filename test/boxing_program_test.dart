@@ -20,6 +20,7 @@ import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
 import "package:onefitness/data/providers/trainer_providers.dart";
 import "package:onefitness/core/boxing/shared_rounds.dart";
+import "package:onefitness/features/trainer/boxing/countdown_pop.dart";
 import "package:onefitness/features/trainer/boxing/boxing_timer_screen.dart";
 import "package:onefitness/features/trainer/boxing/shared_boxing_timer_screen.dart";
 import "package:onefitness/features/trainer/programs/exercise_picker_sheet.dart";
@@ -160,25 +161,41 @@ void main() {
     expect(identical(programsForCoachSession(client), saved), isTrue);
   });
 
+  test("each countdown beat pops in green, settles white, then squashes out", () {
+    final entry = countdownPoseAt(0);
+    expect(entry.scaleX, closeTo(0.6, 0.02));
+    expect(entry.color, countdownPopGreen);
+    final peak = countdownPoseAt(0.16);
+    expect(peak.scaleX, greaterThan(1.08));
+    expect(peak.rotation.abs(), greaterThan(0.02));
+    final hold = countdownPoseAt(0.6);
+    expect(hold.color, countdownOneText);
+    expect(hold.scaleX, closeTo(1, 0.02));
+    expect(hold.rotation, 0);
+    final exit = countdownPoseAt(0.96);
+    expect(exit.color, countdownPopGreen);
+    expect(exit.scaleY, lessThan(0.4));
+    expect(exit.opacity, lessThan(0.5));
+  });
+
   test("countdown is 5, 4, 3, 2, ONE, then the round, with a beep and a bell", () {
     final run = BoxingTimerRun(day: _day(roundSeconds: 20, breakSeconds: 10));
     expect(run.frame.giant, "5");
-    expect(run.frame.background, countdownColors[5]);
+    expect(run.frame.background, countdownBackdrop);
     expect(run.frame.face, BoxingFace.countdown);
     expect(run.start(), [BoxingCue.tick]);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "4");
-    expect(run.frame.background, countdownColors[4]);
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "3");
-    expect(run.frame.background, countdownColors[3]);
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "2");
-    expect(run.frame.background, countdownColors[2]);
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.bell]);
     expect(run.frame.giant, boxingCountdownOne);
-    expect(run.frame.background, countdownColors[1]);
-    expect(countdownGiantColor(boxingCountdownOne), countdownOneText);
+    expect(run.frame.background, countdownBackdrop);
     expect(countdownOneText, const Color(0xFFFFFFFF));
     expect(run.tick(1000), isEmpty);
     expect(run.phase, BoxingPhase.work);
@@ -259,6 +276,22 @@ void main() {
     expect(formatTimerRemaining(0), "0:00");
   });
 
+  testWidgets("a countdown beat is mid-pop at a tenth of a second", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: countdownBackdrop,
+        body: Center(child: CountdownPop(label: "3")),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 140));
+    final color = tester.widget<Text>(find.text("3")).style!.color!;
+    expect(color, isNot(countdownOneText));
+    await _saveShot(tester, "countdown-pop");
+  });
+
   testWidgets("the timer shows ONE, then green, yellow, red, and the break", (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -273,8 +306,8 @@ void main() {
     final opening = BoxingTimerRun(day: day)..start();
     opening.tick(4000);
     expect(opening.frame.giant, "ONE");
-    expect(opening.frame.background, countdownColors[1]);
-    await shot("countdown-one-white", opening.frame);
+    expect(opening.frame.background, countdownBackdrop);
+    await shot("countdown-one-on-black", opening.frame);
     final one = tester.widget<Text>(find.text("ONE"));
     expect(one.style?.color, countdownOneText);
 
@@ -296,7 +329,7 @@ void main() {
     ));
     await tester.pump();
     expect(tester.widget<Text>(find.text("ONE")).style?.color, countdownOneText);
-    expect(opening.frame.background, countdownColors[1]);
+    expect(opening.frame.background, countdownBackdrop);
 
     final green = BoxingTimerRun(day: day)..skip();
     expect(findNothingYet(green), BoxingFace.green);

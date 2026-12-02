@@ -8,6 +8,7 @@ import "../../../core/boxing/boxing_timer_engine.dart";
 import "../../../core/boxing/screen_awake.dart";
 import "../../../core/boxing/shared_rounds.dart";
 import "../../../data/models/boxing_program.dart";
+import "countdown_pop.dart";
 
 /// What the shared clock finished. The caller writes each client's history.
 class SharedBoxingTimerResult {
@@ -43,7 +44,7 @@ class SharedBoxingTimerScreen extends StatefulWidget {
   State<SharedBoxingTimerScreen> createState() => _SharedBoxingTimerScreenState();
 }
 
-class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with SingleTickerProviderStateMixin {
+class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
   late final BoxingTimerRun _run = BoxingTimerRun(
     day: sharedClockDay(widget.program),
     timeUpHoldMs: widget.timeUpHoldMs,
@@ -52,11 +53,6 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
   bool _closed = false;
   late final PageController _pages = PageController();
   int _page = 0;
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 460),
-  );
-  int? _pulsedNumber;
 
   bool get _frozen => widget.preview != null;
 
@@ -68,10 +64,6 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
     final opening = _run.start();
     unawaited(BoxingSounds.instance.playAll(opening));
     _clock = Timer.periodic(const Duration(milliseconds: 100), (_) => _onTick());
-    _pulse.forward();
-    _pulse.addListener(() {
-      if (mounted && !_closed) setState(() {});
-    });
   }
 
   void _onTick() {
@@ -82,15 +74,7 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
       _finish(endedEarly: false);
       return;
     }
-    _kickPulse();
     setState(() {});
-  }
-
-  void _kickPulse() {
-    final number = _run.phase == BoxingPhase.countdown ? _run.countdownNumber : null;
-    if (number == null || number == _pulsedNumber) return;
-    _pulsedNumber = number;
-    _pulse.forward(from: 0);
   }
 
   Future<void> _finish({required bool endedEarly}) async {
@@ -114,7 +98,6 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
       _finish(endedEarly: true);
       return;
     }
-    _kickPulse();
     setState(() {});
   }
 
@@ -122,7 +105,6 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
   void dispose() {
     _clock?.cancel();
     _pages.dispose();
-    _pulse.dispose();
     if (!_frozen) unawaited(ScreenAwake.release());
     super.dispose();
   }
@@ -159,9 +141,6 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
 
   Widget _buildTimer(BuildContext context, bool wide) {
     final frame = widget.preview ?? _run.frame;
-    final scale = _frozen
-        ? 1.0
-        : Tween<double>(begin: 0.55, end: 1).transform(Curves.elasticOut.transform(_pulse.value.clamp(0.0, 1.0)));
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -196,9 +175,13 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> with 
                   ),
                 ),
                 SizedBox(
-                  height: frame.giant != null ? 132 : 148,
+                  height: frame.giant != null ? 220 : 148,
                   child: frame.giant != null
-                      ? _GiantCount(text: frame.giant!, scale: scale)
+                      ? CountdownPop(
+                          label: frame.giant!,
+                          paused: frame.paused,
+                          frozen: _frozen,
+                        )
                       : _RoundRing(
                           fill: frame.fill,
                           clock: frame.clock,
@@ -434,33 +417,6 @@ class _DrillRow extends StatelessWidget {
             style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 16),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _GiantCount extends StatelessWidget {
-  const _GiantCount({required this.text, required this.scale});
-  final String text;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Transform.scale(
-        scale: scale,
-        child: Text(
-          text,
-          style: TextStyle(
-            color: countdownGiantColor(text),
-            fontSize: 140,
-            fontWeight: FontWeight.w900,
-            height: 0.9,
-            letterSpacing: -2,
-            shadows: [Shadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
-          ),
-        ),
       ),
     );
   }

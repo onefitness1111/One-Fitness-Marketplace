@@ -53,25 +53,20 @@ const boxingYellow = Color(0xFFFFD400);
 const boxingRed = Color(0xFFFF2D2D);
 const boxingBreak = Color(0xFF2A3544);
 
-const countdownColors = <int, Color>{
-  5: Color(0xFF00E5FF),
-  4: Color(0xFF39FF14),
-  3: Color(0xFFFFEA00),
-  2: Color(0xFFFF9100),
-  1: Color(0xFFFF1744),
-};
-
 /// The word shown for the last count. It is the brand, not the digit 1.
 const boxingCountdownOne = "ONE";
 
-/// The word ONE is white. The screen behind it stays the red count color.
+/// The countdown sits on black. The round, the break, and the warning stay
+/// on their own colors.
+const countdownBackdrop = Color(0xFF000000);
+
+/// Light green tint on the way in and on the flash out. Not the round green.
+const countdownPopGreen = Color(0xFFC6FF4A);
+
+/// ONE, and every other count once it has landed, is solid white.
 const countdownOneText = Color(0xFFFFFFFF);
 
 String countdownLabel(int number) => number == 1 ? boxingCountdownOne : "$number";
-
-/// Giant countdown letters. ONE is always white. The other numbers stay white too.
-Color countdownGiantColor(String label) =>
-    label == boxingCountdownOne ? countdownOneText : const Color(0xFFFFFFFF);
 
 class BoxingTimerFrame {
   const BoxingTimerFrame({
@@ -333,7 +328,7 @@ Color backgroundFor(BoxingTimerRun run) {
     case BoxingFace.breakDim:
       return boxingBreak;
     case BoxingFace.countdown:
-      return countdownColors[run.countdownNumber] ?? boxingRed;
+      return countdownBackdrop;
   }
 }
 

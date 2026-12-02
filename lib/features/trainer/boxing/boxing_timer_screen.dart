@@ -7,6 +7,7 @@ import "../../../core/boxing/boxing_sounds.dart";
 import "../../../core/boxing/boxing_timer_engine.dart";
 import "../../../core/boxing/screen_awake.dart";
 import "../../../data/models/program_day.dart";
+import "countdown_pop.dart";
 
 /// What the coach finished. The caller writes the workout log.
 /// This screen does not mark attendance or charge a fee.
@@ -41,15 +42,10 @@ class BoxingTimerScreen extends StatefulWidget {
   State<BoxingTimerScreen> createState() => _BoxingTimerScreenState();
 }
 
-class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTickerProviderStateMixin {
+class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
   late final BoxingTimerRun _run = BoxingTimerRun(day: widget.day, timeUpHoldMs: widget.timeUpHoldMs);
   Timer? _clock;
   bool _closed = false;
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 460),
-  );
-  int? _pulsedNumber;
 
   bool get _frozen => widget.preview != null;
 
@@ -61,10 +57,6 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
     final opening = _run.start();
     unawaited(BoxingSounds.instance.playAll(opening));
     _clock = Timer.periodic(const Duration(milliseconds: 100), (_) => _onTick());
-    _pulse.forward();
-    _pulse.addListener(() {
-      if (mounted && !_closed) setState(() {});
-    });
   }
 
   void _onTick() {
@@ -75,15 +67,7 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
       _finish(endedEarly: false);
       return;
     }
-    _kickPulse();
     setState(() {});
-  }
-
-  void _kickPulse() {
-    final number = _run.phase == BoxingPhase.countdown ? _run.countdownNumber : null;
-    if (number == null || number == _pulsedNumber) return;
-    _pulsedNumber = number;
-    _pulse.forward(from: 0);
   }
 
   Future<void> _finish({required bool endedEarly}) async {
@@ -107,14 +91,12 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
       _finish(endedEarly: true);
       return;
     }
-    _kickPulse();
     setState(() {});
   }
 
   @override
   void dispose() {
     _clock?.cancel();
-    _pulse.dispose();
     if (!_frozen) unawaited(ScreenAwake.release());
     super.dispose();
   }
@@ -122,9 +104,6 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final frame = widget.preview ?? _run.frame;
-    final scale = _frozen
-        ? 1.0
-        : Tween<double>(begin: 0.55, end: 1).transform(Curves.elasticOut.transform(_pulse.value.clamp(0.0, 1.0)));
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -172,7 +151,11 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
                 ),
                 Expanded(
                   child: frame.giant != null
-                      ? _GiantCount(text: frame.giant!, scale: scale)
+                      ? CountdownPop(
+                          label: frame.giant!,
+                          paused: frame.paused,
+                          frozen: _frozen,
+                        )
                       : _RoundRing(
                           fill: frame.fill,
                           clock: frame.clock,
@@ -213,33 +196,6 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GiantCount extends StatelessWidget {
-  const _GiantCount({required this.text, required this.scale});
-  final String text;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Transform.scale(
-        scale: scale,
-        child: Text(
-          text,
-          style: TextStyle(
-            color: countdownGiantColor(text),
-            fontSize: 168,
-            fontWeight: FontWeight.w900,
-            height: 0.9,
-            letterSpacing: -2,
-            shadows: [Shadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
           ),
         ),
       ),
