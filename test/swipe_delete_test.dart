@@ -5,6 +5,18 @@ import "package:onefitness/core/widgets/swipe_to_delete.dart";
 import "package:onefitness/features/client/plans/nutrition_tab.dart";
 
 void main() {
+  testWidgets("the trash button is not built while the row is at rest", (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SwipeToDelete(onDelete: _noop, child: SizedBox(width: 300, height: 64, child: Text("Veggie Egg Scramble"))),
+      ),
+    ));
+
+    expect(find.byKey(const Key("swipe-delete-trash")), findsNothing);
+    expect(find.byKey(const Key("swipe-action-clip")), findsNothing);
+    expect(find.text("Veggie Egg Scramble"), findsOneWidget);
+  });
+
   testWidgets("a short swipe snaps open and the trash button deletes", (tester) async {
     var deleted = 0;
     await tester.pumpWidget(MaterialApp(
@@ -45,6 +57,43 @@ void main() {
     await tester.drag(find.text("Oats"), const Offset(-250, 0));
     await tester.pumpAndSettle();
     expect(deleted, 1);
+  });
+
+  testWidgets("the trash action is clipped to the card and not the gap under it", (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: 300,
+            child: SwipeToDelete(
+              borderRadius: BorderRadius.circular(12),
+              actionMargin: const EdgeInsets.only(bottom: 12),
+              onDelete: _noop,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                height: 64,
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF161617),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text("Oats"),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.byKey(const Key("swipe-delete-trash")), findsNothing);
+
+    await tester.drag(find.text("Oats"), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key("swipe-delete-trash")), findsOneWidget);
+    final clip = tester.widget<ClipRRect>(find.byKey(const Key("swipe-action-clip")));
+    expect(clip.borderRadius, BorderRadius.circular(12));
+    expect(tester.getSize(find.byKey(const Key("swipe-action-clip"))), const Size(300, 64));
   });
 
   testWidgets("undo stays available for five seconds", (tester) async {
@@ -98,3 +147,5 @@ void main() {
     expect(find.text("Eggs & Oatmeal"), findsOneWidget);
   });
 }
+
+void _noop() {}

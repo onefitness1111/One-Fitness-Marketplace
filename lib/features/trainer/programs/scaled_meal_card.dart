@@ -12,6 +12,10 @@ import "../../../data/models/nutrition_plan.dart";
 class ScaledMealCard extends StatefulWidget {
   const ScaledMealCard({super.key, required this.meal, required this.onUpdate, required this.onRemove});
 
+  /// Gap under the card. Swipe-to-delete insets its action by the same
+  /// amount so the trash button is not taller than the card.
+  static const cardMargin = EdgeInsets.only(bottom: 10);
+
   final NutritionMeal meal;
   final ValueChanged<NutritionMeal> onUpdate;
   final VoidCallback onRemove;
@@ -33,7 +37,7 @@ class _ScaledMealCardState extends State<ScaledMealCard> {
     final matchColor = match != null ? Color(0xFF000000 | match.colorHex) : null;
 
     return AppCard(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: ScaledMealCard.cardMargin,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 
 import "../theme/app_colors.dart";
+import "swipe_action_layer.dart";
 
 /// How long the Undo snackbar stays up after a swipe delete.
 const deleteUndoDuration = Duration(seconds: 5);
@@ -31,17 +32,26 @@ void showDeleteUndo(
 /// iOS Messages style delete: drag the row left to reveal a red trash
 /// button. A short drag snaps open. A long drag deletes immediately.
 /// Swipe back, or tap the row, to close. Opening one closes any other.
+///
+/// [borderRadius] and [actionMargin] must match the card this wraps. The
+/// trash button is not built while the row sits still, and while it is
+/// open it is clipped to that card so it cannot peek past a rounded corner
+/// or into the gap under the card.
 class SwipeToDelete extends StatefulWidget {
   const SwipeToDelete({
     super.key,
     required this.child,
     required this.onDelete,
     this.enabled = true,
+    this.borderRadius = BorderRadius.zero,
+    this.actionMargin = EdgeInsets.zero,
   });
 
   final Widget child;
   final VoidCallback onDelete;
   final bool enabled;
+  final BorderRadius borderRadius;
+  final EdgeInsets actionMargin;
 
   static void closeAny() => _SwipeToDeleteState.closeAny();
 
@@ -138,7 +148,10 @@ class _SwipeToDeleteState extends State<SwipeToDelete> with SingleTickerProvider
           child: ClipRect(
             child: Stack(
               children: [
-                Positioned.fill(
+                swipeActionLayer(
+                  offset: _offset,
+                  borderRadius: widget.borderRadius,
+                  margin: widget.actionMargin,
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: Padding(
