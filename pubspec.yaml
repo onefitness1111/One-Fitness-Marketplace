@@ -44,6 +44,9 @@ dependencies:
   intl: ^0.20.3
   image: ^4.8.0
   image_picker: ^1.2.3
+  # Log food: scan a package barcode. The camera permission string is
+  # already on iOS; Android declares the camera permission in the app manifest.
+  mobile_scanner: ^7.5.0
   lucide_flutter: ^1.25.0
   path_provider: ^2.1.5
   share_plus: ^11.0.0

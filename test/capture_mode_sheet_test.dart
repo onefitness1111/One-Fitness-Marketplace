@@ -68,6 +68,7 @@ void main() {
                       return null;
                     },
                     onRestaurant: () async => null,
+                    barcodeCamera: (_) => const ColoredBox(color: Color(0xFF000000)),
                   ),
                 );
               },
@@ -118,6 +119,7 @@ void main() {
                       return null;
                     },
                     onRestaurant: () async => null,
+                    barcodeCamera: (_) => const ColoredBox(color: Color(0xFF000000)),
                   ),
                 );
               },
@@ -139,7 +141,7 @@ void main() {
 
     expect(snaps, 0);
     expect(find.byType(CaptureModeSheet), findsNothing);
-    expect(find.text("Photograph the plate. The estimate is labeled Estimated after you log it."), findsOneWidget);
+    expect(find.text("Hold the barcode inside the frame."), findsOneWidget);
   });
 
   testWidgets("logging screen circles Take a pic, then shows the chooser", (tester) async {

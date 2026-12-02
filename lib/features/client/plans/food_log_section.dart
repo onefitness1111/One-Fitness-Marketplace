@@ -10,8 +10,10 @@ import "package:shared_preferences/shared_preferences.dart";
 import "../../../core/platform/web_fallback.dart";
 import "../../../core/nutrition/food_log_view.dart";
 import "../../../core/nutrition/ingredient_log.dart";
+import "../../../core/nutrition/open_food_facts.dart";
 import "../../../core/nutrition/quick_add_macros.dart";
 import "add_ingredient_form.dart";
+import "barcode_scan_screen.dart";
 import "capture_mode_sheet.dart";
 import "meal_fold.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -988,6 +990,8 @@ class AddFoodSheet extends ConsumerStatefulWidget {
     required this.onRestaurant,
     this.estimateMacros,
     this.estimateIngredient,
+    this.lookupBarcode,
+    this.barcodeCamera,
   });
 
   final String mealLabel;
@@ -1009,6 +1013,12 @@ class AddFoodSheet extends ConsumerStatefulWidget {
   /// Add ingredient calls this for a name, amount, and unit.
   /// Empty means the signed-in estimate on the server.
   final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
+
+  /// Barcode scan calls this instead of Open Food Facts. Tests pass a stand-in.
+  final Future<BarcodeLookup> Function(String code)? lookupBarcode;
+
+  /// Replaces the camera preview. Tests pass a stand-in.
+  final Widget Function(ValueChanged<String> onCode)? barcodeCamera;
 
   @override
   ConsumerState<AddFoodSheet> createState() => _AddFoodSheetState();
@@ -1073,8 +1083,8 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   }
 
   /// Take a pic asks for a photo of the plate or a barcode. Photo is the
-  /// camera flow this tab already had. A barcode choice waits here until
-  /// the scanner logs it through the same path.
+  /// camera flow this tab already had. A barcode is looked up, confirmed,
+  /// and logged through the same pop this sheet uses for a typed food.
   Future<void> _openCaptureMode() async {
     final mode = await showModalBottomSheet<CaptureMode>(
       context: context,
@@ -1084,8 +1094,31 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
       ),
       builder: (ctx) => const CaptureModeSheet(),
     );
-    if (!mounted || mode != CaptureMode.photo) return;
-    await _finish(widget.onSnap);
+    if (!mounted || mode == null) return;
+    if (mode == CaptureMode.photo) {
+      await _finish(widget.onSnap);
+      return;
+    }
+    final outcome = await Navigator.of(context).push<BarcodeScanOutcome>(
+      MaterialPageRoute(
+        builder: (_) => BarcodeScanScreen(
+          mealLabel: widget.mealLabel,
+          lookup: widget.lookupBarcode ?? lookupOpenFoodFacts,
+          camera: widget.barcodeCamera,
+        ),
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    final item = outcome.item;
+    if (item != null) {
+      Navigator.pop(context, LoggedSelection.only(item));
+      return;
+    }
+    if (outcome.takePhoto) {
+      await _finish(widget.onSnap);
+      return;
+    }
+    if (outcome.enterManually) _select(4);
   }
 
   @override
