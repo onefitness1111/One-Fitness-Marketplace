@@ -728,8 +728,13 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               final canCouple =
                   i < activeDay.exercises.length - 1 && !isSuperset;
               final flagged = ex.clientNoteText != null;
+              // Shared with the swipe action so the Exchange panel is the
+              // same box as the card, corners included. The gap under the
+              // card is not part of that box.
+              final cardRadius = BorderRadius.circular(10);
+              final cardMargin = EdgeInsets.only(bottom: groupContinues ? 4 : 12);
               final card = Container(
-                margin: EdgeInsets.only(bottom: groupContinues ? 4 : 12),
+                margin: cardMargin,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.card,
@@ -738,7 +743,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                         ? const Color(0xFFA8632F)
                         : (isSuperset ? AppColors.gold : AppColors.line),
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: cardRadius,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1035,7 +1040,12 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                 ),
               );
               if (widget.clientId == null) return card;
-              return SwipeReveal(onExchange: () => _exchangeExercise(ex), child: card);
+              return SwipeReveal(
+                borderRadius: cardRadius,
+                actionMargin: cardMargin,
+                onExchange: () => _exchangeExercise(ex),
+                child: card,
+              );
               },
             ),
             if (_roundError != null) ...[

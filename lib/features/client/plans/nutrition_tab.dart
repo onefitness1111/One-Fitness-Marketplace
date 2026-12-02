@@ -1477,6 +1477,8 @@ class _MealSection extends StatelessWidget {
           // plans to eat; the coach's suggestions stay below.
           ...chosen.map(
             (meal) => SwipeToDelete(
+              borderRadius: AppCard.radius,
+              actionMargin: AppCard.defaultMargin,
               enabled: onRemoveChoice != null,
               onDelete: () => onRemoveChoice?.call(meal),
               child: AppCard(
@@ -1615,6 +1617,8 @@ class _MealSection extends StatelessWidget {
           ),
           ...meals.map(
             (meal) => SwipeToDelete(
+              borderRadius: AppCard.radius,
+              actionMargin: AppCard.defaultMargin,
               enabled: onRemoveUploaded != null,
               onDelete: () => onRemoveUploaded?.call(meal),
               child: AppCard(

@@ -10,10 +10,17 @@ class AppCard extends StatelessWidget {
     super.key,
     required this.child,
     this.borderColor,
-    this.margin = const EdgeInsets.only(bottom: 12),
+    this.margin = defaultMargin,
     this.padding = const EdgeInsets.all(14),
     this.onTap,
   });
+
+  /// Outer corner. A swipe action behind this card clips to the same radius.
+  static const radius = BorderRadius.all(Radius.circular(12));
+
+  /// Gap under the card. A swipe action behind this card is inset by the
+  /// same amount so it is not taller than the painted card.
+  static const defaultMargin = EdgeInsets.only(bottom: 12);
 
   final Widget child;
   final Color? borderColor;
@@ -29,7 +36,7 @@ class AppCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card,
         border: Border.all(color: borderColor ?? AppColors.line),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: radius,
       ),
       child: child,
     );
@@ -38,7 +45,7 @@ class AppCard extends StatelessWidget {
       child: TapHighlight(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: radius,
         child: content,
       ),
     );

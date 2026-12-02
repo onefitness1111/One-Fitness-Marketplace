@@ -598,6 +598,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
               }
 
               return SwipeToDelete(
+                borderRadius: AppCard.radius,
+                actionMargin: ScaledMealCard.cardMargin,
                 onDelete: remove,
                 child: ScaledMealCard(
                   meal: entry.value,

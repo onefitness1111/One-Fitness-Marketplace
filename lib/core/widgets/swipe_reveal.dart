@@ -1,21 +1,31 @@
 import "package:flutter/material.dart";
 import "../theme/app_colors.dart";
+import "swipe_action_layer.dart";
 
 /// A row that slides left to reveal one action on the right.
 ///
 /// A quick sideways drag opens it. A long-press is left alone, so a list
 /// that also reorders by holding the row can keep doing that.
+///
+/// [borderRadius] and [actionMargin] must match the card this wraps. The
+/// Exchange panel is not built while the row sits still, and while it is
+/// open it is clipped to that card so it cannot peek past a rounded corner
+/// or into the gap under the card.
 class SwipeReveal extends StatefulWidget {
   const SwipeReveal({
     super.key,
     required this.child,
     required this.onExchange,
     this.enabled = true,
+    this.borderRadius = BorderRadius.zero,
+    this.actionMargin = EdgeInsets.zero,
   });
 
   final Widget child;
   final VoidCallback onExchange;
   final bool enabled;
+  final BorderRadius borderRadius;
+  final EdgeInsets actionMargin;
 
   @override
   State<SwipeReveal> createState() => _SwipeRevealState();
@@ -33,7 +43,10 @@ class _SwipeRevealState extends State<SwipeReveal> {
     return ClipRect(
       child: Stack(
         children: [
-          Positioned.fill(
+          swipeActionLayer(
+            offset: _offset,
+            borderRadius: widget.borderRadius,
+            margin: widget.actionMargin,
             child: Align(
               alignment: Alignment.centerRight,
               child: SizedBox(
