@@ -627,7 +627,12 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                 children: [
                   Expanded(
                     child: AppField(kind: FieldKind.name,
-                      controller: TextEditingController(text: activeDay.title),
+                      // A fresh controller on every keystroke used to park
+                      // the cursor at the start, so a name typed out backwards.
+                      controller: TextEditingController.fromValue(TextEditingValue(
+                        text: activeDay.title,
+                        selection: TextSelection.collapsed(offset: activeDay.title.length),
+                      )),
                       onChanged: (v) => _renameDay(activeDay.id, v),
                     ),
                   ),
