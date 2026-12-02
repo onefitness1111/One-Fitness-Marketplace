@@ -17,6 +17,7 @@ import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/utils/photo_picker_utils.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/client_record.dart";
 import "../../../data/models/food_log.dart";
 import "../../../data/models/nutrition_plan.dart";
 import "../../../data/models/meal_def.dart";
@@ -25,18 +26,30 @@ import "../../../data/providers/trainer_providers.dart";
 import "restaurant_sheet.dart";
 import "../../../core/utils/ai_visibility.dart";
 
+/// Which piece of the food log to draw. The nutrition page places each
+/// piece on its own so the client can move or hide it. [FoodLogPart.all]
+/// is the three pieces together, in today's order.
+enum FoodLogPart { all, dial, macros, meals }
+
 /// The client's own food log for one day: the ring and the meal rows.
 /// Nothing here changes a meal a coach or the owner uploaded.
 ///
 /// The date and the training/rest choice belong to the nutrition page, so
 /// this section does not draw its own arrows or a second day toggle.
 class FoodLogSection extends ConsumerStatefulWidget {
-  const FoodLogSection({super.key, required this.day, required this.dayType});
+  const FoodLogSection({
+    super.key,
+    required this.day,
+    required this.dayType,
+    this.part = FoodLogPart.all,
+  });
 
   final DateTime day;
 
   /// "training" or "rest", shared with the targets above.
   final String dayType;
+
+  final FoodLogPart part;
 
   @override
   ConsumerState<FoodLogSection> createState() => _FoodLogSectionState();
@@ -115,43 +128,69 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
   @override
   Widget build(BuildContext context) {
     final record = ref.watch(clientRecordProvider);
-    final log = record.foodLog;
-    final totals = log.totalsFor(_date);
-    final daily = _dailyCalories;
-    final macros = _macroTargets();
     final showCalories = record.nutritionDisplay.showCalories;
     final showMacros = record.nutritionDisplay.showMacros;
+    final part = widget.part;
 
+    // One card when the pieces are still shown together. On the nutrition
+    // page each piece is its own block, so each one carries its own card.
+    if (part == FoodLogPart.all) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showCalories || showMacros)
+            AppCard(
+              child: Column(
+                children: [
+                  if (showCalories) _dial(record),
+                  if (showCalories && showMacros) const SizedBox(height: 14),
+                  if (showMacros) _macroBars(record),
+                ],
+              ),
+            ),
+          _mealRows(record),
+        ],
+      );
+    }
+
+    if (part == FoodLogPart.dial) {
+      if (!showCalories) return const SizedBox.shrink();
+      return AppCard(margin: EdgeInsets.zero, child: _dial(record));
+    }
+    if (part == FoodLogPart.macros) {
+      if (!showMacros) return const SizedBox.shrink();
+      return AppCard(margin: EdgeInsets.zero, child: _macroBars(record));
+    }
+    return _mealRows(record);
+  }
+
+  Widget _dial(ClientRecord record) {
+    final totals = record.foodLog.totalsFor(_date);
+    return _CalorieRing(
+      consumed: totals.calories,
+      target: _dailyCalories,
+      selectionKey: "$_date|$_dayType",
+    );
+  }
+
+  Widget _macroBars(ClientRecord record) {
+    final totals = record.foodLog.totalsFor(_date);
+    final macros = _macroTargets();
+    return Column(
+      children: [
+        _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1),
+        _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2),
+        _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
+      ],
+    );
+  }
+
+  Widget _mealRows(ClientRecord record) {
+    final log = record.foodLog;
+    final showCalories = record.nutritionDisplay.showCalories;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (showCalories || showMacros)
-          AppCard(
-            child: Column(
-              children: [
-                if (showCalories)
-                  _CalorieRing(
-                    consumed: totals.calories,
-                    target: daily,
-                    selectionKey: "$_date|$_dayType",
-                  ),
-                if (showCalories && showMacros) const SizedBox(height: 14),
-                if (showMacros) ...[
-                  _MacroBar(
-                    label: "Protein",
-                    grams: totals.protein,
-                    target: macros.$1,
-                  ),
-                  _MacroBar(
-                    label: "Carbs",
-                    grams: totals.carbs,
-                    target: macros.$2,
-                  ),
-                  _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
-                ],
-              ],
-            ),
-          ),
         for (final slot in const [
           ("breakfast", "Breakfast", "Breakfast"),
           ("lunch", "Lunch", "Lunch"),
@@ -175,9 +214,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
             showCalories: showCalories,
             onAdd: () => _openAdd(slot.$1, slot.$3),
             onRemove: (id) {
-              final inSnacks = log
-                  .lines(_date, slot.$1)
-                  .any((line) => line.id == id);
+              final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
               final key = inSnacks ? slot.$1 : "smoothies";
               _save(log.remove(_date, key, id));
             },
@@ -824,7 +861,8 @@ class AddFoodSheet extends ConsumerStatefulWidget {
 
   final String mealLabel;
 
-  /// breakfast, lunch, dinner, or snacks. The search filter starts here.
+  /// breakfast, lunch, dinner, or snacks. This is where the logged line is
+  /// saved. Search itself always opens on All.
   final String mealSlot;
   final List<FoodLogItem> recents;
   final List<NutritionMeal> savedMeals;
@@ -946,7 +984,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     switch (_tab) {
       case 1:
         final meals = [...ref.watch(mealCatalogProvider), ...ref.watch(customMealsProvider)];
-        return _FoodSearchSheet(initialMeal: widget.mealSlot, meals: meals);
+        return _FoodSearchSheet(meals: meals);
       case 2:
         return _TakePicTab(onPressed: () => _finish(widget.onSnap));
       case 3:
@@ -1055,10 +1093,8 @@ class _MiniButton extends StatelessWidget {
 }
 
 class _FoodSearchSheet extends StatefulWidget {
-  const _FoodSearchSheet({required this.initialMeal, required this.meals});
+  const _FoodSearchSheet({required this.meals});
 
-  /// The meal the sheet was opened from: breakfast, lunch, dinner, or snacks.
-  final String initialMeal;
   final List<MealDef> meals;
 
   @override
@@ -1069,7 +1105,10 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
   final _search = TextEditingController();
   FoodItem? _picked;
   final _qty = TextEditingController(text: "1");
-  late String _meal = widget.initialMeal;
+
+  /// All, even when the sheet was opened from Breakfast, Lunch, Dinner,
+  /// or Snacks. The chips below still narrow it.
+  String _meal = "all";
   String _diet = "";
 
   static const _meals = [("all", "All"), ("breakfast", "Breakfast"), ("lunch", "Lunch"), ("dinner", "Dinner"), ("snacks", "Snacks")];
@@ -1111,6 +1150,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
+                            key: Key("food-search-meal-${meal.$1}"),
                             label: Text(meal.$2),
                             selected: _meal == meal.$1,
                             onSelected: (_) => setState(() => _meal = meal.$1),
