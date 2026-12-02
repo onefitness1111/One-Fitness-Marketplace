@@ -1142,27 +1142,23 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
               child: Text("Add to ${widget.mealLabel}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.txt)),
             ),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (var i = 0; i < _tabs.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(_tabs[i]),
-                        selected: _tab == i,
-                        onSelected: (_) => _select(i),
-                        selectedColor: AppColors.txt,
-                        backgroundColor: AppColors.bg,
-                        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
-                        side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
-                      ),
+            _FadingChipRow(
+              id: "food-mode-chips",
+              children: [
+                for (var i = 0; i < _tabs.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(_tabs[i]),
+                      selected: _tab == i,
+                      onSelected: (_) => _select(i),
+                      selectedColor: AppColors.txt,
+                      backgroundColor: AppColors.bg,
+                      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
+                      side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
             const SizedBox(height: 8),
             Expanded(child: _body()),
@@ -1523,6 +1519,93 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
   }
 }
 
+/// One horizontal line of chips. A fade on the right edge means more
+/// chips are past the screen, and it goes away once the row is scrolled
+/// to the end.
+class _FadingChipRow extends StatefulWidget {
+  const _FadingChipRow({required this.id, required this.children});
+
+  final String id;
+  final List<Widget> children;
+
+  @override
+  State<_FadingChipRow> createState() => _FadingChipRowState();
+}
+
+class _FadingChipRowState extends State<_FadingChipRow> {
+  final _controller = ScrollController();
+  var _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_sync);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_sync);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted || !_controller.hasClients) return;
+    final position = _controller.position;
+    final more = position.maxScrollExtent - position.pixels > 2;
+    if (more != _more) setState(() => _more = more);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            key: Key(widget.id),
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: widget.children),
+          ),
+          if (_more)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 36,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: Key("${widget.id}-fade"),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [AppColors.card.withValues(alpha: 0), AppColors.card],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _labeled(String label, Widget field) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+      const SizedBox(height: 4),
+      field,
+    ],
+  );
+}
+
 class _QuickAddSheet extends StatefulWidget {
   const _QuickAddSheet({this.estimateMacros, this.estimateIngredient, this.startOnMacros = false});
 
@@ -1670,21 +1753,23 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
 
   Widget _modeChips() {
     Widget chip(String label, bool selected, VoidCallback onTap) {
-      return ChoiceChip(
-        key: Key(label == "Add ingredient" ? "add-ingredient-mode" : "quick-add-mode"),
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
-        selectedColor: AppColors.txt,
-        backgroundColor: AppColors.bg,
-        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
-        side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          key: Key(label == "Add ingredient" ? "add-ingredient-mode" : "quick-add-mode"),
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onTap(),
+          selectedColor: AppColors.txt,
+          backgroundColor: AppColors.bg,
+          labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
+          side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
+        ),
       );
     }
 
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+    return _FadingChipRow(
+      id: "quick-add-mode-row",
       children: [
         chip("Quick add", !_ingredient, () => setState(() => _ingredient = false)),
         chip("Add ingredient", _ingredient, () => setState(() => _ingredient = true)),
@@ -1726,17 +1811,18 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AppField(kind: FieldKind.name, controller: _name, placeholder: "Name"),
+                _labeled("Name", AppField(kind: FieldKind.name, controller: _name, placeholder: "Name")),
                 const SizedBox(height: 8),
-                AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number),
+                _labeled("Calories", AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number)),
                 const SizedBox(height: 8),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Protein (g)", AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                     const SizedBox(width: 6),
-                    Expanded(child: AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Carbs (g)", AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                     const SizedBox(width: 6),
-                    Expanded(child: AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Fat (g)", AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                   ],
                 ),
               ],
