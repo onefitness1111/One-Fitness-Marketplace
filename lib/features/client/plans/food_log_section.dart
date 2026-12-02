@@ -42,6 +42,7 @@ class FoodLogSection extends ConsumerStatefulWidget {
     required this.day,
     required this.dayType,
     this.part = FoodLogPart.all,
+    this.compact = false,
   });
 
   final DateTime day;
@@ -50,6 +51,9 @@ class FoodLogSection extends ConsumerStatefulWidget {
   final String dayType;
 
   final FoodLogPart part;
+
+  /// Half of a shared row. The dial and the bars get smaller so they still read.
+  final bool compact;
 
   @override
   ConsumerState<FoodLogSection> createState() => _FoodLogSectionState();
@@ -148,20 +152,18 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
                 ],
               ),
             ),
-          _mealRows(record),
+          _mealRows(record, compact: widget.compact),
         ],
       );
     }
 
     if (part == FoodLogPart.dial) {
-      if (!showCalories) return const SizedBox.shrink();
       return AppCard(margin: EdgeInsets.zero, child: _dial(record));
     }
     if (part == FoodLogPart.macros) {
-      if (!showMacros) return const SizedBox.shrink();
       return AppCard(margin: EdgeInsets.zero, child: _macroBars(record));
     }
-    return _mealRows(record);
+    return _mealRows(record, compact: widget.compact);
   }
 
   Widget _dial(ClientRecord record) {
@@ -170,6 +172,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
       consumed: totals.calories,
       target: _dailyCalories,
       selectionKey: "$_date|$_dayType",
+      compact: widget.compact,
     );
   }
 
@@ -178,16 +181,18 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     final macros = _macroTargets();
     return Column(
       children: [
-        _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1),
-        _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2),
-        _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
+        _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1, compact: widget.compact),
+        _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2, compact: widget.compact),
+        _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3, compact: widget.compact),
       ],
     );
   }
 
-  Widget _mealRows(ClientRecord record) {
+  Widget _mealRows(ClientRecord record, {required bool compact}) {
     final log = record.foodLog;
-    final showCalories = record.nutritionDisplay.showCalories;
+    // The old Hide calories switch is gone. Numbers in a meal row stay
+    // visible; the client hides the whole meal log instead.
+    const showCalories = true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -199,26 +204,43 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
           // which is the slot the log writes to.
           ("snacks", "Snacks & Smoothies", "Snacks"),
         ])
-          _MealRow(
-            label: slot.$2,
-            lines: [
-              ...log.lines(_date, slot.$1),
-              if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
-            ],
-            calories:
-                log.totalsForSlot(_date, slot.$1).calories +
-                (slot.$1 == "snacks"
-                    ? log.totalsForSlot(_date, "smoothies").calories
-                    : 0),
-            budget: _slotCalories(record.nutrition, slot.$1),
-            showCalories: showCalories,
-            onAdd: () => _openAdd(slot.$1, slot.$3),
-            onRemove: (id) {
-              final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
-              final key = inSnacks ? slot.$1 : "smoothies";
-              _save(log.remove(_date, key, id));
-            },
-          ),
+          compact
+              ? _CompactMealSlot(
+                  slot: slot.$1,
+                  label: slot.$2,
+                  lines: [
+                    ...log.lines(_date, slot.$1),
+                    if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
+                  ],
+                  calories:
+                      log.totalsForSlot(_date, slot.$1).calories +
+                      (slot.$1 == "snacks" ? log.totalsForSlot(_date, "smoothies").calories : 0),
+                  budget: _slotCalories(record.nutrition, slot.$1),
+                  onAdd: () => _openAdd(slot.$1, slot.$3),
+                  onRemove: (id) {
+                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
+                    final key = inSnacks ? slot.$1 : "smoothies";
+                    _save(log.remove(_date, key, id));
+                  },
+                )
+              : _MealRow(
+                  label: slot.$2,
+                  lines: [
+                    ...log.lines(_date, slot.$1),
+                    if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
+                  ],
+                  calories:
+                      log.totalsForSlot(_date, slot.$1).calories +
+                      (slot.$1 == "snacks" ? log.totalsForSlot(_date, "smoothies").calories : 0),
+                  budget: _slotCalories(record.nutrition, slot.$1),
+                  showCalories: showCalories,
+                  onAdd: () => _openAdd(slot.$1, slot.$3),
+                  onRemove: (id) {
+                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
+                    final key = inSnacks ? slot.$1 : "smoothies";
+                    _save(log.remove(_date, key, id));
+                  },
+                ),
       ],
     );
   }
@@ -412,10 +434,12 @@ class _CalorieRing extends StatefulWidget {
     required this.consumed,
     required this.target,
     required this.selectionKey,
+    this.compact = false,
   });
 
   final int consumed;
   final int target;
+  final bool compact;
 
   /// Date plus training/rest. Changing it snaps the ring instead of animating,
   /// so paging to another day does not play the log animation.
@@ -532,11 +556,13 @@ class _CalorieRingState extends State<_CalorieRing>
     final eaten = widget.target > 0
         ? "Eaten ${_commas(widget.consumed)} of ${_commas(widget.target)} kcal"
         : "Eaten ${_commas(widget.consumed)} kcal";
+    final box = widget.compact ? 104.0 : 168.0;
+    final numberSize = widget.compact ? 20.0 : 32.0;
     return Column(
       children: [
         SizedBox(
-          width: 168,
-          height: 168,
+          width: box,
+          height: box,
           child: CustomPaint(
             painter: _RingPainter(
               progress: _shown(_fromProgress, _toProgress),
@@ -550,14 +576,14 @@ class _CalorieRingState extends State<_CalorieRing>
                   _commas(number),
                   key: const Key("calorie-ring-center"),
                   style: TextStyle(
-                    fontSize: 32,
+                    fontSize: numberSize,
                     fontWeight: FontWeight.w800,
                     color: numberColor,
                   ),
                 ),
                 Text(
                   caption,
-                  style: TextStyle(fontSize: 13, color: AppColors.mute),
+                  style: TextStyle(fontSize: widget.compact ? 11 : 13, color: AppColors.mute),
                 ),
               ],
             ),
@@ -567,7 +593,7 @@ class _CalorieRingState extends State<_CalorieRing>
         Text(
           eaten,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: AppColors.mute),
+          style: TextStyle(fontSize: widget.compact ? 10 : 12, color: AppColors.mute),
         ),
       ],
     );
@@ -652,10 +678,12 @@ class _MacroBar extends StatelessWidget {
     required this.label,
     required this.grams,
     required this.target,
+    this.compact = false,
   });
   final String label;
   final double grams;
   final double? target;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -665,8 +693,9 @@ class _MacroBar extends StatelessWidget {
     final detail = target == null
         ? "${fmtQty(grams)}g"
         : "${fmtQty(grams)} / ${fmtQty(target)}g";
+    final size = compact ? 11.0 : 12.0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: compact ? 6 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -675,16 +704,17 @@ class _MacroBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.txt,
-                  ),
+                  style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: AppColors.txt),
                 ),
               ),
-              Text(
-                detail,
-                style: TextStyle(fontSize: 12, color: AppColors.mute),
+              Flexible(
+                child: Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: size, color: AppColors.mute),
+                ),
               ),
             ],
           ),
@@ -816,6 +846,131 @@ class _MealRow extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One meal slot at half width. The name and the calories used sit on
+/// two short lines, with a small + that opens Add food. Tapping the row
+/// opens the logged items so each one can still be removed.
+class _CompactMealSlot extends StatefulWidget {
+  const _CompactMealSlot({
+    required this.slot,
+    required this.label,
+    required this.lines,
+    required this.calories,
+    required this.budget,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final String slot;
+  final String label;
+  final List<FoodLogItem> lines;
+  final int calories;
+  final int? budget;
+  final VoidCallback onAdd;
+  final ValueChanged<String> onRemove;
+
+  @override
+  State<_CompactMealSlot> createState() => _CompactMealSlotState();
+}
+
+class _CompactMealSlotState extends State<_CompactMealSlot> {
+  bool _open = false;
+
+  String get _used {
+    final budget = widget.budget;
+    if (budget == null) return "${widget.calories} kcal";
+    return "${widget.calories}/$budget";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: InkWell(
+                  key: Key("meal-slot-${widget.slot}"),
+                  onTap: () => setState(() => _open = !_open),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, height: 1.15, fontWeight: FontWeight.w800, color: AppColors.txt),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(_used, style: TextStyle(fontSize: 11, height: 1.1, color: AppColors.mute)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                key: Key("meal-add-${widget.slot}"),
+                onTap: widget.onAdd,
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.txt),
+                  ),
+                  child: Icon(Icons.add, size: 16, color: AppColors.txt),
+                ),
+              ),
+            ],
+          ),
+          if (_open) ...[
+            if (widget.lines.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text("Nothing logged", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+              )
+            else
+              for (final line in widget.lines)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          line.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, height: 1.2, color: AppColors.txt),
+                        ),
+                      ),
+                      IconButton(
+                        key: Key("meal-delete-${line.id}"),
+                        onPressed: () => widget.onRemove(line.id),
+                        icon: Icon(Icons.close, size: 16, color: AppColors.mute),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        tooltip: "Remove",
+                      ),
+                    ],
+                  ),
+                ),
+          ],
         ],
       ),
     );

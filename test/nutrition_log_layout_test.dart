@@ -120,6 +120,45 @@ void main() {
     },
   );
 
+  test(
+    "an old hide choice becomes hidden blocks, and a shared row round-trips",
+    () {
+      final adopted = const NutritionDisplay(
+        hideCalories: true,
+        hideMacros: true,
+      ).adoptingLegacyHides();
+      expect(adopted.hideCalories, isFalse);
+      expect(adopted.hideMacros, isFalse);
+      expect(adopted.hiddenWidgets, ["budget", "ring", "macros"]);
+      expect(adopted.toJson()["logLayout"], isA<Map>());
+
+      final paired = adopted.copyWith(
+        hiddenWidgets: const [],
+        rowPairs: const [
+          ["targets", "budget"],
+        ],
+      );
+      final back = NutritionDisplay.fromJson(paired.toJson());
+      expect(back.rowPairs, [
+        ["targets", "budget"],
+      ]);
+      expect(back.hideCalories, isFalse);
+      final refused = NutritionDisplay.fromJson({
+        "logLayout": {
+          "pairs": [
+            ["meals", "ring"],
+            ["targets", "budget"],
+            ["nope", "ring"],
+          ],
+        },
+      });
+      expect(refused.rowPairs, [
+        ["meals", "ring"],
+        ["targets", "budget"],
+      ]);
+    },
+  );
+
   test("dropping the switch does not change the saved order", () {
     final next = applyNutritionLogReorder(
       order: NutritionLogWidgets.defaultOrder,
@@ -354,46 +393,167 @@ void main() {
     expect(find.text("Eggs & Oatmeal"), findsNothing);
   });
 
-  testWidgets("hide calories and hide macros still drop only their groups", (
+  testWidgets(
+    "press and hold hides the dial, and the targets row keeps its numbers",
+    (tester) async {
+      final container = await _pump(tester, size: const Size(400, 3200));
+      expect(find.text("Hide calories"), findsNothing);
+      expect(find.text("Hide macros"), findsNothing);
+
+      await tester.ensureVisible(find.byKey(const Key("calorie-ring-center")));
+      await tester.longPress(find.byKey(const Key("calorie-ring-center")));
+      await tester.pump();
+
+      expect(
+        container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
+        ["ring"],
+      );
+      expect(find.byKey(const Key("nutrition-widget-ring")), findsNothing);
+      expect(find.byKey(const Key("nutrition-widget-budget")), findsOneWidget);
+      expect(find.byKey(const Key("nutrition-widget-macros")), findsOneWidget);
+      expect(find.text("CAL"), findsOneWidget);
+      expect(find.text("H2O"), findsOneWidget);
+      expect(find.text("Protein"), findsOneWidget);
+      expect(find.text("Show Calorie dial"), findsOneWidget);
+      expect(find.text("HIDDEN WIDGETS"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "hiding every block shows Add a widget, which opens the hidden list",
+    (tester) async {
+      final container = await _pump(tester, size: const Size(400, 2400));
+      container
+          .read(clientRecordProvider.notifier)
+          .update(
+            (r) => r.copyWith(
+              nutritionDisplay: const NutritionDisplay(
+                hiddenWidgets: NutritionLogWidgets.defaultOrder,
+              ),
+            ),
+          );
+      await tester.pump();
+
+      expect(find.byKey(const Key("nutrition-widget-meals")), findsNothing);
+      expect(find.byKey(const Key("nutrition-widget-ring")), findsNothing);
+      expect(find.text("Add a widget"), findsOneWidget);
+      expect(find.text("HIDDEN WIDGETS"), findsNothing);
+      expect(find.byKey(const Key("nutrition-log-switch")), findsOneWidget);
+
+      await tester.tap(find.text("Add a widget"));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key("hidden-widgets-sheet")), findsOneWidget);
+      expect(find.text("Show Meals"), findsOneWidget);
+      await tester.tap(find.byKey(const Key("nutrition-sheet-show-meals")));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key("nutrition-widget-meals")), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "dropping one block on another shares the row, including the meal log",
+    (tester) async {
+      final container = await _pump(tester, size: const Size(400, 3200));
+      final from = tester.getCenter(
+        find.byKey(const Key("nutrition-drag-budget")),
+      );
+      final onto = tester.getCenter(
+        find.byKey(const Key("nutrition-widget-targets")),
+      );
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(onto);
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final display = container.read(clientRecordProvider).nutritionDisplay;
+      expect(display.rowPairs, [
+        ["targets", "budget"],
+      ]);
+      expect(
+        find.byKey(const Key("shared-row-targets-budget")),
+        findsOneWidget,
+      );
+      expect(find.text("Full width"), findsWidgets);
+
+      await tester.ensureVisible(find.byKey(const Key("nutrition-drag-meals")));
+      final meals = tester.getCenter(
+        find.byKey(const Key("nutrition-drag-meals")),
+      );
+      final ring = tester.getCenter(
+        find.byKey(const Key("nutrition-widget-ring")),
+      );
+      final again = await tester.startGesture(meals);
+      await tester.pump(const Duration(milliseconds: 50));
+      await again.moveTo(ring);
+      await tester.pump(const Duration(milliseconds: 200));
+      await again.up();
+      await tester.pumpAndSettle();
+      final after = container.read(clientRecordProvider).nutritionDisplay;
+      expect(
+        after.rowPairs.any((pair) => pair.contains("meals") && pair.contains("ring")),
+        isTrue,
+      );
+      expect(find.byKey(const Key("shared-row-ring-meals")), findsOneWidget);
+      expect(find.text("0/550"), findsOneWidget);
+      expect(find.byKey(const Key("meal-add-breakfast")), findsOneWidget);
+    },
+  );
+
+  testWidgets("a half-width meal log lists each slot, opens its foods, and still deletes", (
     tester,
   ) async {
-    final container = await _pump(tester, size: const Size(400, 3200));
-
-    await tester.tap(find.byKey(const Key("nutrition-hide-calories")));
-    await tester.pump();
-    expect(
-      container.read(clientRecordProvider).nutritionDisplay.hideCalories,
-      isTrue,
+    final container = await _pump(tester, size: const Size(320, 2600));
+    final today = foodLogDate(DateTime.now());
+    container.read(clientRecordProvider.notifier).update(
+      (r) => r.copyWith(
+        nutritionDisplay: const NutritionDisplay(
+          rowPairs: [
+            ["ring", "meals"],
+          ],
+        ),
+        foodLog: r.foodLog.add(
+          today,
+          "breakfast",
+          const FoodLogItem(
+            id: "oats",
+            name: "Oats",
+            qty: 1,
+            unit: "bowl",
+            calories: 420,
+            protein: 15,
+            carbs: 60,
+            fats: 8,
+          ),
+        ),
+      ),
     );
-    expect(find.byKey(const Key("nutrition-widget-ring")), findsNothing);
-    expect(find.byKey(const Key("nutrition-widget-budget")), findsNothing);
-    expect(find.byKey(const Key("calorie-ring-center")), findsNothing);
-    expect(find.text("CAL"), findsNothing);
-    expect(find.textContaining("CALORIE BUDGET"), findsNothing);
-    expect(find.byKey(const Key("nutrition-widget-macros")), findsOneWidget);
-    expect(find.text("Protein"), findsOneWidget);
-    expect(find.text("H2O"), findsOneWidget);
-    expect(find.text("My guidelines"), findsOneWidget);
-    expect(find.byIcon(Icons.add), findsWidgets);
+    await tester.pump();
 
-    await tester.tap(find.byKey(const Key("nutrition-hide-calories")));
+    expect(tester.takeException(), isNull);
+    expect(find.text("420/550"), findsOneWidget);
+    expect(find.text("0/700"), findsOneWidget);
+    expect(find.byKey(const Key("meal-slot-snacks")), findsOneWidget);
+    final add = tester.getRect(find.byKey(const Key("meal-add-breakfast")));
+    expect(add.right, lessThanOrEqualTo(320));
+    expect(add.width, greaterThanOrEqualTo(28));
+    expect(find.text("Oats"), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key("meal-slot-breakfast")));
+    await tester.tap(find.byKey(const Key("meal-slot-breakfast")));
     await tester.pump();
-    await tester.ensureVisible(find.byKey(const Key("nutrition-hide-macros")));
-    await tester.tap(find.byKey(const Key("nutrition-hide-macros")));
+    expect(find.text("Oats"), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("meal-delete-oats")));
     await tester.pump();
-    expect(
-      container.read(clientRecordProvider).nutritionDisplay.hideMacros,
-      isTrue,
-    );
-    expect(find.byKey(const Key("nutrition-widget-macros")), findsNothing);
-    expect(find.text("Protein"), findsNothing);
-    expect(find.text("PG"), findsNothing);
-    expect(find.text("CG"), findsNothing);
-    expect(find.text("FG"), findsNothing);
-    expect(find.byKey(const Key("nutrition-widget-ring")), findsOneWidget);
-    expect(find.text("CAL"), findsOneWidget);
-    expect(find.text("H2O"), findsOneWidget);
-    expect(find.textContaining("CALORIE BUDGET"), findsOneWidget);
+    expect(find.text("Oats"), findsNothing);
+    expect(find.text("0/550"), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key("meal-add-lunch")));
+    await tester.tap(find.byKey(const Key("meal-add-lunch")));
+    await tester.pumpAndSettle();
+    expect(find.text("Add to Lunch"), findsOneWidget);
   });
 
   testWidgets(

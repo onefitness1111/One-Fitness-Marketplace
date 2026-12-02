@@ -8,6 +8,7 @@ import "package:onefitness/data/models/food_log.dart";
 import "package:onefitness/data/models/nutrition_display.dart";
 import "package:onefitness/data/providers/client_providers.dart";
 import "package:onefitness/data/providers/trainer_providers.dart";
+import "package:onefitness/features/client/hidden_widgets.dart";
 import "package:onefitness/features/client/plans/nutrition_tab.dart";
 import "package:onefitness/features/trainer/clients/client_food_log_view.dart";
 
@@ -33,8 +34,14 @@ void main() {
       expect(display.hideMacros, isFalse, reason: "$raw");
     }
 
-    expect(NutritionDisplay.fromJson({"hideCalories": true}).hideMacros, isFalse);
-    expect(NutritionDisplay.fromJson({"hideMacros": true}).hideCalories, isFalse);
+    expect(
+      NutritionDisplay.fromJson({"hideCalories": true}).hideMacros,
+      isFalse,
+    );
+    expect(
+      NutritionDisplay.fromJson({"hideMacros": true}).hideCalories,
+      isFalse,
+    );
     final both = NutritionDisplay.fromJson({
       "hideCalories": true,
       "hideMacros": true,
@@ -63,7 +70,9 @@ void main() {
     expect(plans.nutritionDisplay.hideMacros, isTrue);
 
     final fromHome = SupabaseService.recordFromData("client-1", {
-      "habitSettings": {"enabled": ["sleep"]},
+      "habitSettings": {
+        "enabled": ["sleep"],
+      },
       "nutritionDisplay": {"hideCalories": true, "hideMacros": true},
     });
     final home = plans.mergeHomeFrom(fromHome);
@@ -82,9 +91,9 @@ void main() {
   ) async {
     await _pumpTab(tester);
 
-    expect(find.text("Hide calories"), findsOneWidget);
-    expect(find.text("Hide macros"), findsOneWidget);
-    expect(find.text("Calories hidden"), findsNothing);
+    expect(find.text("Hide calories"), findsNothing);
+    expect(find.text("Hide macros"), findsNothing);
+    expect(find.text(WidgetLayoutHint.text), findsOneWidget);
     expect(find.byKey(const Key("calorie-ring-center")), findsOneWidget);
     expect(find.text("Protein"), findsOneWidget);
     expect(find.text("Carbs"), findsOneWidget);
@@ -94,126 +103,70 @@ void main() {
     }
     expect(find.textContaining("CALORIE BUDGET"), findsOneWidget);
     expect(find.text("750 kcal budget"), findsOneWidget);
-    expect(_selected(tester, "nutrition-hide-calories"), isFalse);
-    expect(_selected(tester, "nutrition-hide-macros"), isFalse);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets("hiding calories removes calorie figures and leaves macros and water", (
-    tester,
-  ) async {
-    final container = await _pumpTab(tester);
-    final today = foodLogDate(DateTime.now());
-    container.read(clientRecordProvider.notifier).update(
-      (r) => r.copyWith(
-        foodLog: r.foodLog.add(
-          today,
-          "breakfast",
-          const FoodLogItem(
-            id: "snap-1",
-            name: "Oats",
-            qty: 1,
-            unit: "plate",
-            calories: 500,
-            protein: 20,
-            carbs: 60,
-            fats: 10,
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.text("Oats · 500 kcal · Estimated"), findsOneWidget);
+  testWidgets(
+    "an old hide-calories choice becomes hidden blocks the client can show",
+    (tester) async {
+      final container = await _pumpTab(tester);
+      final today = foodLogDate(DateTime.now());
+      container
+          .read(clientRecordProvider.notifier)
+          .update(
+            (r) => r.copyWith(
+              nutritionDisplay: const NutritionDisplay(
+                hideCalories: true,
+                hideMacros: true,
+              ),
+              foodLog: r.foodLog.add(
+                today,
+                "breakfast",
+                const FoodLogItem(
+                  id: "snap-1",
+                  name: "Oats",
+                  qty: 1,
+                  unit: "plate",
+                  calories: 500,
+                  protein: 20,
+                  carbs: 60,
+                  fats: 10,
+                ),
+              ),
+            ),
+          );
+      await tester.pump();
+      await tester.pump();
 
-    await tester.tap(find.byKey(const Key("nutrition-hide-calories")));
-    await tester.pump();
+      final saved = container.read(clientRecordProvider).nutritionDisplay;
+      expect(saved.hideCalories, isFalse);
+      expect(saved.hideMacros, isFalse);
+      expect(saved.hiddenWidgets, containsAll(["budget", "ring", "macros"]));
+      expect(find.byKey(const Key("calorie-ring-center")), findsNothing);
+      expect(find.textContaining("CALORIE BUDGET"), findsNothing);
+      expect(find.text("Protein"), findsNothing);
+      expect(find.text("CAL"), findsOneWidget);
+      expect(find.text("H2O"), findsOneWidget);
+      expect(find.text("Oats · 500 kcal · Estimated"), findsOneWidget);
+      expect(find.text("Show Calorie dial"), findsOneWidget);
+      expect(find.text("Show Protein, carbs, and fats"), findsOneWidget);
 
-    expect(container.read(clientRecordProvider).nutritionDisplay.hideCalories, isTrue);
-    expect(container.read(clientRecordProvider).nutritionDisplay.hideMacros, isFalse);
-    expect(find.text("Calories hidden"), findsOneWidget);
-    expect(_selected(tester, "nutrition-hide-calories"), isTrue);
-    expect(find.byKey(const Key("calorie-ring-center")), findsNothing);
-    expect(find.text("CAL"), findsNothing);
-    expect(find.textContaining("CALORIE BUDGET"), findsNothing);
-    expect(find.textContaining("kcal"), findsNothing);
-    expect(find.text("Oats · Estimated"), findsOneWidget);
-    expect(find.text("1 item"), findsOneWidget);
-    expect(find.text("Protein"), findsOneWidget);
-    expect(find.text("PG"), findsOneWidget);
-    expect(find.text("CG"), findsOneWidget);
-    expect(find.text("FG"), findsOneWidget);
-    expect(find.text("H2O"), findsOneWidget);
-    expect(find.text("128"), findsOneWidget);
-    expect(find.byIcon(Icons.add), findsWidgets);
+      await tester.tap(find.byKey(const Key("nutrition-show-ring")));
+      await tester.pump();
+      expect(find.byKey(const Key("calorie-ring-center")), findsOneWidget);
+      expect(
+        container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
+        isNot(contains("ring")),
+      );
+    },
+  );
 
-    await tester.tap(find.byKey(const Key("nutrition-hide-calories")));
-    await tester.pump();
-    expect(find.text("Hide calories"), findsOneWidget);
-    expect(find.byKey(const Key("calorie-ring-center")), findsOneWidget);
-    expect(find.text("Oats · 500 kcal · Estimated"), findsOneWidget);
-    expect(find.text("CAL"), findsOneWidget);
-  });
-
-  testWidgets("hiding macros removes protein, carbs, and fat together", (
-    tester,
-  ) async {
-    await _pumpTab(tester, size: const Size(400, 4200));
-
-    await tester.ensureVisible(find.byKey(const Key("nutrition-segment-meals")));
-    await tester.tap(find.byKey(const Key("nutrition-segment-meals")));
-    await tester.pump();
-    expect(find.text("Cal"), findsWidgets);
-    expect(find.text("Pg"), findsWidgets);
-    expect(find.text("Cg"), findsWidgets);
-    expect(find.text("Fg"), findsWidgets);
-    expect(find.textContaining("Choose (~"), findsWidgets);
-    expect(find.text("Eggs & Oatmeal"), findsOneWidget);
-
-    await tester.ensureVisible(find.byKey(const Key("nutrition-hide-macros")));
-    await tester.tap(find.byKey(const Key("nutrition-hide-macros")));
-    await tester.pump();
-
-    expect(find.text("Macros hidden"), findsOneWidget);
-    expect(_selected(tester, "nutrition-hide-macros"), isTrue);
-    expect(find.text("Protein"), findsNothing);
-    expect(find.text("PG"), findsNothing);
-    expect(find.text("CG"), findsNothing);
-    expect(find.text("FG"), findsNothing);
-    expect(find.text("Pg"), findsNothing);
-    expect(find.text("Cg"), findsNothing);
-    expect(find.text("Fg"), findsNothing);
-    expect(find.text("Cal"), findsWidgets);
-    expect(find.text("CAL"), findsOneWidget);
-    expect(find.text("H2O"), findsOneWidget);
-    expect(find.textContaining("CALORIE BUDGET"), findsOneWidget);
-    expect(find.text("Eggs & Oatmeal"), findsOneWidget);
-    expect(find.textContaining("Choose (~"), findsWidgets);
-    expect(find.text("Fit a serving to my budget"), findsWidgets);
-
-    await tester.ensureVisible(find.byKey(const Key("nutrition-hide-calories")));
-    await tester.tap(find.byKey(const Key("nutrition-hide-calories")));
-    await tester.pump();
-
-    expect(find.text("Calories hidden"), findsOneWidget);
-    expect(find.text("Cal"), findsNothing);
-    expect(find.text("CAL"), findsNothing);
-    expect(find.textContaining("CALORIE BUDGET"), findsNothing);
-    expect(find.textContaining("Choose (~"), findsNothing);
-    expect(find.text("Choose"), findsWidgets);
-    expect(find.text("H2O"), findsOneWidget);
-    expect(find.text("Eggs & Oatmeal"), findsOneWidget);
-    expect(find.text("Fit a serving to my budget"), findsWidgets);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("the hide controls fit on a narrow phone", (tester) async {
+  testWidgets("the layout hint fits on a narrow phone", (tester) async {
     await _pumpTab(tester, size: const Size(320, 900));
     expect(tester.takeException(), isNull);
-    final row = tester.getRect(find.byKey(const Key("nutrition-hide-calories")));
-    expect(row.left, greaterThanOrEqualTo(0));
-    expect(row.right, lessThanOrEqualTo(320));
-    expect(find.text("Hide calories"), findsOneWidget);
-    expect(find.text("Hide macros"), findsOneWidget);
+    final hint = tester.getRect(find.text(WidgetLayoutHint.text));
+    expect(hint.left, greaterThanOrEqualTo(0));
+    expect(hint.right, lessThanOrEqualTo(320));
   });
 
   testWidgets("a coach still sees the full log when the client hid both", (
@@ -285,16 +238,4 @@ Future<ProviderContainer> _pumpTab(
   );
   await tester.pump();
   return container;
-}
-
-bool _selected(WidgetTester tester, String key) {
-  final fill = tester
-      .widgetList<Container>(
-        find.descendant(
-          of: find.byKey(Key(key)),
-          matching: find.byType(Container),
-        ),
-      )
-      .firstWhere((c) => c.decoration is BoxDecoration);
-  return (fill.decoration as BoxDecoration).color == AppColors.gold;
 }

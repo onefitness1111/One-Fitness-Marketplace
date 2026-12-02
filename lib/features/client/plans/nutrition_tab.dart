@@ -11,6 +11,9 @@ import "../../../data/models/food_log.dart";
 import "../../../data/models/ingredient_grocery_item.dart";
 import "../../../data/models/meal_def.dart";
 import "../../../data/models/nutrition_display.dart";
+import "../../../data/models/widget_board.dart";
+import "../hidden_widgets.dart";
+import "../widget_board.dart";
 import "../../../data/models/nutrition_plan.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../core/legal/health_sources.dart";
@@ -229,7 +232,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
 
   bool _hasLogContent(String id, ClientRecord client) {
     final n = client.nutrition;
-    final display = client.nutritionDisplay;
     final targets = n == null
         ? const <String, String?>{}
         : (_dayType == "training"
@@ -238,23 +240,37 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     final hasTargets = targets.values.any((v) => v != null && v.isNotEmpty);
     return switch (id) {
       NutritionLogWidgets.targets => hasTargets,
-      NutritionLogWidgets.budget => hasTargets && display.showCalories,
+      NutritionLogWidgets.budget => hasTargets,
       NutritionLogWidgets.guidelines =>
         n?.guidelines != null && n!.guidelines!.isNotEmpty,
-      NutritionLogWidgets.ring => display.showCalories,
-      NutritionLogWidgets.macros => display.showMacros,
+      NutritionLogWidgets.ring => true,
+      NutritionLogWidgets.macros => true,
       NutritionLogWidgets.meals => true,
       _ => false,
     };
   }
 
   List<String> _visibleLogIds(ClientRecord client) {
-    final display = client.nutritionDisplay;
+    final display = client.nutritionDisplay.adoptingLegacyHides();
     return visibleNutritionLogIds(
       order: display.widgetOrder,
       hidden: display.hiddenWidgets,
       hasContent: (id) => _hasLogContent(id, client),
     );
+  }
+
+  bool _legacyScheduled = false;
+
+  void _scheduleLegacyAdoption(NutritionDisplay raw) {
+    if (!raw.hideCalories && !raw.hideMacros) return;
+    if (_legacyScheduled) return;
+    _legacyScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = ref.read(clientRecordProvider).nutritionDisplay;
+      if (!current.hideCalories && !current.hideMacros) return;
+      _persistLayout(current.adoptingLegacyHides());
+    });
   }
 
   void _persistLayout(NutritionDisplay next) {
@@ -263,25 +279,31 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
 
   /// One Log food block, without the drag grip. The grip is added only on
   /// the Log food list, so Meals and Grocery keep the look they have today.
-  Widget _logBlock(String id, ClientRecord client) {
+  Widget _logBlock(String id, ClientRecord client, {bool compact = false}) {
     final n = client.nutrition;
-    final display = client.nutritionDisplay;
     switch (id) {
       case NutritionLogWidgets.targets:
         final targets = _dayType == "training"
             ? n!.trainingTargets.asMap()
             : n!.restTargets.asMap();
+        final title =
+            "${_dayType == 'training' ? 'Training' : 'Rest'} Day Targets";
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SectionLabel(
-              "${_dayType == 'training' ? 'Training' : 'Rest'} Day Targets",
-            ),
-            _TargetStrip(
-              targets: targets,
-              showCalories: display.showCalories,
-              showMacros: display.showMacros,
-            ),
+            compact
+                ? Text(
+                    title.toUpperCase(),
+                    style: TextStyle(
+                      color: AppColors.mute,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      height: 1.2,
+                    ),
+                  )
+                : SectionLabel(title),
+            _TargetStrip(targets: targets, compact: compact),
           ],
         );
       case NutritionLogWidgets.budget:
@@ -295,6 +317,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
         return _CalorieBudgetPanel(
           mealBudgets: budgets,
           dailyCalTarget: int.tryParse(targets["calories"] ?? "") ?? 0,
+          compact: compact,
         );
       case NutritionLogWidgets.guidelines:
         return _GuidelinesCard(
@@ -307,18 +330,21 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           day: _day,
           dayType: _dayType,
           part: FoodLogPart.dial,
+          compact: compact,
         );
       case NutritionLogWidgets.macros:
         return FoodLogSection(
           day: _day,
           dayType: _dayType,
           part: FoodLogPart.macros,
+          compact: compact,
         );
       case NutritionLogWidgets.meals:
         return FoodLogSection(
           day: _day,
           dayType: _dayType,
           part: FoodLogPart.meals,
+          compact: compact,
         );
       default:
         return const SizedBox.shrink();
@@ -326,25 +352,92 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
   }
 
   Widget _logReorder(ClientRecord client, {required bool includeSwitch}) {
-    final display = client.nutritionDisplay;
+    final display = client.nutritionDisplay.adoptingLegacyHides();
     final visible = _visibleLogIds(client);
-    return _NutritionLogReorder(
+    final units = boardUnits(
       visible: visible,
-      includeSwitch: includeSwitch,
-      panel: _panel,
-      onPanel: (value) => setState(() => _panel = value),
-      itemBuilder: (id) => _logBlock(id, client),
+      pairs: display.rowPairs,
+      fixedBefore: includeSwitch ? NutritionLogWidgets.logNative : const {},
+    );
+    return ClientWidgetBoard(
+      units: units,
+      canShare: NutritionLogWidgets.canShareRow,
+      itemBuilder: (id, {required compact}) =>
+          _logBlock(id, client, compact: compact),
       onHide: (id) => _persistLayout(display.hiding(id)),
-      onReorder: (oldIndex, newIndex) {
-        final next = applyNutritionLogReorder(
+      onMove: (id, gap) {
+        final next = moveWidgetToGap(
           order: display.widgetOrder,
           visible: visible,
-          includeSwitch: includeSwitch,
-          oldIndex: oldIndex,
-          newIndex: newIndex,
+          pairs: display.rowPairs,
+          units: units,
+          id: id,
+          gapIndex: gap,
         );
-        if (_sameOrder(next, display.widgetOrder)) return;
-        _persistLayout(display.copyWith(widgetOrder: next));
+        if (_sameOrder(next.order, display.widgetOrder) &&
+            _samePairs(next.pairs, display.rowPairs))
+          return;
+        _persistLayout(
+          display.copyWith(widgetOrder: next.order, rowPairs: next.pairs),
+        );
+      },
+      onDrop: (dragged, onto) {
+        final next = dropWidgetOnto(
+          order: display.widgetOrder,
+          visible: visible,
+          pairs: display.rowPairs,
+          units: units,
+          dragged: dragged,
+          onto: onto,
+          canShare: NutritionLogWidgets.canShareRow,
+        );
+        if (_sameOrder(next.order, display.widgetOrder) &&
+            _samePairs(next.pairs, display.rowPairs))
+          return;
+        _persistLayout(
+          display.copyWith(widgetOrder: next.order, rowPairs: next.pairs),
+        );
+      },
+      onFullWidth: (id) {
+        final next = unpairWidget(
+          order: display.widgetOrder,
+          pairs: display.rowPairs,
+          id: id,
+        );
+        _persistLayout(display.copyWith(rowPairs: next.pairs));
+      },
+      dragKey: (id) => Key("nutrition-drag-$id"),
+      itemKey: (id) => Key("nutrition-widget-$id"),
+      fullWidthKey: (id) => Key("nutrition-full-$id"),
+      fixedBuilder: includeSwitch
+          ? (context) => Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _SegmentedToggle(
+                key: const Key("nutrition-log-switch"),
+                index: _panel,
+                onChanged: (value) => setState(() => _panel = value),
+              ),
+            )
+          : null,
+    );
+  }
+
+  void _openHiddenWidgets() {
+    showHiddenWidgetsSheet(
+      context: context,
+      readIds: (ref) => ref
+          .watch(clientRecordProvider)
+          .nutritionDisplay
+          .adoptingLegacyHides()
+          .hiddenWidgets,
+      labelOf: NutritionLogWidgets.labelOf,
+      showKeyFor: (id) => Key("nutrition-sheet-show-$id"),
+      onShow: (ref, id) {
+        final display = ref
+            .read(clientRecordProvider)
+            .nutritionDisplay
+            .adoptingLegacyHides();
+        _saveNutritionDisplay(context, ref, display.showing(id));
       },
     );
   }
@@ -360,14 +453,23 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
       onNext: () => setState(() => _day = _day.add(const Duration(days: 1))),
     );
 
+    _scheduleLegacyAdoption(client.nutritionDisplay);
+    final hidden = client.nutritionDisplay.adoptingLegacyHides().hiddenWidgets;
+    final visible = _visibleLogIds(client);
+    final logEmpty = visible.isEmpty && hidden.isNotEmpty;
+
     if (n == null) {
       return ListView(
         padding: const EdgeInsets.all(18),
         children: [
           dayHeader,
-          const SizedBox(height: 8),
-          const _NutritionNumbersControl(),
-          const _ShowHiddenControls(),
+          const WidgetLayoutHint(),
+          if (!logEmpty) const _ShowHiddenControls(),
+          if (logEmpty)
+            HiddenWidgetsPrompt(
+              buttonKey: const Key("nutrition-add-widget"),
+              onAdd: _openHiddenWidgets,
+            ),
           const SizedBox(height: 12),
           _logReorder(client, includeSwitch: false),
           const HintBox(
@@ -386,7 +488,11 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     // The program menu stays on the Meals tab and does not fill this list.
     final chosenMeals = [for (final meals in client.myMeals.values) ...meals];
     final grocery = buildGroceryList(chosenMeals);
-    final aboveSwitch = _idsAboveSwitch(_visibleLogIds(client));
+    final aboveSwitch = _idsAboveSwitch(
+      visible,
+      client.nutritionDisplay.adoptingLegacyHides().rowPairs,
+    );
+    final showEmpty = _panel == 0 && logEmpty;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -399,13 +505,17 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             dayType: _dayType,
             onChanged: (value) => setState(() => _dayType = value),
           ),
+          const WidgetLayoutHint(),
+          if (!showEmpty) const _ShowHiddenControls(),
           const SizedBox(height: 12),
-          const _NutritionNumbersControl(),
-          const _ShowHiddenControls(),
-          const SizedBox(height: 16),
-          if (_panel == 0)
-            _logReorder(client, includeSwitch: true)
-          else ...[
+          if (_panel == 0) ...[
+            if (showEmpty)
+              HiddenWidgetsPrompt(
+                buttonKey: const Key("nutrition-add-widget"),
+                onAdd: _openHiddenWidgets,
+              ),
+            _logReorder(client, includeSwitch: true),
+          ] else ...[
             for (final id in aboveSwitch) ...[
               _logBlock(id, client),
               const SizedBox(height: 16),
@@ -439,11 +549,16 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     );
   }
 
-  List<String> _idsAboveSwitch(List<String> visible) {
+  List<String> _idsAboveSwitch(List<String> visible, List<List<String>> pairs) {
+    final units = boardUnits(
+      visible: visible,
+      pairs: pairs,
+      fixedBefore: NutritionLogWidgets.logNative,
+    );
     final above = <String>[];
-    for (final id in nutritionLogVisualOrder(visible, includeSwitch: true)) {
-      if (id == null) break;
-      above.add(id);
+    for (final unit in units) {
+      if (unit.fixed) break;
+      above.addAll(unit.ids);
     }
     return above;
   }
@@ -452,7 +567,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
   Widget _mealsPanel(ClientRecord client, Map<String, String> budgets) {
     final n = client.nutrition;
     if (n == null) return const SizedBox.shrink();
-    final display = client.nutritionDisplay;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -493,8 +607,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
             onEditMeal: (meal) => _editMeal(c.$1, meal),
             onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
-            showCalories: display.showCalories,
-            showMacros: display.showMacros,
+            showCalories: true,
+            showMacros: true,
           ),
       ],
     );
@@ -509,141 +623,12 @@ bool _sameOrder(List<String> a, List<String> b) {
   return true;
 }
 
-/// Log food blocks the client can drag, and press and hold to hide.
-///
-/// The grip starts a drag immediately so a swipe anywhere else still
-/// scrolls the page. A press that stays on the block hides it. The
-/// Log food / Meals / Grocery switch is in this list only so it can keep
-/// its place between the blocks; it cannot be dragged or hidden.
-class _NutritionLogReorder extends StatelessWidget {
-  const _NutritionLogReorder({
-    required this.visible,
-    required this.includeSwitch,
-    required this.panel,
-    required this.onPanel,
-    required this.itemBuilder,
-    required this.onHide,
-    required this.onReorder,
-  });
-
-  final List<String> visible;
-  final bool includeSwitch;
-  final int panel;
-  final ValueChanged<int> onPanel;
-  final Widget Function(String id) itemBuilder;
-  final ValueChanged<String> onHide;
-  final void Function(int oldIndex, int newIndex) onReorder;
-
-  @override
-  Widget build(BuildContext context) {
-    final visual = nutritionLogVisualOrder(
-      visible,
-      includeSwitch: includeSwitch,
-    );
-    if (visual.isEmpty) return const SizedBox.shrink();
-    return ReorderableListView.builder(
-      shrinkWrap: true,
-      primary: false,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      buildDefaultDragHandles: false,
-      itemCount: visual.length,
-      onReorderStart: (_) => HapticFeedback.mediumImpact(),
-      onReorderItem: onReorder,
-      proxyDecorator: (child, index, animation) {
-        return AnimatedBuilder(
-          animation: animation,
-          builder: (context, _) {
-            final t = Curves.easeOut.transform(animation.value);
-            return Material(
-              color: Colors.transparent,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.gold.withValues(alpha: 0.55 * t),
-                  ),
-                ),
-                child: child,
-              ),
-            );
-          },
-        );
-      },
-      itemBuilder: (context, index) {
-        final id = visual[index];
-        if (id == null) {
-          return ReorderableDragStartListener(
-            key: const ValueKey("nutrition-log-switch"),
-            index: index,
-            enabled: false,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _SegmentedToggle(index: panel, onChanged: onPanel),
-            ),
-          );
-        }
-        return _DraggableLogBlock(
-          key: ValueKey("nutrition-widget-$id"),
-          index: index,
-          dragKey: Key("nutrition-drag-$id"),
-          onHide: () => onHide(id),
-          child: itemBuilder(id),
-        );
-      },
-    );
+bool _samePairs(List<List<String>> a, List<List<String>> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!_sameOrder(a[i], b[i])) return false;
   }
-}
-
-class _DraggableLogBlock extends StatelessWidget {
-  const _DraggableLogBlock({
-    super.key,
-    required this.index,
-    required this.dragKey,
-    required this.onHide,
-    required this.child,
-  });
-
-  final int index;
-  final Key dragKey;
-  final VoidCallback onHide;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(
-            alignment: Alignment.center,
-            child: ReorderableDragStartListener(
-              index: index,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Icon(
-                  Icons.drag_handle,
-                  key: dragKey,
-                  size: 20,
-                  color: AppColors.mute,
-                  semanticLabel: "Drag to move",
-                ),
-              ),
-            ),
-          ),
-          GestureDetector(
-            onLongPress: () {
-              HapticFeedback.mediumImpact();
-              onHide();
-            },
-            behavior: HitTestBehavior.translucent,
-            child: child,
-          ),
-        ],
-      ),
-    );
-  }
+  return true;
 }
 
 class _ShowHiddenControls extends ConsumerWidget {
@@ -654,33 +639,19 @@ class _ShowHiddenControls extends ConsumerWidget {
     final hidden = ref
         .watch(clientRecordProvider)
         .nutritionDisplay
+        .adoptingLegacyHides()
         .hiddenWidgets;
-    if (hidden.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final id in hidden)
-            ActionChip(
-              key: Key("nutrition-show-$id"),
-              label: Text("Show ${NutritionLogWidgets.labelOf(id)}"),
-              labelStyle: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.txt,
-              ),
-              backgroundColor: AppColors.card,
-              side: BorderSide(color: AppColors.line),
-              visualDensity: VisualDensity.compact,
-              onPressed: () {
-                final display = ref.read(clientRecordProvider).nutritionDisplay;
-                _saveNutritionDisplay(context, ref, display.showing(id));
-              },
-            ),
-        ],
-      ),
+    return HiddenWidgetsList(
+      ids: hidden,
+      labelOf: NutritionLogWidgets.labelOf,
+      showKeyFor: (id) => Key("nutrition-show-$id"),
+      onShow: (id) {
+        final display = ref
+            .read(clientRecordProvider)
+            .nutritionDisplay
+            .adoptingLegacyHides();
+        _saveNutritionDisplay(context, ref, display.showing(id));
+      },
     );
   }
 }
@@ -838,57 +809,6 @@ class _DayTypeButton extends StatelessWidget {
   }
 }
 
-class _NutritionNumbersControl extends ConsumerWidget {
-  const _NutritionNumbersControl();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final display = ref.watch(clientRecordProvider).nutritionDisplay;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionLabel("Hide numbers"),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              _DayTypeButton(
-                key: const Key("nutrition-hide-calories"),
-                label: display.hideCalories
-                    ? "Calories hidden"
-                    : "Hide calories",
-                selected: display.hideCalories,
-                onTap: () => _saveNutritionDisplay(
-                  context,
-                  ref,
-                  display.copyWith(hideCalories: !display.hideCalories),
-                ),
-                fontSize: 11,
-              ),
-              _DayTypeButton(
-                key: const Key("nutrition-hide-macros"),
-                label: display.hideMacros ? "Macros hidden" : "Hide macros",
-                selected: display.hideMacros,
-                onTap: () => _saveNutritionDisplay(
-                  context,
-                  ref,
-                  display.copyWith(hideMacros: !display.hideMacros),
-                ),
-                fontSize: 11,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 Future<void> _saveNutritionDisplay(
   BuildContext context,
   WidgetRef ref,
@@ -914,14 +834,9 @@ Future<void> _saveNutritionDisplay(
 }
 
 class _TargetStrip extends StatelessWidget {
-  const _TargetStrip({
-    required this.targets,
-    required this.showCalories,
-    required this.showMacros,
-  });
+  const _TargetStrip({required this.targets, this.compact = false});
   final Map<String, String?> targets;
-  final bool showCalories;
-  final bool showMacros;
+  final bool compact;
 
   static const _fields = [
     ("calories", "CAL", false),
@@ -933,10 +848,28 @@ class _TargetStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fields = [
-      for (final field in _fields)
-        if (_visible(field.$1)) field,
-    ];
+    final fields = _fields;
+    if (compact) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = (constraints.maxWidth - 4) / 2;
+          return Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final field in fields)
+                SizedBox(
+                  width: width,
+                  child: _TargetTile(
+                    label: field.$2,
+                    value: _value(targets[field.$1], field.$3),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+    }
     return Row(
       key: const Key("nutrition-targets"),
       children: [
@@ -952,12 +885,6 @@ class _TargetStrip extends StatelessWidget {
           ),
       ],
     );
-  }
-
-  bool _visible(String key) {
-    if (key == "calories") return showCalories;
-    if (key == "protein" || key == "carbs" || key == "fats") return showMacros;
-    return true;
   }
 
   static String _value(String? raw, bool percent) {
@@ -1156,9 +1083,11 @@ class _CalorieBudgetPanel extends StatelessWidget {
   const _CalorieBudgetPanel({
     required this.mealBudgets,
     required this.dailyCalTarget,
+    this.compact = false,
   });
   final Map<String, String> mealBudgets;
   final int dailyCalTarget;
+  final bool compact;
 
   static const _slots = [
     ("breakfast", "Breakfast"),
@@ -1210,78 +1139,137 @@ class _CalorieBudgetPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final slot in _slots)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Text(
-                      slot.$2,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
+          if (compact)
+            for (final slot in _slots)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        slot.$2,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.mute,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      mealBudgets[slot.$1] ?? "—",
                       style: TextStyle(
-                        fontSize: 10,
-                        height: 1.15,
-                        color: AppColors.mute,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.txt,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final slot in _slots)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Text(
+                        slot.$2,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1.15,
+                          color: AppColors.mute,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              for (final slot in _slots)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: _BudgetValue(value: mealBudgets[slot.$1]),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                for (final slot in _slots)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: _BudgetValue(value: mealBudgets[slot.$1]),
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(fontSize: 12, color: AppColors.mute),
-                    children: [
-                      const TextSpan(text: "Total: "),
-                      TextSpan(
-                        text: "$allocated kcal",
-                        style: TextStyle(
-                          color: AppColors.txt,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (dailyCalTarget > 0)
+          if (compact)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  allGood
-                      ? "✓ On target"
-                      : (over
-                            ? "${remaining.abs()} kcal over"
-                            : "$remaining kcal left"),
+                  "Total: $allocated kcal",
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
+                    color: AppColors.txt,
                     fontWeight: FontWeight.w700,
-                    color: allGood
-                        ? AppColors.statusGreen
-                        : (over ? AppColors.errorText : AppColors.gold),
                   ),
                 ),
-            ],
-          ),
+                if (dailyCalTarget > 0)
+                  Text(
+                    allGood
+                        ? "✓ On target"
+                        : (over
+                              ? "${remaining.abs()} kcal over"
+                              : "$remaining kcal left"),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: allGood
+                          ? AppColors.statusGreen
+                          : (over ? AppColors.errorText : AppColors.gold),
+                    ),
+                  ),
+              ],
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: RichText(
+                    text: TextSpan(
+                      style: TextStyle(fontSize: 12, color: AppColors.mute),
+                      children: [
+                        const TextSpan(text: "Total: "),
+                        TextSpan(
+                          text: "$allocated kcal",
+                          style: TextStyle(
+                            color: AppColors.txt,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (dailyCalTarget > 0)
+                  Text(
+                    allGood
+                        ? "✓ On target"
+                        : (over
+                              ? "${remaining.abs()} kcal over"
+                              : "$remaining kcal left"),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: allGood
+                          ? AppColors.statusGreen
+                          : (over ? AppColors.errorText : AppColors.gold),
+                    ),
+                  ),
+              ],
+            ),
           if (dailyCalTarget > 0) ...[
             const SizedBox(height: 5),
             ClipRRect(

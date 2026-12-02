@@ -2,6 +2,7 @@ import "challenge.dart";
 import "comm_message.dart";
 import "food_log.dart";
 import "habit_def.dart";
+import "health_display.dart";
 import "habit_log_entry.dart";
 import "intake_schema.dart";
 import "measurement.dart";
@@ -46,6 +47,7 @@ class ClientRecord {
     this.myMeals = const {},
     this.foodLog = const FoodLog(),
     this.nutritionDisplay = const NutritionDisplay(),
+    this.healthDisplay = const HealthDisplay(),
     this.challengeBadges = const [],
     this.adoptedSignatureImage,
     this.adoptedInitialsImage,
@@ -144,6 +146,11 @@ class ClientRecord {
   /// do not use this when they open the same log.
   final NutritionDisplay nutritionDisplay;
 
+  /// Order and hidden blocks on the client's own Log Progress Overview.
+  /// Missing on older records, which keep today's order. A coach opening
+  /// the same client does not use this.
+  final HealthDisplay healthDisplay;
+
   /// Challenge badges awarded to this client (client.challengeBadges) — a
   /// winner badge and/or a "complete-{challengeId}" participation badge per
   /// finished challenge, written by a coach's "Award badges" action.
@@ -197,6 +204,7 @@ class ClientRecord {
     Map<String, List<NutritionMeal>>? myMeals,
     FoodLog? foodLog,
     NutritionDisplay? nutritionDisplay,
+    HealthDisplay? healthDisplay,
     List<ChallengeBadge>? challengeBadges,
     bool? tourSeenDashboard,
     bool? tourSeenDrawer,
@@ -232,6 +240,7 @@ class ClientRecord {
         myMeals: myMeals ?? this.myMeals,
         foodLog: foodLog ?? this.foodLog,
         nutritionDisplay: nutritionDisplay ?? this.nutritionDisplay,
+        healthDisplay: healthDisplay ?? this.healthDisplay,
         challengeBadges: challengeBadges ?? this.challengeBadges,
         adoptedSignatureImage: adoptedSignatureImage ?? this.adoptedSignatureImage,
         adoptedInitialsImage: adoptedInitialsImage ?? this.adoptedInitialsImage,
@@ -263,6 +272,7 @@ class ClientRecord {
         progressGoal: loaded.progressGoal,
         clearProgressGoal: loaded.progressGoal == null,
         photos: loaded.photos,
+        healthDisplay: loaded.healthDisplay,
       );
 
   /// Merges the home-read slice into an existing record so a late or

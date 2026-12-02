@@ -3,12 +3,14 @@ import "package:flutter/material.dart";
 import "../../../core/health/health_stats.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/app_card.dart";
+import "../../../data/models/health_display.dart";
 import "line_chart_painter.dart";
 
 class HealthFlagList extends StatelessWidget {
-  const HealthFlagList({super.key, required this.flags});
+  const HealthFlagList({super.key, required this.flags, this.compact = false});
 
   final List<HealthFlag> flags;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -24,12 +26,13 @@ class HealthFlagList extends StatelessWidget {
                 Text(
                   flag.title,
                   style: TextStyle(
+                    fontSize: compact ? 13 : null,
                     fontWeight: FontWeight.w800,
                     color: flag.onTarget ? AppColors.statusGreen : AppColors.warning,
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(flag.detail, style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.mute)),
+                Text(flag.detail, style: TextStyle(fontSize: compact ? 12 : 13, height: 1.35, color: AppColors.mute)),
               ],
             ),
           ),
@@ -46,16 +49,16 @@ class HealthTodayGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = reading.dayOn(now);
-    if (today == null) return const SizedBox.shrink();
-    final sleepDown = healthFlags(days: reading.days, today: now).any((flag) => flag.title.startsWith("Sleep is down"));
-    final tiles = <_Tile>[
-      if (today.steps != null) _Tile("STEPS", formatCount(today.steps!), "Goal ${formatCount(kDailyStepGoal)}"),
-      if (today.activeKcal != null) _Tile("ACTIVE CAL", formatNumber(today.activeKcal!, decimals: 0), "kcal"),
-      if (today.restingHr != null) _Tile("RESTING HR", "${today.restingHr}", restingCaption(reading.days, now)),
-      if (today.sleepMinutes != null) _Tile("SLEEP", formatSleep(today.sleepMinutes!), sleepDown ? "Down this week" : "Last night"),
-      if (today.hrvMs != null) _Tile("HRV", formatNumber(today.hrvMs!, decimals: 0), "ms"),
-      if (today.heartRate != null) _Tile("HEART RATE", "${today.heartRate}", "Latest"),
+    final tiles = <HealthStatTile>[
+      for (final id in const [
+        HealthWidgets.steps,
+        HealthWidgets.activeCal,
+        HealthWidgets.restingHr,
+        HealthWidgets.sleep,
+        HealthWidgets.hrv,
+        HealthWidgets.heartRate,
+      ])
+        ?healthStatTile(id, reading, now),
     ];
     if (tiles.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -80,12 +83,30 @@ class HealthTodayGrid extends StatelessWidget {
   }
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile(this.label, this.value, this.caption);
+/// One of the six daily numbers. Null when that number did not come in.
+/// The coach grid and the client's own widget use the same card.
+HealthStatTile? healthStatTile(String id, HealthReading reading, DateTime now, {bool compact = false}) {
+  final today = reading.dayOn(now);
+  if (today == null) return null;
+  final sleepDown = healthFlags(days: reading.days, today: now).any((flag) => flag.title.startsWith("Sleep is down"));
+  return switch (id) {
+    HealthWidgets.steps when today.steps != null => HealthStatTile("STEPS", formatCount(today.steps!), "Goal ${formatCount(kDailyStepGoal)}", compact: compact),
+    HealthWidgets.activeCal when today.activeKcal != null => HealthStatTile("ACTIVE CAL", formatNumber(today.activeKcal!, decimals: 0), "kcal", compact: compact),
+    HealthWidgets.restingHr when today.restingHr != null => HealthStatTile("RESTING HR", "${today.restingHr}", restingCaption(reading.days, now), compact: compact),
+    HealthWidgets.sleep when today.sleepMinutes != null => HealthStatTile("SLEEP", formatSleep(today.sleepMinutes!), sleepDown ? "Down this week" : "Last night", compact: compact),
+    HealthWidgets.hrv when today.hrvMs != null => HealthStatTile("HRV", formatNumber(today.hrvMs!, decimals: 0), "ms", compact: compact),
+    HealthWidgets.heartRate when today.heartRate != null => HealthStatTile("HEART RATE", "${today.heartRate}", "Latest", compact: compact),
+    _ => null,
+  };
+}
+
+class HealthStatTile extends StatelessWidget {
+  const HealthStatTile(this.label, this.value, this.caption, {super.key, this.compact = false});
 
   final String label;
   final String value;
   final String caption;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +118,7 @@ class _Tile extends StatelessWidget {
         children: [
           Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.mute)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(value, style: TextStyle(fontSize: compact ? 16 : 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(caption, style: TextStyle(fontSize: 11, color: AppColors.mute)),
         ],
@@ -107,11 +128,12 @@ class _Tile extends StatelessWidget {
 }
 
 class HealthTrendsBlock extends StatefulWidget {
-  const HealthTrendsBlock({super.key, required this.days, required this.now, this.weightGoalLb});
+  const HealthTrendsBlock({super.key, required this.days, required this.now, this.weightGoalLb, this.compact = false});
 
   final List<HealthDay> days;
   final DateTime now;
   final double? weightGoalLb;
+  final bool compact;
 
   @override
   State<HealthTrendsBlock> createState() => _HealthTrendsBlockState();
@@ -173,7 +195,7 @@ class _HealthTrendsBlockState extends State<HealthTrendsBlock> {
             Text("Not enough days in this range yet.", style: TextStyle(fontSize: 12, color: AppColors.mute))
           else
             SizedBox(
-              height: 110,
+              height: widget.compact ? 72 : 110,
               width: double.infinity,
               child: CustomPaint(
                 painter: LineChartPainter(
@@ -192,8 +214,8 @@ class _HealthTrendsBlockState extends State<HealthTrendsBlock> {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    Expanded(child: Text(line.label, style: const TextStyle(fontSize: 13))),
-                    Text(line.value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    Expanded(child: Text(line.label, style: TextStyle(fontSize: widget.compact ? 11 : 13))),
+                    Text(line.value, style: TextStyle(fontSize: widget.compact ? 11 : 13, fontWeight: FontWeight.w700)),
                     if (line.delta != null) ...[
                       const SizedBox(width: 8),
                       Text(line.delta!, style: TextStyle(fontSize: 12, color: AppColors.mute)),
@@ -240,10 +262,11 @@ class _Chip extends StatelessWidget {
 }
 
 class HealthWorkoutList extends StatelessWidget {
-  const HealthWorkoutList({super.key, required this.workouts, required this.now});
+  const HealthWorkoutList({super.key, required this.workouts, required this.now, this.compact = false});
 
   final List<HealthWorkout> workouts;
   final DateTime now;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -262,12 +285,12 @@ class HealthWorkoutList extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(workout.activity, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(workout.activity, style: TextStyle(fontSize: compact ? 13 : null, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 2),
                       Text(
                         "${workoutWhen(workout.startedAt, now)} · ${workout.durationMin} min"
                         "${workout.energyKcal == null ? "" : " · ${formatNumber(workout.energyKcal!, decimals: 0)} kcal"}",
-                        style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        style: TextStyle(fontSize: compact ? 11 : 12, color: AppColors.mute),
                       ),
                     ],
                   ),
