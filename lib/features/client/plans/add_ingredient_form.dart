@@ -22,6 +22,7 @@ class AddIngredientForm extends StatefulWidget {
 class AddIngredientFormState extends State<AddIngredientForm> {
   final _name = TextEditingController();
   final _amount = TextEditingController();
+  final _quantity = TextEditingController(text: "1");
   final _p = TextEditingController();
   final _c = TextEditingController();
   final _f = TextEditingController();
@@ -45,6 +46,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void dispose() {
     _name.dispose();
     _amount.dispose();
+    _quantity.dispose();
     _p.dispose();
     _c.dispose();
     _f.dispose();
@@ -53,7 +55,14 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     super.dispose();
   }
 
-  bool get _canAdd => _name.text.trim().isNotEmpty && readIngredientAmount(_amount.text) != null;
+  bool get _canAdd =>
+      _name.text.trim().isNotEmpty && readIngredientAmount(_amount.text) != null && readIngredientAmount(_quantity.text) != null;
+
+  double get _portionCount => readIngredientAmount(_quantity.text) ?? 1;
+
+  /// New lines use the kitchen list. An older line measured in grams keeps
+  /// "g" on the menu so editing it does not rename the unit.
+  List<String> get _choices => _unit == "g" ? [...ingredientUnits, "g"] : ingredientUnits;
 
   bool get _needsEstimate {
     if (_review) return false;
@@ -66,6 +75,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void _clearForm() {
     _name.clear();
     _amount.clear();
+    _quantity.text = "1";
     _p.clear();
     _c.clear();
     _f.clear();
@@ -80,9 +90,10 @@ class AddIngredientFormState extends State<AddIngredientForm> {
 
   void _commitLine({required bool estimated}) {
     final name = _name.text.trim();
-    final qty = readIngredientAmount(_amount.text);
-    if (name.isEmpty || qty == null) return;
-    final numbers = mergeIngredientMacros(
+    final amount = readIngredientAmount(_amount.text);
+    final count = readIngredientAmount(_quantity.text);
+    if (name.isEmpty || amount == null || count == null) return;
+    final per = mergeIngredientMacros(
       protein: readQuickAddMacro(_p.text) ?? 0,
       carbs: readQuickAddMacro(_c.text) ?? 0,
       fats: readQuickAddMacro(_f.text) ?? 0,
@@ -92,13 +103,13 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     final line = IngredientLine(
       id: _editingId ?? "${DateTime.now().microsecondsSinceEpoch}",
       name: name,
-      qty: qty,
+      qty: amount * count,
       unit: _unit,
-      protein: numbers.protein,
-      carbs: numbers.carbs,
-      fats: numbers.fats,
-      fiber: numbers.fiber,
-      calories: numbers.calories,
+      protein: per.protein * count,
+      carbs: per.carbs * count,
+      fats: per.fats * count,
+      fiber: per.fiber * count,
+      calories: caloriesFromMacros(per.protein * count, per.carbs * count, per.fats * count),
       estimated: estimated,
     );
     setState(() {
@@ -135,7 +146,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     try {
       final response = await (widget.estimateIngredient ?? _server)(
         _name.text.trim(),
-        readIngredientAmount(_amount.text)!,
+        readIngredientAmount(_amount.text)! * _portionCount,
         _unit,
       );
       if (!mounted) return;
@@ -148,13 +159,30 @@ class AddIngredientFormState extends State<AddIngredientForm> {
         carbs: carbs,
         fats: fats,
         fiber: fiber,
-        ai: response,
+        ai: _perAmount(response, _portionCount),
       );
       _show(merged);
     } catch (_) {
       if (!mounted) return;
       _fail();
     }
+  }
+
+  Map<String, dynamic> _perAmount(Map<String, dynamic> response, double count) {
+    if (count == 1 || response["ok"] != true) return response;
+    double scale(String key) {
+      final n = (response[key] as num?)?.toDouble();
+      if (n == null || !n.isFinite) return 0;
+      return n / count;
+    }
+
+    return {
+      ...response,
+      "protein": scale("protein"),
+      "carbs": scale("carbs"),
+      "fats": scale("fats"),
+      "fiber": scale("fiber"),
+    };
   }
 
   Future<Map<String, dynamic>> _server(String name, double quantity, String unit) {
@@ -210,7 +238,8 @@ class AddIngredientFormState extends State<AddIngredientForm> {
       _editingId = line.id;
       _name.text = line.name;
       _amount.text = formatQuickAddGrams(line.qty);
-      _unit = ingredientUnits.contains(line.unit) ? line.unit : "oz";
+      _quantity.text = "1";
+      _unit = _choices.contains(line.unit) ? line.unit : "oz";
       _p.text = formatQuickAddGrams(line.protein);
       _c.text = formatQuickAddGrams(line.carbs);
       _f.text = formatQuickAddGrams(line.fats);
@@ -226,9 +255,9 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     final totals = ingredientTotals(_lines);
     final shownCalories = _review || !_needsEstimate
         ? caloriesFromMacros(
-            readQuickAddMacro(_p.text) ?? 0,
-            readQuickAddMacro(_c.text) ?? 0,
-            readQuickAddMacro(_f.text) ?? 0,
+            (readQuickAddMacro(_p.text) ?? 0) * _portionCount,
+            (readQuickAddMacro(_c.text) ?? 0) * _portionCount,
+            (readQuickAddMacro(_f.text) ?? 0) * _portionCount,
           )
         : null;
     return SingleChildScrollView(
@@ -238,7 +267,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
         children: [
           SectionLabel(_lines.isEmpty ? "Add ingredient" : "Build a meal"),
           Text(
-            "Type the food and the amount. Leave a macro blank and it can be filled in. Calories are calculated for you.",
+            "Leave protein, carbs, fat or fiber blank and we'll estimate them. Calories are calculated.",
             style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.35),
           ),
           if (_lines.isNotEmpty) ...[
@@ -278,49 +307,28 @@ class AddIngredientFormState extends State<AddIngredientForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AppField(
+                _box("Name", AppField(
                   key: const Key("ingredient-name"),
                   kind: FieldKind.name,
                   controller: _name,
                   placeholder: "Name, such as Feta cheese",
                   onChanged: (_) => setState(() {}),
-                ),
+                )),
                 const SizedBox(height: 8),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: AppField(
+                      child: _box("Amount", AppField(
                         key: const Key("ingredient-amount"),
                         controller: _amount,
                         placeholder: "Amount",
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => setState(() {}),
-                      ),
+                      )),
                     ),
                     const SizedBox(width: 8),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: AppColors.bg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.line),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            key: const Key("ingredient-unit"),
-                            value: _unit,
-                            dropdownColor: AppColors.card,
-                            style: TextStyle(color: AppColors.txt, fontSize: 14, fontWeight: FontWeight.w700),
-                            items: [
-                              for (final unit in ingredientUnits)
-                                DropdownMenuItem(value: unit, child: Text(ingredientUnitLabel(unit))),
-                            ],
-                            onChanged: _busy ? null : (value) => setState(() => _unit = value ?? _unit),
-                          ),
-                        ),
-                      ),
-                    ),
+                    _box("Unit", SizedBox(width: 112, child: _unitMenu(context))),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -329,18 +337,31 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                   style: TextStyle(fontSize: 11.5, color: AppColors.mute),
                 ),
                 const SizedBox(height: 8),
+                _box("Quantity", AppField(
+                  key: const Key("ingredient-quantity"),
+                  controller: _quantity,
+                  placeholder: "1",
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
+                )),
+                const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: _macro("ingredient-protein", "protein", _p, "Protein g", _aiP, "p")),
-                    const SizedBox(width: 6),
-                    Expanded(child: _macro("ingredient-carbs", "carbs", _c, "Carbs g", _aiC, "c")),
-                    const SizedBox(width: 6),
-                    Expanded(child: _macro("ingredient-fat", "fat", _f, "Fat g", _aiF, "f")),
+                    Expanded(child: _macro("ingredient-protein", "protein", _p, "Protein (g)", _aiP, "p")),
+                    const SizedBox(width: 8),
+                    Expanded(child: _macro("ingredient-carbs", "carbs", _c, "Carbs (g)", _aiC, "c")),
                   ],
                 ),
                 const SizedBox(height: 8),
-                _macro("ingredient-fiber", "fiber", _fiber, "Fiber g", _aiFiber, "fiber"),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _macro("ingredient-fat", "fat", _f, "Fat (g)", _aiF, "f")),
+                    const SizedBox(width: 8),
+                    Expanded(child: _macro("ingredient-fiber", "fiber", _fiber, "Fiber (g)", _aiFiber, "fiber")),
+                  ],
+                ),
                 if (shownCalories != null) ...[
                   const SizedBox(height: 8),
                   Row(
@@ -417,28 +438,95 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     );
   }
 
-  Widget _macro(String keyName, String tag, TextEditingController controller, String placeholder, bool ai, String which) {
+  Widget _box(String label, Widget field, {bool optional = false}) {
+    final style = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppField(
-          key: Key(keyName),
-          controller: controller,
-          placeholder: placeholder,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          onChanged: (_) => setState(() {
-            if (which == "p") _aiP = false;
-            if (which == "c") _aiC = false;
-            if (which == "f") _aiF = false;
-            if (which == "fiber") _aiFiber = false;
-            _aiCal = _aiP || _aiC || _aiF;
-          }),
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(text: label, style: style),
+            if (optional) TextSpan(text: "  optional", style: style.copyWith(fontWeight: FontWeight.w500)),
+          ]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        if (ai) ...[
-          const SizedBox(height: 4),
-          _AiEstimatedTag(tag: tag),
-        ],
+        const SizedBox(height: 4),
+        field,
       ],
+    );
+  }
+
+  /// The menu's own text style does not inherit a font. Without a family,
+  /// the letters are drawn as solid blocks. Naming the screen font fixes
+  /// the closed box and the open list.
+  TextStyle _menuStyle(BuildContext context) {
+    final inherited = DefaultTextStyle.of(context).style;
+    return TextStyle(
+      color: AppColors.txt,
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      fontFamily: inherited.fontFamily ?? "Roboto",
+      height: 1.2,
+    );
+  }
+
+  Widget _unitMenu(BuildContext context) {
+    final style = _menuStyle(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            key: const Key("ingredient-unit"),
+            value: _unit,
+            isExpanded: true,
+            dropdownColor: AppColors.card,
+            style: style,
+            items: [
+              for (final unit in _choices)
+                DropdownMenuItem(
+                  value: unit,
+                  child: Text(ingredientUnitLabel(unit), style: style),
+                ),
+            ],
+            onChanged: _busy ? null : (value) => setState(() => _unit = value ?? _unit),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _macro(String keyName, String tag, TextEditingController controller, String label, bool ai, String which) {
+    return _box(
+      label,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppField(
+            key: Key(keyName),
+            controller: controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {
+              if (which == "p") _aiP = false;
+              if (which == "c") _aiC = false;
+              if (which == "f") _aiF = false;
+              if (which == "fiber") _aiFiber = false;
+              _aiCal = _aiP || _aiC || _aiF;
+            }),
+          ),
+          if (ai) ...[
+            const SizedBox(height: 4),
+            _AiEstimatedTag(tag: tag),
+          ],
+        ],
+      ),
+      optional: true,
     );
   }
 }
@@ -460,7 +548,13 @@ class _AiEstimatedTag extends StatelessWidget {
       ),
       child: Text(
         "AI estimated",
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.txt, letterSpacing: 0.2),
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: AppColors.txt,
+          letterSpacing: 0.2,
+          fontFamily: DefaultTextStyle.of(context).style.fontFamily ?? "Roboto",
+        ),
       ),
     );
   }

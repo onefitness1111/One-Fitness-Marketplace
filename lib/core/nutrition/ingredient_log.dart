@@ -6,11 +6,22 @@ import "quick_add_macros.dart";
 const ingredientEstimateFailedMessage =
     "Couldn't estimate the missing numbers. You can still log this. Anything left blank is saved as 0.";
 
-/// Units a client can pick for one ingredient.
-const ingredientUnits = ["oz", "g", "whole", "cup", "tbsp", "tsp", "slice"];
+/// Units a client can pick for one ingredient. Older logs may still say
+/// "g"; that word stays on the saved line, and the menu offers it only
+/// while that line is being edited.
+const ingredientUnits = ["oz", "whole", "cup", "tsp", "tbsp", "slice"];
 
-/// Whole is a count, such as 2 peaches. The other units are kitchen measures.
-String ingredientUnitLabel(String unit) => unit == "whole" ? "whole" : unit;
+/// Short names that fit the closed menu. "g" is only for an older line.
+String ingredientUnitLabel(String unit) => switch (unit) {
+  "oz" => "oz",
+  "whole" => "whole",
+  "cup" => "cup",
+  "tsp" => "tsp",
+  "tbsp" => "tbsp",
+  "slice" => "slice",
+  "g" => "g",
+  _ => unit,
+};
 
 /// Calories from protein, carbs, and fat: 4, 4, and 9 per gram.
 /// Fiber is tracked beside these and is not part of this sum.

@@ -1148,15 +1148,20 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                 for (var i = 0; i < _tabs.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(_tabs[i]),
-                      selected: _tab == i,
-                      onSelected: (_) => _select(i),
-                      selectedColor: AppColors.txt,
-                      backgroundColor: AppColors.bg,
-                      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
-                      side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
-                    ),
+                      child: ChoiceChip(
+                        label: Text(_tabs[i]),
+                        selected: _tab == i,
+                        onSelected: (_) => _select(i),
+                        selectedColor: AppColors.txt,
+                        backgroundColor: AppColors.bg,
+                        checkmarkColor: AppColors.bg,
+                        color: WidgetStateProperty.resolveWith((states) {
+                          if (states.contains(WidgetState.selected)) return AppColors.txt;
+                          return AppColors.bg;
+                        }),
+                        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
+                        side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
+                      ),
                   ),
               ],
             ),
@@ -1762,6 +1767,11 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
           onSelected: (_) => onTap(),
           selectedColor: AppColors.txt,
           backgroundColor: AppColors.bg,
+          checkmarkColor: AppColors.bg,
+          color: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return AppColors.txt;
+            return AppColors.bg;
+          }),
           labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
           side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
         ),
