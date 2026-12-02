@@ -1,13 +1,19 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/boxing/boxing_drills.dart";
+import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/exercise_def.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "boxing_drill_form.dart";
 
 /// Mirrors ExercisePicker.jsx — search/browse-by-muscle-group over the
 /// exercise catalog, with a "Custom exercise" free-text fallback.
-Future<ExerciseDef?> showExercisePickerSheet(BuildContext context) {
+///
+/// [boxingToggle] adds Gym exercises | Boxing drills at the top. Add
+/// exercise on a training day passes true. Swapping one lift does not.
+Future<ExerciseDef?> showExercisePickerSheet(BuildContext context, {bool boxingToggle = false}) {
   return showModalBottomSheet<ExerciseDef>(
     context: context,
     isScrollControlled: true,
@@ -15,13 +21,18 @@ Future<ExerciseDef?> showExercisePickerSheet(BuildContext context) {
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(height: keyboardSheetHeight(ctx), child: const _ExercisePickerBody()),
+      child: SizedBox(
+        height: keyboardSheetHeight(ctx),
+        child: _ExercisePickerBody(boxingToggle: boxingToggle),
+      ),
     ),
   );
 }
 
 class _ExercisePickerBody extends ConsumerStatefulWidget {
-  const _ExercisePickerBody();
+  const _ExercisePickerBody({required this.boxingToggle});
+
+  final bool boxingToggle;
 
   @override
   ConsumerState<_ExercisePickerBody> createState() => _ExercisePickerBodyState();
@@ -31,6 +42,8 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
   final _search = TextEditingController();
   String? _muscleFilter;
   bool _custom = false;
+  bool _boxing = false;
+  bool _creatingDrill = false;
   final _customName = TextEditingController();
   String _customGroup = kMuscleGroups.first;
 
@@ -41,8 +54,27 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
     super.dispose();
   }
 
+  Future<void> _saveDrill(ExerciseDef drill) async {
+    await SupabaseService.upsertExercise(drill);
+    ref.read(exerciseCatalogProvider.notifier).upsert(drill);
+    if (!mounted) return;
+    setState(() => _creatingDrill = false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_creatingDrill) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _creatingDrill = false);
+        },
+        child: BoxingDrillForm(
+          onCancel: () => setState(() => _creatingDrill = false),
+          onSave: _saveDrill,
+        ),
+      );
+    }
     if (_custom) {
       // A sub-view inside a real showModalBottomSheet — the shell's own
       // back handling (LocalBackScope) can't see into a Navigator route,
@@ -60,7 +92,10 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             children: [
               BackBar(onBack: () => setState(() => _custom = false), title: "Custom Exercise"),
               const SizedBox(height: 12),
-              FieldLabeled(label: "Name", child: AppField(kind: FieldKind.name, controller: _customName)),
+              FieldLabeled(
+                label: "Name",
+                child: AppField(kind: FieldKind.name, controller: _customName, onChanged: (_) => setState(() {})),
+              ),
               const SizedBox(height: 10),
               Text("MUSCLE GROUP", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
               const SizedBox(height: 6),
@@ -88,7 +123,12 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
                 full: true,
                 onPressed: _customName.text.trim().isEmpty
                     ? null
-                    : () => Navigator.of(context).pop(ExerciseDef(id: "custom-${DateTime.now().microsecondsSinceEpoch}", name: _customName.text.trim(), movementPattern: "Isolation", primaryMuscle: _customGroup)),
+                    : () => Navigator.of(context).pop(ExerciseDef(
+                          id: "custom-${DateTime.now().microsecondsSinceEpoch}",
+                          name: _customName.text.trim(),
+                          movementPattern: "Isolation",
+                          primaryMuscle: _customGroup,
+                        )),
                 child: const Text("Add"),
               ),
             ],
@@ -99,7 +139,62 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
 
     final catalog = ref.watch(exerciseCatalogProvider);
     final q = _search.text.trim().toLowerCase();
+    if (_boxing) {
+      final drills = boxingDrillLibrary(catalog).where((e) {
+        if (q.isEmpty) return true;
+        return e.name.toLowerCase().contains(q) || (e.description ?? "").toLowerCase().contains(q);
+      }).toList();
+      return Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.boxingToggle) ...[
+              SegmentedToggle(
+                labels: const ["Gym exercises", "Boxing drills"],
+                index: 1,
+                onChanged: (i) => setState(() => _boxing = i == 1),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              children: [
+                const Expanded(child: SectionLabel("Boxing drills")),
+                TextButton(
+                  onPressed: () => setState(() => _creatingDrill = true),
+                  child: Text("Create boxing drill", style: TextStyle(color: AppColors.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            AppField(kind: FieldKind.search, controller: _search, placeholder: "Search drills…", onChanged: (_) => setState(() {})),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(
+                children: drills
+                    .map((e) => AppCard(
+                          onTap: () => Navigator.of(context).pop(e),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                              if ((e.description ?? "").isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(e.description!, style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.3)),
+                                ),
+                            ],
+                          ),
+                        ))
+                    .toList(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final visible = catalog.where((e) {
+      if (e.isBoxingDrill) return false;
       if (_muscleFilter != null && e.primaryMuscle != _muscleFilter) return false;
       if (q.isEmpty) return true;
       return e.name.toLowerCase().contains(q) || e.movementPattern.toLowerCase().contains(q) || e.primaryMuscle.toLowerCase().contains(q) || e.equipment.any((eq) => eq.toLowerCase().contains(q));
@@ -110,6 +205,17 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.boxingToggle) ...[
+            SegmentedToggle(
+              labels: const ["Gym exercises", "Boxing drills"],
+              index: 0,
+              onChanged: (i) => setState(() {
+                _boxing = i == 1;
+                _search.clear();
+              }),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

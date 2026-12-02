@@ -1,3 +1,4 @@
+import "boxing_program.dart";
 import "exercise_prescription.dart";
 
 /// Mirrors one entry in `savedProgram.programDays`.
@@ -8,6 +9,7 @@ class ProgramDay {
     this.exercises = const [],
     this.suggested = false,
     this.rationale,
+    this.boxing,
   });
 
   final String id;
@@ -31,11 +33,23 @@ class ProgramDay {
   /// client's goal. Null on committed days.
   final String? rationale;
 
-  ProgramDay copyWith({List<ExercisePrescription>? exercises}) => ProgramDay(
+  /// Set when this day is a boxing program inside the client's existing
+  /// split. Null on every ordinary gym day.
+  final BoxingProgram? boxing;
+
+  bool get isBoxingDay => boxing != null;
+
+  ProgramDay copyWith({
+    String? title,
+    List<ExercisePrescription>? exercises,
+    BoxingProgram? boxing,
+    bool clearBoxing = false,
+  }) => ProgramDay(
         id: id,
-        title: title,
+        title: title ?? this.title,
         exercises: exercises ?? this.exercises,
         suggested: suggested,
         rationale: rationale,
+        boxing: clearBoxing ? null : (boxing ?? this.boxing),
       );
 }

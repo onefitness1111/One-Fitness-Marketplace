@@ -5,6 +5,7 @@ import "package:flutter/material.dart";
 import "package:image_picker/image_picker.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/boxing/boxing_drills.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -12,6 +13,7 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/exercise_def.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
+import "../programs/boxing_drill_form.dart";
 
 /// Mirrors ExercisesTab.jsx + ExerciseEditForm.jsx — the coach-editable
 /// exercise library. Trimmed: no regression/progression swap-links, no
@@ -33,6 +35,8 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
   final _search = TextEditingController();
   ExerciseDef? _editing;
   bool _creatingNew = false;
+  bool _boxingLibrary = false;
+  bool _editingDrill = false;
 
   @override
   void initState() {
@@ -77,6 +81,46 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
   }
 
   Widget _buildLoaded(List<ExerciseDef> catalog) {
+    if (_editingDrill) {
+      return LocalBackScope(
+        isOpen: true,
+        onBack: () => setState(() {
+          _editingDrill = false;
+          _editing = null;
+        }),
+        child: BoxingDrillForm(
+          initial: _editing,
+          onCancel: () => setState(() {
+            _editingDrill = false;
+            _editing = null;
+          }),
+          onSave: (drill) async {
+            await SupabaseService.upsertExercise(drill);
+            ref.read(exerciseCatalogProvider.notifier).upsert(drill);
+            if (!mounted) return;
+            setState(() {
+              _editingDrill = false;
+              _editing = null;
+            });
+          },
+          onDelete: _editing == null
+              ? null
+              : () async {
+                  final id = _editing!.id;
+                  final builtIn = kBoxingPresetDrills.any((drill) => drill.id == id);
+                  if (!builtIn) {
+                    await SupabaseService.deleteExercise(id);
+                    ref.read(exerciseCatalogProvider.notifier).remove(id);
+                  }
+                  if (!mounted) return;
+                  setState(() {
+                    _editingDrill = false;
+                    _editing = null;
+                  });
+                },
+        ),
+      );
+    }
     if (_editing != null || _creatingNew) {
       return LocalBackScope(
         isOpen: true,
@@ -137,12 +181,16 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
     }
 
     final q = _search.text.trim().toLowerCase();
+    final source = _boxingLibrary
+        ? boxingDrillLibrary(catalog)
+        : catalog.where((e) => !e.isBoxingDrill).toList();
     final visible = q.isEmpty
-        ? catalog
-        : catalog
+        ? source
+        : source
               .where(
                 (e) =>
                     e.name.toLowerCase().contains(q) ||
+                    (e.description ?? "").toLowerCase().contains(q) ||
                     e.primaryMuscle.toLowerCase().contains(q) ||
                     e.movementPattern.toLowerCase().contains(q) ||
                     e.equipment.any((eq) => eq.toLowerCase().contains(q)),
@@ -158,16 +206,23 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
             children: [
               // The count grows with the catalog, and the label plus the
               // button are wider than a phone. Let the label give way.
-              Expanded(child: SectionLabel("Exercises (${catalog.length})")),
+              Expanded(child: SectionLabel(_boxingLibrary ? "Boxing drills (${visible.length})" : "Exercises (${source.length})")),
               TextButton.icon(
-                onPressed: () => setState(() => _creatingNew = true),
+                onPressed: () => setState(() {
+                  if (_boxingLibrary) {
+                    _editing = null;
+                    _editingDrill = true;
+                  } else {
+                    _creatingNew = true;
+                  }
+                }),
                 icon: Icon(
                   LucideIcons.plus,
                   size: 14,
                   color: AppColors.gold,
                 ),
                 label: Text(
-                  "New exercise",
+                  _boxingLibrary ? "Create boxing drill" : "New exercise",
                   style: TextStyle(
                     color: AppColors.gold,
                     fontWeight: FontWeight.w700,
@@ -177,6 +232,12 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
               ),
             ],
           ),
+          SegmentedToggle(
+            labels: const ["Gym exercises", "Boxing drills"],
+            index: _boxingLibrary ? 1 : 0,
+            onChanged: (i) => setState(() => _boxingLibrary = i == 1),
+          ),
+          const SizedBox(height: 10),
           AppField(kind: FieldKind.search,
             controller: _search,
             placeholder: "Search name, muscle, movement, equipment…",
@@ -185,7 +246,14 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
           const SizedBox(height: 10),
           ...visible.map(
             (e) => AppCard(
-              onTap: () => setState(() => _editing = e),
+              onTap: () => setState(() {
+                if (e.isBoxingDrill) {
+                  _editing = e;
+                  _editingDrill = true;
+                } else {
+                  _editing = e;
+                }
+              }),
               child: Row(
                 children: [
                   Expanded(

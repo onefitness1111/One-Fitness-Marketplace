@@ -18,6 +18,8 @@ class ExercisePrescription {
     this.supersetId,
     this.clientNoteText,
     this.clientNoteAt,
+    this.rounds,
+    this.boxingDrill = false,
   });
 
   final String id;
@@ -36,6 +38,13 @@ class ExercisePrescription {
   final String? clientNoteText;
   final String? clientNoteAt;
 
+  /// How many rounds of the day's boxing program this drill or exercise
+  /// takes. Null on an ordinary gym row.
+  final int? rounds;
+
+  /// True when this row was picked from the boxing drill library.
+  final bool boxingDrill;
+
   ExercisePrescription copyWith({
     String? name,
     String? exerciseId,
@@ -53,6 +62,8 @@ class ExercisePrescription {
     String? clientNoteText,
     String? clientNoteAt,
     bool clearClientNote = false,
+    int? rounds,
+    bool? boxingDrill,
   }) =>
       ExercisePrescription(
         id: id,
@@ -70,5 +81,7 @@ class ExercisePrescription {
         supersetId: clearSupersetId ? null : (supersetId ?? this.supersetId),
         clientNoteText: clearClientNote ? null : (clientNoteText ?? this.clientNoteText),
         clientNoteAt: clearClientNote ? null : (clientNoteAt ?? this.clientNoteAt),
+        rounds: rounds ?? this.rounds,
+        boxingDrill: boxingDrill ?? this.boxingDrill,
       );
 }

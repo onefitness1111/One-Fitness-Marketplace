@@ -18,10 +18,19 @@ class LoggedSet {
 
 /// One exercise's logged sets within a WorkoutLogEntry.
 class LoggedExercise {
-  const LoggedExercise({required this.name, this.sets = const []});
+  const LoggedExercise({
+    required this.name,
+    this.sets = const [],
+    this.roundsPlanned,
+    this.roundsCompleted,
+  });
 
   final String name;
   final List<LoggedSet> sets;
+
+  /// Boxing sessions record rounds instead of weight. Null on a gym log.
+  final int? roundsPlanned;
+  final int? roundsCompleted;
 }
 
 /// Mirrors one entry in `client.workoutLogs` — a completed logged session.

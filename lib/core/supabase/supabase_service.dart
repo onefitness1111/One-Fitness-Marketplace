@@ -34,6 +34,7 @@ import "../../data/models/coach_pr_event.dart";
 import "../../data/models/comm_message.dart";
 import "../../data/models/earned_badge.dart";
 import "../../data/models/merit_badge_def.dart";
+import "../../data/models/boxing_program.dart";
 import "../../data/models/exercise_def.dart";
 import "../../data/models/food_log.dart";
 import "../../data/models/exercise_prescription.dart";
@@ -1593,7 +1594,9 @@ class SupabaseService {
     for (final row in rows) {
       try {
         final data = ((row as Map)["data"] as Map).cast<String, dynamic>();
-        if ((data["type"] as String?) == "nutrition") continue;
+        final type = data["type"] as String?;
+        // Boxing templates share this table but are not workout programs.
+        if (type == "nutrition" || type == "boxing") continue;
         out.add(_savedProgramFromJson(data));
       } catch (e) {
         // ignore: avoid_print
@@ -1682,6 +1685,7 @@ class SupabaseService {
     // is how every program written before suggested days existed reads back.
     suggested: j["kind"] == "suggested",
     rationale: j["rationale"] as String?,
+    boxing: BoxingProgram.tryParse(j["boxing"]),
   );
 
   static ExercisePrescription _exercisePrescriptionFromJson(
@@ -1706,6 +1710,8 @@ class SupabaseService {
     clientNoteAt: j["clientFlag"] is Map
         ? (j["clientFlag"] as Map)["at"] as String?
         : null,
+    rounds: _asInt(j["rounds"]),
+    boxingDrill: j["boxingDrill"] == true,
   );
 
   static WorkoutLogEntry _workoutLogFromJson(Map<String, dynamic> j) =>
@@ -1742,6 +1748,8 @@ class SupabaseService {
           ((j["sets"] as List?) ?? const []).whereType<Map>(),
           (m) => _loggedSetFromJson(m.cast<String, dynamic>()),
         ),
+        roundsPlanned: _asInt(j["roundsPlanned"]),
+        roundsCompleted: _asInt(j["roundsCompleted"]),
       );
 
   static LoggedSet _loggedSetFromJson(Map<String, dynamic> j) => LoggedSet(
@@ -1816,6 +1824,8 @@ class SupabaseService {
         videoName: j["videoName"] as String?,
         photoPath: j["photoPath"] as String?,
         photoName: j["photoName"] as String?,
+        library: j["library"] == "boxing" ? "boxing" : "gym",
+        description: j["description"] as String?,
       );
 
   static Future<List<Challenge>> loadChallenges() async {
@@ -5953,6 +5963,7 @@ class SupabaseService {
     // committed ones by round-tripping them through the builder.
     "kind": d.suggested ? "suggested" : "committed",
     if (d.rationale != null) "rationale": d.rationale,
+    if (d.boxing != null) "boxing": d.boxing!.toJson(),
   };
 
   static Map<String, dynamic> _exercisePrescriptionToJson(
@@ -5974,6 +5985,8 @@ class SupabaseService {
     "clientFlag": e.clientNoteText != null
         ? {"note": e.clientNoteText, "at": e.clientNoteAt}
         : null,
+    if (e.rounds != null) "rounds": e.rounds,
+    if (e.boxingDrill) "boxingDrill": true,
   };
 
   static Map<String, dynamic> _workoutLogToJson(WorkoutLogEntry w) => {
@@ -5998,6 +6011,8 @@ class SupabaseService {
   static Map<String, dynamic> _loggedExerciseToJson(LoggedExercise e) => {
     "name": e.name,
     "sets": e.sets.map(_loggedSetToJson).toList(),
+    if (e.roundsPlanned != null) "roundsPlanned": e.roundsPlanned,
+    if (e.roundsCompleted != null) "roundsCompleted": e.roundsCompleted,
   };
 
   static Map<String, dynamic> _loggedSetToJson(LoggedSet s) => {
@@ -6124,7 +6139,28 @@ class SupabaseService {
     "videoName": e.videoName,
     "photoPath": e.photoPath,
     "photoName": e.photoName,
+    if (e.isBoxingDrill) "library": "boxing",
+    if ((e.description ?? "").isNotEmpty) "description": e.description,
   };
+
+  static Future<List<BoxingTemplate>> loadBoxingTemplates() async {
+    final rows = await client.from("programs_library").select(jsonBlobColumns);
+    final out = <BoxingTemplate>[];
+    for (final row in rows) {
+      try {
+        final data = ((row as Map)["data"] as Map).cast<String, dynamic>();
+        final template = BoxingTemplate.tryParse(data);
+        if (template != null) out.add(template);
+      } catch (e) {
+        // ignore: avoid_print
+        print("[SupabaseService] skipped malformed boxing template: $e — $row");
+      }
+    }
+    return out;
+  }
+
+  static Future<void> upsertBoxingTemplate(BoxingTemplate template) =>
+      _mergeJsonbUpsert("programs_library", template.id, template.toJson());
 
   static Future<void> upsertExercise(ExerciseDef e) =>
       _mergeJsonbUpsert("exercises", e.id, _exerciseDefToJson(e));

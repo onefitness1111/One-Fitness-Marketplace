@@ -95,13 +95,16 @@ class _HistoryCardState extends State<_HistoryCard> {
                     runSpacing: 4,
                     children: [
                       Text(
-                        "${card.exerciseCount} exercise${card.exerciseCount == 1 ? "" : "s"}, ${card.setCount} set${card.setCount == 1 ? "" : "s"}",
+                        card.roundsLogged == null
+                            ? "${card.exerciseCount} exercise${card.exerciseCount == 1 ? "" : "s"}, ${card.setCount} set${card.setCount == 1 ? "" : "s"}"
+                            : "${card.exerciseCount} drill${card.exerciseCount == 1 ? "" : "s"}, ${card.roundsLogged} round${card.roundsLogged == 1 ? "" : "s"}",
                         style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600),
                       ),
-                      Text(
-                        "${_fmt(card.volume)} lb volume",
-                        style: TextStyle(fontSize: 12, color: AppColors.mute),
-                      ),
+                      if (card.roundsLogged == null)
+                        Text(
+                          "${_fmt(card.volume)} lb volume",
+                          style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        ),
                       for (final mark in marks)
                         Text(
                           mark,
@@ -127,8 +130,14 @@ class _HistoryCardState extends State<_HistoryCard> {
                   for (final ex in card.exercises) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 4),
-                      child: Text(ex.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt)),
+                      child: Text(
+                        ex.roundsPlanned == null
+                            ? ex.name
+                            : "${ex.name} — ${ex.roundsCompleted ?? 0} of ${ex.roundsPlanned} rounds",
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
+                      ),
                     ),
+                    if (ex.roundsPlanned == null)
                     for (final s in ex.sets)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3),
