@@ -38,6 +38,7 @@ import "../../data/models/exercise_def.dart";
 import "../../data/models/food_log.dart";
 import "../../data/models/exercise_prescription.dart";
 import "../../data/models/habit_def.dart";
+import "../../data/models/health_display.dart";
 import "../../data/models/habit_log_entry.dart";
 import "../../data/models/intake_form_template.dart";
 import "../../data/models/intake_schema.dart";
@@ -1131,6 +1132,7 @@ class SupabaseService {
       "foodLog": pick("foodLog"),
       "myMeals": pick("myMeals"),
       "nutritionDisplay": pick("nutritionDisplay"),
+      "healthDisplay": pick("healthDisplay"),
       "measurements": pick("measurements"),
       "progressGoal": pick("progressGoal"),
       "photos": pick("photos"),
@@ -3876,6 +3878,17 @@ class SupabaseService {
     NutritionDisplay display,
   ) => patchClientRecord(profileId, {
     NutritionDisplay.jsonKey: display.toJson(),
+  });
+
+  /// `client_records.data.healthDisplay`. The client's own order and hidden
+  /// blocks on Log Progress > Overview. The whole object is sent: the
+  /// locked save replaces this key rather than merging inside it. Sharing
+  /// with a coach is a different table and is not part of this write.
+  static Future<void> updateClientHealthDisplay(
+    String profileId,
+    HealthDisplay display,
+  ) => patchClientRecord(profileId, {
+    HealthDisplay.jsonKey: display.toJson(),
   });
 
   /// `client_records.data.foodLog` only. Goes through the row-locked patch
@@ -6893,6 +6906,7 @@ class SupabaseService {
       },
       foodLog: FoodLog.fromJson(j["foodLog"]),
       nutritionDisplay: NutritionDisplay.fromJson(j[NutritionDisplay.jsonKey]),
+      healthDisplay: HealthDisplay.fromJson(j[HealthDisplay.jsonKey]),
       savedNutritionPrograms: _safeMap(
         ((j["savedNutritionPrograms"] as List?) ?? const [])
             .whereType<Map>()

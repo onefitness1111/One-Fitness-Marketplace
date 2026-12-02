@@ -1,19 +1,22 @@
+import "widget_board.dart";
+
 /// What the client wants to see on their own Nutrition page.
 ///
-/// Calories and macros (protein, carbs, and fat together) can each be
-/// hidden. Water is not part of this choice. A missing or unreadable value
-/// shows both, which is how every existing client record behaves.
+/// The Log food page is arranged here: the order of the blocks, which of
+/// them the client has pressed and held to hide, and which two share a
+/// row. All of that lives in the same `nutritionDisplay` object the server
+/// already accepts.
 ///
-/// The Log food page is also arranged here: the order of the blocks and
-/// which of them the client has pressed and held to hide. Both live in the
-/// same `nutritionDisplay` object the server already accepts, so an older
-/// record with only the two hide flags keeps today's layout.
+/// [hideCalories] and [hideMacros] are the older switches. The page no
+/// longer shows those switches. [adoptingLegacyHides] turns a saved `true`
+/// into hidden blocks so the client can bring each one back.
 class NutritionDisplay {
   const NutritionDisplay({
     this.hideCalories = false,
     this.hideMacros = false,
     this.widgetOrder = NutritionLogWidgets.defaultOrder,
     this.hiddenWidgets = const [],
+    this.rowPairs = const [],
   });
 
   /// Stored on `client_records.data.nutritionDisplay`.
@@ -27,16 +30,38 @@ class NutritionDisplay {
   /// where it was.
   final List<String> widgetOrder;
 
-  /// Blocks the client pressed and held. Separate from [hideCalories] and
-  /// [hideMacros], which only blank the numbers inside a block.
+  /// Blocks the client pressed and held.
   final List<String> hiddenWidgets;
+
+  /// Shared rows, each `[left, right]`. A block that cannot share a row
+  /// (the meal log) is never stored here.
+  final List<List<String>> rowPairs;
 
   bool get showCalories => !hideCalories;
   bool get showMacros => !hideMacros;
 
   bool get layoutIsDefault {
-    if (hiddenWidgets.isNotEmpty) return false;
+    if (hiddenWidgets.isNotEmpty || rowPairs.isNotEmpty) return false;
     return _sameIds(widgetOrder, NutritionLogWidgets.defaultOrder);
+  }
+
+  /// A saved Hide calories / Hide macros choice becomes hidden blocks.
+  /// Calories hide the calorie budget and the calorie dial. Macros hide
+  /// the protein, carbs, and fats block. The flags are cleared so the
+  /// client can show each block again. The targets row and the meal log
+  /// keep their numbers, because those blocks are hidden only as a whole.
+  NutritionDisplay adoptingLegacyHides() {
+    if (!hideCalories && !hideMacros) return this;
+    var next = this;
+    if (hideCalories) {
+      next = next
+          .hiding(NutritionLogWidgets.budget)
+          .hiding(NutritionLogWidgets.ring);
+    }
+    if (hideMacros) {
+      next = next.hiding(NutritionLogWidgets.macros);
+    }
+    return next.copyWith(hideCalories: false, hideMacros: false);
   }
 
   /// Only an explicit `true` hides a group. Anything else, including a
@@ -50,6 +75,11 @@ class NutritionDisplay {
       hideMacros: raw["hideMacros"] == true,
       widgetOrder: NutritionLogWidgets.orderFrom(layout),
       hiddenWidgets: NutritionLogWidgets.hiddenFrom(layout),
+      rowPairs: pairsFrom(
+        layout,
+        known: NutritionLogWidgets.known,
+        canShare: NutritionLogWidgets.canShareRow,
+      ),
     );
   }
 
@@ -62,7 +92,11 @@ class NutritionDisplay {
     "hideCalories": hideCalories,
     "hideMacros": hideMacros,
     if (!layoutIsDefault)
-      "logLayout": {"order": widgetOrder, "hidden": hiddenWidgets},
+      "logLayout": {
+        "order": widgetOrder,
+        "hidden": hiddenWidgets,
+        if (rowPairs.isNotEmpty) "pairs": rowPairs,
+      },
   };
 
   NutritionDisplay copyWith({
@@ -70,11 +104,13 @@ class NutritionDisplay {
     bool? hideMacros,
     List<String>? widgetOrder,
     List<String>? hiddenWidgets,
+    List<List<String>>? rowPairs,
   }) => NutritionDisplay(
     hideCalories: hideCalories ?? this.hideCalories,
     hideMacros: hideMacros ?? this.hideMacros,
     widgetOrder: widgetOrder ?? this.widgetOrder,
     hiddenWidgets: hiddenWidgets ?? this.hiddenWidgets,
+    rowPairs: rowPairs ?? this.rowPairs,
   );
 
   NutritionDisplay hiding(String id) {
@@ -123,6 +159,10 @@ abstract final class NutritionLogWidgets {
     macros,
     meals,
   };
+
+  /// The meal log stays full width. The slots, the add buttons, and the
+  /// logged lines do not fit in half a row.
+  static bool canShareRow(String id) => known.contains(id) && id != meals;
 
   static String labelOf(String id) => switch (id) {
     targets => "Training day targets",

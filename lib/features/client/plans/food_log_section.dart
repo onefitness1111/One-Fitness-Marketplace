@@ -42,6 +42,7 @@ class FoodLogSection extends ConsumerStatefulWidget {
     required this.day,
     required this.dayType,
     this.part = FoodLogPart.all,
+    this.compact = false,
   });
 
   final DateTime day;
@@ -50,6 +51,9 @@ class FoodLogSection extends ConsumerStatefulWidget {
   final String dayType;
 
   final FoodLogPart part;
+
+  /// Half of a shared row. The dial and the bars get smaller so they still read.
+  final bool compact;
 
   @override
   ConsumerState<FoodLogSection> createState() => _FoodLogSectionState();
@@ -154,11 +158,9 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     }
 
     if (part == FoodLogPart.dial) {
-      if (!showCalories) return const SizedBox.shrink();
       return AppCard(margin: EdgeInsets.zero, child: _dial(record));
     }
     if (part == FoodLogPart.macros) {
-      if (!showMacros) return const SizedBox.shrink();
       return AppCard(margin: EdgeInsets.zero, child: _macroBars(record));
     }
     return _mealRows(record);
@@ -170,6 +172,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
       consumed: totals.calories,
       target: _dailyCalories,
       selectionKey: "$_date|$_dayType",
+      compact: widget.compact,
     );
   }
 
@@ -178,16 +181,18 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     final macros = _macroTargets();
     return Column(
       children: [
-        _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1),
-        _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2),
-        _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3),
+        _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1, compact: widget.compact),
+        _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2, compact: widget.compact),
+        _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3, compact: widget.compact),
       ],
     );
   }
 
   Widget _mealRows(ClientRecord record) {
     final log = record.foodLog;
-    final showCalories = record.nutritionDisplay.showCalories;
+    // The old Hide calories switch is gone. Numbers in a meal row stay
+    // visible; the client hides the whole meal log instead.
+    const showCalories = true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -412,10 +417,12 @@ class _CalorieRing extends StatefulWidget {
     required this.consumed,
     required this.target,
     required this.selectionKey,
+    this.compact = false,
   });
 
   final int consumed;
   final int target;
+  final bool compact;
 
   /// Date plus training/rest. Changing it snaps the ring instead of animating,
   /// so paging to another day does not play the log animation.
@@ -532,11 +539,13 @@ class _CalorieRingState extends State<_CalorieRing>
     final eaten = widget.target > 0
         ? "Eaten ${_commas(widget.consumed)} of ${_commas(widget.target)} kcal"
         : "Eaten ${_commas(widget.consumed)} kcal";
+    final box = widget.compact ? 104.0 : 168.0;
+    final numberSize = widget.compact ? 20.0 : 32.0;
     return Column(
       children: [
         SizedBox(
-          width: 168,
-          height: 168,
+          width: box,
+          height: box,
           child: CustomPaint(
             painter: _RingPainter(
               progress: _shown(_fromProgress, _toProgress),
@@ -550,14 +559,14 @@ class _CalorieRingState extends State<_CalorieRing>
                   _commas(number),
                   key: const Key("calorie-ring-center"),
                   style: TextStyle(
-                    fontSize: 32,
+                    fontSize: numberSize,
                     fontWeight: FontWeight.w800,
                     color: numberColor,
                   ),
                 ),
                 Text(
                   caption,
-                  style: TextStyle(fontSize: 13, color: AppColors.mute),
+                  style: TextStyle(fontSize: widget.compact ? 11 : 13, color: AppColors.mute),
                 ),
               ],
             ),
@@ -567,7 +576,7 @@ class _CalorieRingState extends State<_CalorieRing>
         Text(
           eaten,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: AppColors.mute),
+          style: TextStyle(fontSize: widget.compact ? 10 : 12, color: AppColors.mute),
         ),
       ],
     );
@@ -652,10 +661,12 @@ class _MacroBar extends StatelessWidget {
     required this.label,
     required this.grams,
     required this.target,
+    this.compact = false,
   });
   final String label;
   final double grams;
   final double? target;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -665,8 +676,9 @@ class _MacroBar extends StatelessWidget {
     final detail = target == null
         ? "${fmtQty(grams)}g"
         : "${fmtQty(grams)} / ${fmtQty(target)}g";
+    final size = compact ? 11.0 : 12.0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: compact ? 6 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -675,16 +687,17 @@ class _MacroBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.txt,
-                  ),
+                  style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: AppColors.txt),
                 ),
               ),
-              Text(
-                detail,
-                style: TextStyle(fontSize: 12, color: AppColors.mute),
+              Flexible(
+                child: Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: size, color: AppColors.mute),
+                ),
               ),
             ],
           ),

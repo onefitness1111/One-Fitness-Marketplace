@@ -10,7 +10,11 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/app_buttons.dart";
 import "../../../core/widgets/app_card.dart";
+import "../../../data/models/health_display.dart";
+import "../../../data/models/widget_board.dart";
 import "../../../data/providers/client_providers.dart";
+import "../hidden_widgets.dart";
+import "../widget_board.dart";
 import "connect_device_sheet.dart";
 import "health_panel.dart";
 
@@ -30,7 +34,11 @@ class HealthSection extends ConsumerStatefulWidget {
 
   final HealthPlatform? platform;
   final Future<HealthReading?> Function()? read;
-  final Future<HealthPersistOutcome> Function(HealthReading reading, bool share)? save;
+  final Future<HealthPersistOutcome> Function(
+    HealthReading reading,
+    bool share,
+  )?
+  save;
   final Future<bool?> Function(String accountId)? loadShare;
 
   /// Used when [resolveAccount] is false, so tests can save without a session.
@@ -72,11 +80,105 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
     return goal.target;
   }
 
+  bool _hasWidget(String id, HealthReading? reading) {
+    if (reading == null || !reading.hasAny) return false;
+    final now = DateTime.now();
+    return switch (id) {
+      HealthWidgets.flags => healthFlags(
+        days: reading.days,
+        today: now,
+        weightGoalLb: _weightGoal(),
+      ).isNotEmpty,
+      HealthWidgets.steps ||
+      HealthWidgets.activeCal ||
+      HealthWidgets.restingHr ||
+      HealthWidgets.sleep ||
+      HealthWidgets.hrv ||
+      HealthWidgets.heartRate => healthStatTile(id, reading, now) != null,
+      HealthWidgets.trends => true,
+      HealthWidgets.workouts => reading.workouts.isNotEmpty,
+      _ => false,
+    };
+  }
+
+  List<String> _visible(HealthReading? reading, HealthDisplay display) {
+    return visibleHealthWidgetIds(
+      order: display.widgetOrder,
+      hidden: display.hiddenWidgets,
+      hasContent: (id) => _hasWidget(id, reading),
+    );
+  }
+
+  void _persistLayout(HealthDisplay next) {
+    final id = ref.read(clientInfoProvider).id;
+    ref
+        .read(clientRecordProvider.notifier)
+        .update((r) => r.copyWith(healthDisplay: next));
+    if (!SupabaseService.isReady || id.isEmpty) return;
+    _saveLayout(id, next);
+  }
+
+  Future<void> _saveLayout(String id, HealthDisplay next) async {
+    try {
+      await SupabaseService.updateClientHealthDisplay(id, next);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't save that. Check your connection and try again.",
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _block(String id, HealthReading reading, {required bool compact}) {
+    final now = DateTime.now();
+    final goal = _weightGoal();
+    return switch (id) {
+      HealthWidgets.flags => HealthFlagList(
+        flags: healthFlags(days: reading.days, today: now, weightGoalLb: goal),
+        compact: compact,
+      ),
+      HealthWidgets.trends => HealthTrendsBlock(
+        days: reading.days,
+        now: now,
+        weightGoalLb: goal,
+        compact: compact,
+      ),
+      HealthWidgets.workouts => HealthWorkoutList(
+        workouts: reading.workouts,
+        now: now,
+        compact: compact,
+      ),
+      _ =>
+        healthStatTile(id, reading, now, compact: compact) ??
+            const SizedBox.shrink(),
+    };
+  }
+
+  void _openHidden() {
+    showHiddenWidgetsSheet(
+      context: context,
+      readIds: (ref) =>
+          ref.watch(clientRecordProvider).healthDisplay.hiddenWidgets,
+      labelOf: HealthWidgets.labelOf,
+      showKeyFor: (id) => Key("health-sheet-show-$id"),
+      onShow: (ref, id) {
+        final display = ref.read(clientRecordProvider).healthDisplay;
+        _persistLayout(display.showing(id));
+      },
+    );
+  }
+
   Future<void> _restore() async {
     if (_platform == HealthPlatform.other && widget.read == null) return;
     final account = _account();
     if (account != null && account.isNotEmpty) {
-      final savedShare = widget.loadShare != null ? await widget.loadShare!(account) : await HealthSync().loadShare(account);
+      final savedShare = widget.loadShare != null
+          ? await widget.loadShare!(account)
+          : await HealthSync().loadShare(account);
       if (!mounted) return;
       if (savedShare != null) setState(() => _share = savedShare);
     }
@@ -94,9 +196,11 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
 
   Future<void> _connect() async {
     if (kIsWeb || (_platform == HealthPlatform.other && widget.read == null)) {
-      setState(() => _note = kIsWeb
-          ? kAvailableInMobileApp
-          : "Connect Apple Health on iPhone, or Health Connect on Android.");
+      setState(
+        () => _note = kIsWeb
+            ? kAvailableInMobileApp
+            : "Connect Apple Health on iPhone, or Health Connect on Android.",
+      );
       return;
     }
     final choice = await showConnectDeviceSheet(context, platform: _platform);
@@ -113,11 +217,16 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
         final attempt = await WearableReader().connectAndRead();
         if (!mounted) return;
         if (attempt.needsInstall) {
-          setState(() => _note = "Install Health Connect, then come back and connect.");
+          setState(
+            () => _note = "Install Health Connect, then come back and connect.",
+          );
           return;
         }
         if (!attempt.granted || attempt.reading == null) {
-          setState(() => _note = "Access wasn't allowed. You can turn it on in the phone's health settings.");
+          setState(
+            () => _note =
+                "Access wasn't allowed. You can turn it on in the phone's health settings.",
+          );
           return;
         }
         reading = attempt.reading;
@@ -125,7 +234,8 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
       if (reading == null || !mounted) return;
       await _keep(reading, share: _share);
     } catch (_) {
-      if (mounted) setState(() => _note = "Couldn't read health data. Try again.");
+      if (mounted)
+        setState(() => _note = "Couldn't read health data. Try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -137,13 +247,19 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
     setState(() {
       _reading = reading;
       _share = outcome.saved ? share : false;
-      _note = reading.hasAny ? healthSaveNote(outcome: outcome, coachName: _coachName()) : "Connected. Nothing from the last 90 days yet.";
+      _note = reading.hasAny
+          ? healthSaveNote(outcome: outcome, coachName: _coachName())
+          : "Connected. Nothing from the last 90 days yet.";
     });
   }
 
   Future<HealthPersistOutcome> _save(HealthReading reading, bool share) {
     if (widget.save != null) return widget.save!(reading, share);
-    return HealthSync().save(accountId: _account(), reading: reading, shareWithCoach: share);
+    return HealthSync().save(
+      accountId: _account(),
+      reading: reading,
+      shareWithCoach: share,
+    );
   }
 
   Future<void> _toggle(bool next) async {
@@ -164,6 +280,16 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
     final reading = _reading;
     final coach = _coachName();
     final connected = reading != null;
+    final record = ref.watch(clientRecordProvider);
+    final display = record.healthDisplay;
+    final visible = _visible(reading, display);
+    final hidden = display.hiddenWidgets;
+    final showEmpty =
+        visible.isEmpty &&
+        hidden.isNotEmpty &&
+        reading != null &&
+        reading.hasAny;
+    final units = boardUnits(visible: visible, pairs: display.rowPairs);
     return SingleChildScrollView(
       key: const Key("health-section"),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
@@ -174,32 +300,109 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text("Connected devices", style: TextStyle(fontWeight: FontWeight.w800)),
+                const Text(
+                  "Connected devices",
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   connected
-                      ? syncedLine(reading.syncedAt, DateTime.now(), reading.sourceLabel, reading.deviceNames)
+                      ? syncedLine(
+                          reading.syncedAt,
+                          DateTime.now(),
+                          reading.sourceLabel,
+                          reading.deviceNames,
+                        )
                       : kIsWeb
-                          ? kAvailableInMobileApp
-                          : "Nothing connected yet. Read only.",
-                  style: TextStyle(fontSize: 12, height: 1.35, color: AppColors.mute),
+                      ? kAvailableInMobileApp
+                      : "Nothing connected yet. Read only.",
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    color: AppColors.mute,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 BtnGhost(
                   key: const Key("connect-device"),
                   onPressed: _busy ? null : _connect,
                   full: true,
-                  child: Text(_busy ? "Asking…" : connected ? "Refresh" : "Connect a device"),
+                  child: Text(
+                    _busy
+                        ? "Asking…"
+                        : connected
+                        ? "Refresh"
+                        : "Connect a device",
+                  ),
                 ),
               ],
             ),
           ),
-          if (reading != null && reading.hasAny) ...[
-            HealthFlagList(flags: healthFlags(days: reading.days, today: DateTime.now(), weightGoalLb: _weightGoal())),
-            HealthTodayGrid(reading: reading, now: DateTime.now()),
-            HealthTrendsBlock(days: reading.days, now: DateTime.now(), weightGoalLb: _weightGoal()),
-            HealthWorkoutList(workouts: reading.workouts, now: DateTime.now()),
-          ],
+          const WidgetLayoutHint(),
+          if (hidden.isNotEmpty && !showEmpty)
+            HiddenWidgetsList(
+              ids: hidden,
+              labelOf: HealthWidgets.labelOf,
+              showKeyFor: (id) => Key("health-show-$id"),
+              onShow: (id) => _persistLayout(display.showing(id)),
+            ),
+          if (showEmpty)
+            HiddenWidgetsPrompt(
+              buttonKey: const Key("health-add-widget"),
+              onAdd: _openHidden,
+            ),
+          if (reading != null && visible.isNotEmpty)
+            ClientWidgetBoard(
+              units: units,
+              canShare: HealthWidgets.canShareRow,
+              itemBuilder: (id, {required compact}) =>
+                  _block(id, reading, compact: compact),
+              onHide: (id) => _persistLayout(display.hiding(id)),
+              onMove: (id, gap) {
+                final next = moveWidgetToGap(
+                  order: display.widgetOrder,
+                  visible: visible,
+                  pairs: display.rowPairs,
+                  units: units,
+                  id: id,
+                  gapIndex: gap,
+                );
+                _persistLayout(
+                  display.copyWith(
+                    widgetOrder: next.order,
+                    rowPairs: next.pairs,
+                  ),
+                );
+              },
+              onDrop: (dragged, onto) {
+                final next = dropWidgetOnto(
+                  order: display.widgetOrder,
+                  visible: visible,
+                  pairs: display.rowPairs,
+                  units: units,
+                  dragged: dragged,
+                  onto: onto,
+                  canShare: HealthWidgets.canShareRow,
+                );
+                _persistLayout(
+                  display.copyWith(
+                    widgetOrder: next.order,
+                    rowPairs: next.pairs,
+                  ),
+                );
+              },
+              onFullWidth: (id) {
+                final next = unpairWidget(
+                  order: display.widgetOrder,
+                  pairs: display.rowPairs,
+                  id: id,
+                );
+                _persistLayout(display.copyWith(rowPairs: next.pairs));
+              },
+              dragKey: (id) => Key("health-drag-$id"),
+              itemKey: (id) => Key("health-widget-$id"),
+              fullWidthKey: (id) => Key("health-full-$id"),
+            ),
           AppCard(
             child: Row(
               children: [
@@ -207,9 +410,19 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text("Share health stats with my coach", style: TextStyle(fontWeight: FontWeight.w800)),
+                      const Text(
+                        "Share health stats with my coach",
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
                       const SizedBox(height: 4),
-                      Text(shareHealthCaption(coach), style: TextStyle(fontSize: 12, height: 1.35, color: AppColors.mute)),
+                      Text(
+                        shareHealthCaption(coach),
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: AppColors.mute,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -219,7 +432,8 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                   onChanged: connected && !_busy ? _toggle : null,
                   thumbColor: WidgetStateProperty.all(AppColors.txt),
                   trackColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) return AppColors.line;
+                    if (states.contains(WidgetState.selected))
+                      return AppColors.line;
                     return AppColors.bg;
                   }),
                 ),
@@ -229,7 +443,14 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
           if (_note != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_note!, style: TextStyle(fontSize: 12, height: 1.35, color: AppColors.mute)),
+              child: Text(
+                _note!,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: AppColors.mute,
+                ),
+              ),
             ),
         ],
       ),

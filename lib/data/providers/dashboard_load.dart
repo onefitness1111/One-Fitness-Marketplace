@@ -122,7 +122,7 @@ const clientPlansRecordColumns =
 /// Measurements, goal, and progress photos for the client's Log Progress
 /// screen. Kept out of both the home read and the Plans read.
 const clientProgressRecordColumns =
-    "profile_id,measurements:data->measurements,progressGoal:data->progressGoal,photos:data->photos";
+    "profile_id,measurements:data->measurements,progressGoal:data->progressGoal,photos:data->photos,healthDisplay:data->healthDisplay";
 
 /// Programs, nutrition, notes, and logs for the coach home's attention list
 /// and status dots. Fetched after the schedule is on screen, and decoded

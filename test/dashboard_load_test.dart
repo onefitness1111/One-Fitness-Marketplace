@@ -188,6 +188,7 @@ void main() {
     expect(clientProgressRecordColumns.contains("measurements"), isTrue);
     expect(clientProgressRecordColumns.contains("progressGoal"), isTrue);
     expect(clientProgressRecordColumns.contains("photos"), isTrue);
+    expect(clientProgressRecordColumns.contains("healthDisplay"), isTrue);
     expect(clientProgressRecordColumns.contains("primary_trainer_id"), isFalse);
 
     expect(sectionsForClientScreen("plans"), contains(GymSection.clientPlans));
