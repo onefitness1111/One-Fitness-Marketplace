@@ -53,16 +53,21 @@ const boxingYellow = Color(0xFFFFD400);
 const boxingRed = Color(0xFFFF2D2D);
 const boxingBreak = Color(0xFF2A3544);
 
-const countdownColors = <int, Color>{
-  5: Color(0xFF00E5FF),
-  4: Color(0xFF39FF14),
-  3: Color(0xFFFFEA00),
-  2: Color(0xFFFF9100),
-  1: Color(0xFFFF1744),
-};
-
 /// The word shown for the last count. It is the brand, not the digit 1.
 const boxingCountdownOne = "ONE";
+
+/// The countdown sits on black. The round, the break, and the warning stay
+/// on their own colors.
+const countdownBackdrop = Color(0xFF000000);
+
+/// Dark gray the countdown screen pulses toward. Not a round color.
+const countdownDarkGray = Color(0xFF2C2C2C);
+
+/// Light gray the numeral pops in with, before it settles to white.
+const countdownLightGray = Color(0xFFD4D4D4);
+
+/// ONE, and every other count once it has landed, is solid white.
+const countdownOneText = Color(0xFFFFFFFF);
 
 String countdownLabel(int number) => number == 1 ? boxingCountdownOne : "$number";
 
@@ -77,6 +82,8 @@ class BoxingTimerFrame {
     this.giant,
     this.nextLine,
     this.countdownNumber,
+    this.drillName,
+    this.roundLabel,
   });
 
   final BoxingFace face;
@@ -92,6 +99,12 @@ class BoxingTimerFrame {
   final String? giant;
   final String? nextLine;
   final int? countdownNumber;
+
+  /// Drill title shown under the clock during a round or a break.
+  final String? drillName;
+
+  /// "Round 2 of 6", kept above the clock so it stays clear of the drill name.
+  final String? roundLabel;
 
   bool get showRing => giant == null;
 }
@@ -326,7 +339,7 @@ Color backgroundFor(BoxingTimerRun run) {
     case BoxingFace.breakDim:
       return boxingBreak;
     case BoxingFace.countdown:
-      return countdownColors[run.countdownNumber] ?? boxingRed;
+      return countdownBackdrop;
   }
 }
 
@@ -339,9 +352,13 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
       ? ""
       : "${step.name}, Round ${step.programRound} of ${step.programTotal}";
   String? nextLine;
+  String? drillName = step?.name;
+  String? roundLabel = step == null ? null : "Round ${step.programRound} of ${step.programTotal}";
   if (run.phase == BoxingPhase.breakTime && run.stepIndex + 1 < run.steps.length) {
     final next = run.steps[run.stepIndex + 1];
     nextLine = "Next: ${next.name}, Round ${next.programRound}";
+    drillName = "Next: ${next.name}";
+    roundLabel = "Round ${next.programRound} of ${next.programTotal}";
   }
   final segment = switch (run.phase) {
     BoxingPhase.countdown => 1000,
@@ -368,6 +385,8 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
     giant: giant,
     nextLine: nextLine,
     countdownNumber: run.phase == BoxingPhase.countdown ? run.countdownNumber : null,
+    drillName: drillName,
+    roundLabel: roundLabel,
   );
 }
 

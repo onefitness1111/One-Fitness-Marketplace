@@ -1,8 +1,10 @@
 import "dart:io";
+import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/boxing/boxing_drills.dart";
@@ -19,7 +21,11 @@ import "package:onefitness/data/models/exercise_prescription.dart";
 import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
 import "package:onefitness/data/providers/trainer_providers.dart";
+import "package:onefitness/core/boxing/shared_rounds.dart";
+import "package:onefitness/features/trainer/boxing/countdown_pop.dart";
 import "package:onefitness/features/trainer/boxing/boxing_timer_screen.dart";
+import "package:onefitness/features/trainer/boxing/round_drill_name.dart";
+import "package:onefitness/features/trainer/boxing/shared_boxing_timer_screen.dart";
 import "package:onefitness/features/trainer/programs/exercise_picker_sheet.dart";
 import "package:onefitness/features/trainer/programs/program_builder_screen.dart";
 import "package:shared_preferences/shared_preferences.dart";
@@ -158,20 +164,49 @@ void main() {
     expect(identical(programsForCoachSession(client), saved), isTrue);
   });
 
+  test("each countdown beat pops in gray, settles white, then squashes out", () {
+    final entry = countdownPoseAt(0);
+    expect(entry.scaleX, closeTo(0.6, 0.02));
+    expect(entry.color, countdownLightGray);
+    expect(entry.background, countdownDarkGray);
+    _expectNeutral(entry.color);
+    _expectNeutral(entry.background);
+    final peak = countdownPoseAt(0.16);
+    expect(peak.scaleX, greaterThan(1.08));
+    expect(peak.rotation.abs(), greaterThan(0.02));
+    _expectNeutral(peak.color);
+    final hold = countdownPoseAt(0.6);
+    expect(hold.color, countdownOneText);
+    expect(hold.background, countdownBackdrop);
+    expect(hold.scaleX, closeTo(1, 0.02));
+    expect(hold.rotation, 0);
+    final exit = countdownPoseAt(0.96);
+    expect(exit.color, isNot(countdownOneText));
+    _expectNeutral(exit.color);
+    _expectNeutral(exit.background);
+    expect(exit.scaleY, lessThan(0.4));
+    expect(exit.opacity, lessThan(0.5));
+  });
+
   test("countdown is 5, 4, 3, 2, ONE, then the round, with a beep and a bell", () {
     final run = BoxingTimerRun(day: _day(roundSeconds: 20, breakSeconds: 10));
     expect(run.frame.giant, "5");
+    expect(run.frame.background, countdownBackdrop);
     expect(run.frame.face, BoxingFace.countdown);
     expect(run.start(), [BoxingCue.tick]);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "4");
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "3");
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.tick]);
     expect(run.frame.giant, "2");
+    expect(run.frame.background, countdownBackdrop);
     expect(run.tick(1000), [BoxingCue.bell]);
     expect(run.frame.giant, boxingCountdownOne);
-    expect(run.frame.background, countdownColors[1]);
+    expect(run.frame.background, countdownBackdrop);
+    expect(countdownOneText, const Color(0xFFFFFFFF));
     expect(run.tick(1000), isEmpty);
     expect(run.phase, BoxingPhase.work);
     expect(run.frame.face, BoxingFace.green);
@@ -251,6 +286,79 @@ void main() {
     expect(formatTimerRemaining(0), "0:00");
   });
 
+  testWidgets("a countdown beat is mid-pop at a tenth of a second", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: countdownBackdrop,
+        body: Center(child: CountdownPop(label: "3")),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 140));
+    final color = tester.widget<Text>(find.text("3")).style!.color!;
+    expect(color, isNot(countdownOneText));
+    _expectNeutral(color);
+    await _saveShot(tester, "countdown-pop-gray");
+  });
+
+  testWidgets("the drill name sits under the clock on a small and a large phone", (tester) async {
+    final bytes = File("assets/fonts/BebasNeue-Regular.ttf").readAsBytesSync();
+    final loader = FontLoader(bebasNeueFamily)
+      ..addFont(Future<ByteData>.value(ByteData.sublistView(Uint8List.fromList(bytes))));
+    await loader.load();
+    Future<void> check(Size size, String fileName, String drill) async {
+      await tester.binding.setSurfaceSize(size);
+      final day = ProgramDay(
+        id: "box",
+        title: "Boxing",
+        boxing: const BoxingProgram(totalRounds: 6, roundSeconds: 180, breakSeconds: 60),
+        exercises: [
+          ExercisePrescription(id: "d", name: drill, rounds: 6, boxingDrill: true),
+        ],
+      );
+      final run = BoxingTimerRun(day: day)..skip();
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: BoxingTimerScreen(day: day, clientFirstName: "Alex", preview: run.frame),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final name = tester.getRect(find.byKey(const Key("round-drill-name")));
+      final clock = tester.getRect(find.text("3:00"));
+      final round = tester.getRect(find.text("Round 1 of 6"));
+      final client = tester.getRect(find.text("Alex"));
+      final controls = tester.getRect(find.text("End session"));
+      expect(name.top, greaterThanOrEqualTo(clock.bottom - 1));
+      expect(name.bottom, lessThanOrEqualTo(controls.top + 1));
+      expect(name.top, greaterThan(client.bottom));
+      expect(name.overlaps(round), isFalse);
+      expect(name.overlaps(clock), isFalse);
+      expect(name.overlaps(controls), isFalse);
+      final text = tester.widget<Text>(find.byKey(const Key("round-drill-name")));
+      expect(text.maxLines, 2);
+      expect(text.textAlign, TextAlign.center);
+      expect(text.style?.fontFamily, bebasNeueFamily);
+      expect(text.style?.color, roundDrillNameColor);
+      if (drill == "Power Punches") {
+        expect(text.style?.fontSize, roundDrillNameSize);
+        expect(text.data, "Power Punches");
+      } else {
+        expect(text.style?.fontSize, lessThan(roundDrillNameSize));
+      }
+      expect(tester.widget<Text>(find.text("Round 1 of 6")).style?.fontSize, 22);
+      await _saveShot(tester, fileName);
+    }
+
+    const phone = Size(375, 667);
+    const large = Size(430, 932);
+    await check(phone, "drill-name-after-phone", "Power Punches");
+    await check(phone, "drill-name-after-phone-long", "Shadowboxing with slips, rolls, and a long combination");
+    await check(large, "drill-name-after-large-long", "Shadowboxing with slips, rolls, and a long combination");
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+  });
+
   testWidgets("the timer shows ONE, then green, yellow, red, and the break", (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -265,7 +373,30 @@ void main() {
     final opening = BoxingTimerRun(day: day)..start();
     opening.tick(4000);
     expect(opening.frame.giant, "ONE");
-    await shot("boxing-countdown-one", opening.frame);
+    expect(opening.frame.background, countdownBackdrop);
+    await shot("countdown-one-white-settled", opening.frame);
+    final one = tester.widget<Text>(find.text("ONE"));
+    expect(one.style?.color, countdownOneText);
+
+    await tester.pumpWidget(MaterialApp(
+      home: SharedBoxingTimerScreen(
+        program: day.boxing!,
+        plans: [
+          ClientBoxingPlan(
+            clientId: "alex",
+            firstName: "Alex",
+            programId: "prog",
+            programName: "Boxing",
+            day: day,
+            drills: const [ClientDrillPlan(id: "power", name: "Power Punches", plannedRounds: 2)],
+          ),
+        ],
+        preview: opening.frame,
+      ),
+    ));
+    await tester.pump();
+    expect(tester.widget<Text>(find.text("ONE")).style?.color, countdownOneText);
+    expect(opening.frame.background, countdownBackdrop);
 
     final green = BoxingTimerRun(day: day)..skip();
     expect(findNothingYet(green), BoxingFace.green);
@@ -302,7 +433,8 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text("ONE"), findsWidgets);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text("Power Punches, Round 1 of 6"), findsOneWidget);
+    expect(find.text("Round 1 of 6"), findsOneWidget);
+    expect(find.textContaining("Punches"), findsWidgets);
     expect(find.text("0:20"), findsOneWidget);
   });
 
@@ -429,4 +561,12 @@ Future<void> _saveShot(WidgetTester tester, String name) async {
   final dir = Directory("/opt/cursor/artifacts");
   if (!dir.existsSync()) dir.createSync(recursive: true);
   File("${dir.path}/$name.png").writeAsBytesSync(bytes);
+}
+
+void _expectNeutral(Color color) {
+  final red = (color.r * 255).round();
+  final green = (color.g * 255).round();
+  final blue = (color.b * 255).round();
+  expect(red, green);
+  expect(green, blue);
 }

@@ -21,6 +21,7 @@ import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/utils/client_status_utils.dart";
 import "../../../core/utils/payments_to_collect.dart";
 import "../../../core/utils/date_utils.dart";
+import "../../../core/boxing/boxing_session.dart";
 import "../../../core/utils/session_start.dart";
 import "../../../core/utils/domain_labels.dart";
 import "../../../core/utils/notification_triggers.dart";
@@ -70,6 +71,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   /// kept alive while the coach flips between them.
   final Set<String> _openedClientIds = {};
 
+  /// A boxing timer already opened in this visit. Switching clients does not
+  /// pop a second clock on its own.
+  bool _boxingTimerUsed = false;
+
   /// The row in `session_runs` this screen started, if any. Its existence
   /// is what switches Beep Your Coach on for the clients booked into this
   /// slot — before this, "Start Session" never left the device.
@@ -97,7 +102,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     }
     setState(() {
       _startingRun = true;
-      if (_sessionSlot != slot) _openedClientIds.clear();
+      if (_sessionSlot != slot) {
+        _openedClientIds.clear();
+        _boxingTimerUsed = false;
+      }
       _sessionSlot = slot;
       _sessionClientId = null;
     });
@@ -313,6 +321,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           _sessionSlot = null;
           _sessionClientId = null;
           _openedClientIds.clear();
+          _boxingTimerUsed = false;
         });
       }
 
@@ -563,6 +572,15 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                       final ids = _openedClientIds
                           .where((id) => clientRecords[id] != null)
                           .toList();
+                      final seats = [
+                        for (final b in loggable)
+                          if (clientRecords[b.clientId] != null)
+                            SessionBoxingSeat(
+                              clientId: b.clientId,
+                              firstName: resolveAttendee(b.clientId, roster, trainers).name.split(" ").first,
+                              record: clientRecords[b.clientId]!,
+                            ),
+                      ];
                       return IndexedStack(
                         index: ids.indexOf(activeClientId).clamp(0, ids.length - 1),
                         children: [
@@ -585,7 +603,14 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                               emptyProgramText:
                                   "This client doesn't have an active workout program yet.",
                               onSave: (entry) => _saveCoachSession(id, entry),
+                              onSaveClientLog: _saveCoachSession,
                               offerBoxingTimer: _viewDate == isoToday(),
+                              sessionSeats: seats,
+                              autoOpenBoxingTimer: !_boxingTimerUsed,
+                              onBoxingTimerStarted: () {
+                                if (_boxingTimerUsed) return;
+                                setState(() => _boxingTimerUsed = true);
+                              },
                             ),
                         ],
                       );
