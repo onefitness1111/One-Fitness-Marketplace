@@ -6,6 +6,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nutrition_utils.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/client_record.dart";
 import "../../../data/models/food_log.dart";
 import "../../../data/models/ingredient_grocery_item.dart";
 import "../../../data/models/meal_def.dart";
@@ -23,8 +24,9 @@ import "client_meal_picker.dart";
 import "restaurant_sheet.dart";
 
 /// Client nutrition page. One day and one training/rest toggle drive the
-/// targets, the reference calorie budget, and the food log. Guidelines,
-/// then the log, the uploaded meals, or the grocery list.
+/// targets, the reference calorie budget, and the food log. On Log food
+/// the client can drag those blocks into a new order, or press and hold a
+/// block to hide it. Meals and the grocery list stay on their own tabs.
 class NutritionTab extends ConsumerStatefulWidget {
   const NutritionTab({super.key});
 
@@ -43,7 +45,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
 
   String get _dateLabel {
     final now = DateTime.now();
-    if (_day.year == now.year && _day.month == now.month && _day.day == now.day) {
+    if (_day.year == now.year &&
+        _day.month == now.month &&
+        _day.day == now.day) {
       return "Today";
     }
     return "${_day.month}/${_day.day}";
@@ -223,6 +227,128 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     });
   }
 
+  bool _hasLogContent(String id, ClientRecord client) {
+    final n = client.nutrition;
+    final display = client.nutritionDisplay;
+    final targets = n == null
+        ? const <String, String?>{}
+        : (_dayType == "training"
+              ? n.trainingTargets.asMap()
+              : n.restTargets.asMap());
+    final hasTargets = targets.values.any((v) => v != null && v.isNotEmpty);
+    return switch (id) {
+      NutritionLogWidgets.targets => hasTargets,
+      NutritionLogWidgets.budget => hasTargets && display.showCalories,
+      NutritionLogWidgets.guidelines =>
+        n?.guidelines != null && n!.guidelines!.isNotEmpty,
+      NutritionLogWidgets.ring => display.showCalories,
+      NutritionLogWidgets.macros => display.showMacros,
+      NutritionLogWidgets.meals => true,
+      _ => false,
+    };
+  }
+
+  List<String> _visibleLogIds(ClientRecord client) {
+    final display = client.nutritionDisplay;
+    return visibleNutritionLogIds(
+      order: display.widgetOrder,
+      hidden: display.hiddenWidgets,
+      hasContent: (id) => _hasLogContent(id, client),
+    );
+  }
+
+  void _persistLayout(NutritionDisplay next) {
+    _saveNutritionDisplay(context, ref, next);
+  }
+
+  /// One Log food block, without the drag grip. The grip is added only on
+  /// the Log food list, so Meals and Grocery keep the look they have today.
+  Widget _logBlock(String id, ClientRecord client) {
+    final n = client.nutrition;
+    final display = client.nutritionDisplay;
+    switch (id) {
+      case NutritionLogWidgets.targets:
+        final targets = _dayType == "training"
+            ? n!.trainingTargets.asMap()
+            : n!.restTargets.asMap();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SectionLabel(
+              "${_dayType == 'training' ? 'Training' : 'Rest'} Day Targets",
+            ),
+            _TargetStrip(
+              targets: targets,
+              showCalories: display.showCalories,
+              showMacros: display.showMacros,
+            ),
+          ],
+        );
+      case NutritionLogWidgets.budget:
+        final plan = n!;
+        final targets = _dayType == "training"
+            ? plan.trainingTargets.asMap()
+            : plan.restTargets.asMap();
+        final budgets = _dayType == "training"
+            ? plan.mealBudgets.training
+            : plan.mealBudgets.rest;
+        return _CalorieBudgetPanel(
+          mealBudgets: budgets,
+          dailyCalTarget: int.tryParse(targets["calories"] ?? "") ?? 0,
+        );
+      case NutritionLogWidgets.guidelines:
+        return _GuidelinesCard(
+          text: n!.guidelines!,
+          open: _guidelinesOpen,
+          onToggle: () => setState(() => _guidelinesOpen = !_guidelinesOpen),
+        );
+      case NutritionLogWidgets.ring:
+        return FoodLogSection(
+          day: _day,
+          dayType: _dayType,
+          part: FoodLogPart.dial,
+        );
+      case NutritionLogWidgets.macros:
+        return FoodLogSection(
+          day: _day,
+          dayType: _dayType,
+          part: FoodLogPart.macros,
+        );
+      case NutritionLogWidgets.meals:
+        return FoodLogSection(
+          day: _day,
+          dayType: _dayType,
+          part: FoodLogPart.meals,
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _logReorder(ClientRecord client, {required bool includeSwitch}) {
+    final display = client.nutritionDisplay;
+    final visible = _visibleLogIds(client);
+    return _NutritionLogReorder(
+      visible: visible,
+      includeSwitch: includeSwitch,
+      panel: _panel,
+      onPanel: (value) => setState(() => _panel = value),
+      itemBuilder: (id) => _logBlock(id, client),
+      onHide: (id) => _persistLayout(display.hiding(id)),
+      onReorder: (oldIndex, newIndex) {
+        final next = applyNutritionLogReorder(
+          order: display.widgetOrder,
+          visible: visible,
+          includeSwitch: includeSwitch,
+          oldIndex: oldIndex,
+          newIndex: newIndex,
+        );
+        if (_sameOrder(next, display.widgetOrder)) return;
+        _persistLayout(display.copyWith(widgetOrder: next));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final client = ref.watch(clientRecordProvider);
@@ -241,8 +367,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           dayHeader,
           const SizedBox(height: 8),
           const _NutritionNumbersControl(),
+          const _ShowHiddenControls(),
           const SizedBox(height: 12),
-          FoodLogSection(day: _day, dayType: _dayType),
+          _logReorder(client, includeSwitch: false),
           const HintBox(
             text:
                 "Complete your Nutritional Assessment (under Forms) so your coach can build your nutrition program. It'll show up here. You can still log food above.",
@@ -251,27 +378,15 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
       );
     }
 
-    final display = client.nutritionDisplay;
-    final targets = _dayType == "training"
-        ? n.trainingTargets.asMap()
-        : n.restTargets.asMap();
-    final hasTargets = targets.values.any((v) => v != null && v.isNotEmpty);
-    final dailyCal = int.tryParse(targets["calories"] ?? "") ?? 0;
     final budgets = _dayType == "training"
         ? n.mealBudgets.training
         : n.mealBudgets.rest;
 
-    // The grocery list covers what the client actually plans to eat, so
-    // their own picks belong in it as much as the coach's suggestions.
-    final allMeals = [
-      ...n.breakfast,
-      ...n.lunch,
-      ...n.dinner,
-      ...n.snacks,
-      ...n.smoothies,
-      ...client.myMeals.values.expand((m) => m),
-    ];
-    final grocery = buildGroceryList(allMeals);
+    // Only meals the client chose (including a fitted copy of a coach meal).
+    // The program menu stays on the Meals tab and does not fill this list.
+    final chosenMeals = [for (final meals in client.myMeals.values) ...meals];
+    final grocery = buildGroceryList(chosenMeals);
+    final aboveSwitch = _idsAboveSwitch(_visibleLogIds(client));
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -286,88 +401,29 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           ),
           const SizedBox(height: 12),
           const _NutritionNumbersControl(),
-          if (hasTargets) ...[
-            const SizedBox(height: 16),
-            SectionLabel(
-              "${_dayType == 'training' ? 'Training' : 'Rest'} Day Targets",
-            ),
-            _TargetStrip(
-              targets: targets,
-              showCalories: display.showCalories,
-              showMacros: display.showMacros,
-            ),
-            if (display.showCalories) ...[
-              const SizedBox(height: 16),
-              _CalorieBudgetPanel(
-                mealBudgets: budgets,
-                dailyCalTarget: dailyCal,
-              ),
-            ],
-          ],
-          if (n.guidelines != null && n.guidelines!.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _GuidelinesCard(
-              text: n.guidelines!,
-              open: _guidelinesOpen,
-              onToggle: () =>
-                  setState(() => _guidelinesOpen = !_guidelinesOpen),
-            ),
-          ],
+          const _ShowHiddenControls(),
           const SizedBox(height: 16),
-          _SegmentedToggle(
-            index: _panel,
-            onChanged: (value) => setState(() => _panel = value),
-          ),
-          const SizedBox(height: 14),
-          if (_panel == 0) FoodLogSection(day: _day, dayType: _dayType),
-          if (_panel == 1) ...[
-            // The client picks their own meals for every category, alongside
-            // whatever their coach suggested. Snacks and smoothies
-            // used to be one read-only section that disappeared entirely when
-            // the program suggested none — so a client could never add their
-            // own. Each category is now separately choosable and always shown.
-            //
-            // Choosing is never gated on the program having calorie budgets:
-            // a budget makes the picker smarter (it can sort and filter by
-            // "fits this meal"), but its absence is no reason to stop someone
-            // deciding what they eat.
-            for (final c in const [
-              ("breakfast", "Breakfast"),
-              ("lunch", "Lunch"),
-              ("dinner", "Dinner"),
-              ("snacks", "Snacks"),
-              ("smoothies", "Smoothies"),
-            ])
-              _MealSection(
-                title: c.$2,
-                meals: switch (c.$1) {
-                  "breakfast" => n.breakfast,
-                  "lunch" => n.lunch,
-                  "dinner" => n.dinner,
-                  "snacks" => n.snacks,
-                  _ => n.smoothies,
-                },
-                chosen: client.myMeals[c.$1] ?? const [],
-                budget: int.tryParse(budgets[c.$1] ?? ""),
-                onChoose: () => _pickMeal(c.$1, c.$2),
-                onAddMeal: () => _addOwnMeal(c.$1, c.$2),
-                onRestaurant:
-                    c.$1 == "breakfast" || c.$1 == "lunch" || c.$1 == "dinner"
-                    ? () => _restaurant(c.$1, c.$2)
-                    : null,
-                onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
-                onEditMeal: (meal) => _editMeal(c.$1, meal),
-                onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
-                showCalories: display.showCalories,
-                showMacros: display.showMacros,
+          if (_panel == 0)
+            _logReorder(client, includeSwitch: true)
+          else ...[
+            for (final id in aboveSwitch) ...[
+              _logBlock(id, client),
+              const SizedBox(height: 16),
+            ],
+            _SegmentedToggle(
+              key: const Key("nutrition-log-switch"),
+              index: _panel,
+              onChanged: (value) => setState(() => _panel = value),
+            ),
+            const SizedBox(height: 14),
+            if (_panel == 1) _mealsPanel(client, budgets),
+            if (_panel == 2)
+              _GroceryBlock(
+                grocery: grocery,
+                copied: _copied,
+                onCopy: () => _copyGrocery(grocery),
               ),
           ],
-          if (_panel == 2)
-            _GroceryBlock(
-              grocery: grocery,
-              copied: _copied,
-              onCopy: () => _copyGrocery(grocery),
-            ),
           // Bottom of this page on purpose. Guideline 1.4.1 wants the
           // citations easy to find: the first two sources and the short
           // disclaimer are always visible, and the rest open in place.
@@ -378,6 +434,251 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             disclaimer: kNutritionDisclaimer,
             initiallyVisible: 2,
           ),
+        ],
+      ),
+    );
+  }
+
+  List<String> _idsAboveSwitch(List<String> visible) {
+    final above = <String>[];
+    for (final id in nutritionLogVisualOrder(visible, includeSwitch: true)) {
+      if (id == null) break;
+      above.add(id);
+    }
+    return above;
+  }
+
+  /// The Meals tab. Choosing, fitting, adding, and restaurants are unchanged.
+  Widget _mealsPanel(ClientRecord client, Map<String, String> budgets) {
+    final n = client.nutrition;
+    if (n == null) return const SizedBox.shrink();
+    final display = client.nutritionDisplay;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // The client picks their own meals for every category, alongside
+        // whatever their coach suggested. Snacks and smoothies
+        // used to be one read-only section that disappeared entirely when
+        // the program suggested none — so a client could never add their
+        // own. Each category is now separately choosable and always shown.
+        //
+        // Choosing is never gated on the program having calorie budgets:
+        // a budget makes the picker smarter (it can sort and filter by
+        // "fits this meal"), but its absence is no reason to stop someone
+        // deciding what they eat.
+        for (final c in const [
+          ("breakfast", "Breakfast"),
+          ("lunch", "Lunch"),
+          ("dinner", "Dinner"),
+          ("snacks", "Snacks"),
+          ("smoothies", "Smoothies"),
+        ])
+          _MealSection(
+            title: c.$2,
+            meals: switch (c.$1) {
+              "breakfast" => n.breakfast,
+              "lunch" => n.lunch,
+              "dinner" => n.dinner,
+              "snacks" => n.snacks,
+              _ => n.smoothies,
+            },
+            chosen: client.myMeals[c.$1] ?? const [],
+            budget: int.tryParse(budgets[c.$1] ?? ""),
+            onChoose: () => _pickMeal(c.$1, c.$2),
+            onAddMeal: () => _addOwnMeal(c.$1, c.$2),
+            onRestaurant:
+                c.$1 == "breakfast" || c.$1 == "lunch" || c.$1 == "dinner"
+                ? () => _restaurant(c.$1, c.$2)
+                : null,
+            onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
+            onEditMeal: (meal) => _editMeal(c.$1, meal),
+            onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
+            showCalories: display.showCalories,
+            showMacros: display.showMacros,
+          ),
+      ],
+    );
+  }
+}
+
+bool _sameOrder(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Log food blocks the client can drag, and press and hold to hide.
+///
+/// The grip starts a drag immediately so a swipe anywhere else still
+/// scrolls the page. A press that stays on the block hides it. The
+/// Log food / Meals / Grocery switch is in this list only so it can keep
+/// its place between the blocks; it cannot be dragged or hidden.
+class _NutritionLogReorder extends StatelessWidget {
+  const _NutritionLogReorder({
+    required this.visible,
+    required this.includeSwitch,
+    required this.panel,
+    required this.onPanel,
+    required this.itemBuilder,
+    required this.onHide,
+    required this.onReorder,
+  });
+
+  final List<String> visible;
+  final bool includeSwitch;
+  final int panel;
+  final ValueChanged<int> onPanel;
+  final Widget Function(String id) itemBuilder;
+  final ValueChanged<String> onHide;
+  final void Function(int oldIndex, int newIndex) onReorder;
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = nutritionLogVisualOrder(
+      visible,
+      includeSwitch: includeSwitch,
+    );
+    if (visual.isEmpty) return const SizedBox.shrink();
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      buildDefaultDragHandles: false,
+      itemCount: visual.length,
+      onReorderStart: (_) => HapticFeedback.mediumImpact(),
+      onReorderItem: onReorder,
+      proxyDecorator: (child, index, animation) {
+        return AnimatedBuilder(
+          animation: animation,
+          builder: (context, _) {
+            final t = Curves.easeOut.transform(animation.value);
+            return Material(
+              color: Colors.transparent,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.gold.withValues(alpha: 0.55 * t),
+                  ),
+                ),
+                child: child,
+              ),
+            );
+          },
+        );
+      },
+      itemBuilder: (context, index) {
+        final id = visual[index];
+        if (id == null) {
+          return ReorderableDragStartListener(
+            key: const ValueKey("nutrition-log-switch"),
+            index: index,
+            enabled: false,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _SegmentedToggle(index: panel, onChanged: onPanel),
+            ),
+          );
+        }
+        return _DraggableLogBlock(
+          key: ValueKey("nutrition-widget-$id"),
+          index: index,
+          dragKey: Key("nutrition-drag-$id"),
+          onHide: () => onHide(id),
+          child: itemBuilder(id),
+        );
+      },
+    );
+  }
+}
+
+class _DraggableLogBlock extends StatelessWidget {
+  const _DraggableLogBlock({
+    super.key,
+    required this.index,
+    required this.dragKey,
+    required this.onHide,
+    required this.child,
+  });
+
+  final int index;
+  final Key dragKey;
+  final VoidCallback onHide;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.center,
+            child: ReorderableDragStartListener(
+              index: index,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Icon(
+                  Icons.drag_handle,
+                  key: dragKey,
+                  size: 20,
+                  color: AppColors.mute,
+                  semanticLabel: "Drag to move",
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            onLongPress: () {
+              HapticFeedback.mediumImpact();
+              onHide();
+            },
+            behavior: HitTestBehavior.translucent,
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShowHiddenControls extends ConsumerWidget {
+  const _ShowHiddenControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref
+        .watch(clientRecordProvider)
+        .nutritionDisplay
+        .hiddenWidgets;
+    if (hidden.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final id in hidden)
+            ActionChip(
+              key: Key("nutrition-show-$id"),
+              label: Text("Show ${NutritionLogWidgets.labelOf(id)}"),
+              labelStyle: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.txt,
+              ),
+              backgroundColor: AppColors.card,
+              side: BorderSide(color: AppColors.line),
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                final display = ref.read(clientRecordProvider).nutritionDisplay;
+                _saveNutritionDisplay(context, ref, display.showing(id));
+              },
+            ),
         ],
       ),
     );
@@ -455,7 +756,11 @@ class _DayTypeToggle extends StatelessWidget {
 }
 
 class _SegmentedToggle extends StatelessWidget {
-  const _SegmentedToggle({required this.index, required this.onChanged});
+  const _SegmentedToggle({
+    super.key,
+    required this.index,
+    required this.onChanged,
+  });
   final int index;
   final ValueChanged<int> onChanged;
 
@@ -554,7 +859,9 @@ class _NutritionNumbersControl extends ConsumerWidget {
             children: [
               _DayTypeButton(
                 key: const Key("nutrition-hide-calories"),
-                label: display.hideCalories ? "Calories hidden" : "Hide calories",
+                label: display.hideCalories
+                    ? "Calories hidden"
+                    : "Hide calories",
                 selected: display.hideCalories,
                 onTap: () => _saveNutritionDisplay(
                   context,
@@ -588,9 +895,9 @@ Future<void> _saveNutritionDisplay(
   NutritionDisplay next,
 ) async {
   final id = ref.read(clientInfoProvider).id;
-  ref.read(clientRecordProvider.notifier).update(
-    (r) => r.copyWith(nutritionDisplay: next),
-  );
+  ref
+      .read(clientRecordProvider.notifier)
+      .update((r) => r.copyWith(nutritionDisplay: next));
   if (!SupabaseService.isReady || id.isEmpty) return;
   try {
     await SupabaseService.updateClientNutritionDisplay(id, next);
@@ -731,7 +1038,7 @@ class _GuidelinesCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            "GUIDELINES",
+            "My guidelines",
             style: TextStyle(
               color: AppColors.mute,
               fontSize: 11,

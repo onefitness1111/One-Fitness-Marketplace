@@ -65,7 +65,7 @@ void main() {
     expect(find.textContaining("Eat around your workout"), findsOneWidget);
     expect(find.text("Tap to read ⌄"), findsNothing);
 
-    await tester.tap(find.text("GUIDELINES"));
+    await tester.tap(find.text("My guidelines"));
     await tester.pump();
     expect(find.textContaining("Eat around your workout"), findsNothing);
     expect(find.text("Tap to read ⌄"), findsOneWidget);
@@ -119,8 +119,9 @@ void main() {
     );
     await tester.tap(find.byKey(const Key("nutrition-segment-grocery")));
     await tester.pump();
-    expect(find.text("GROCERY LIST"), findsOneWidget);
-    expect(find.text("Whole eggs"), findsWidgets);
+    expect(find.text("Nothing on the list yet."), findsOneWidget);
+    expect(find.text("Whole eggs"), findsNothing);
+    expect(find.text("Chicken breast"), findsNothing);
     expect(find.text("Eggs & Oatmeal"), findsNothing);
     expect(find.text("Nothing logged"), findsNothing);
   });
