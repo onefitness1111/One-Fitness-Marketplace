@@ -1,8 +1,10 @@
 import "dart:io";
+import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/boxing/boxing_drills.dart";
@@ -302,6 +304,10 @@ void main() {
   });
 
   testWidgets("the drill name sits under the clock on a small and a large phone", (tester) async {
+    final bytes = File("assets/fonts/BebasNeue-Regular.ttf").readAsBytesSync();
+    final loader = FontLoader(bebasNeueFamily)
+      ..addFont(Future<ByteData>.value(ByteData.sublistView(Uint8List.fromList(bytes))));
+    await loader.load();
     Future<void> check(Size size, String fileName, String drill) async {
       await tester.binding.setSurfaceSize(size);
       final day = ProgramDay(
@@ -330,16 +336,16 @@ void main() {
       expect(name.overlaps(round), isFalse);
       expect(name.overlaps(clock), isFalse);
       expect(name.overlaps(controls), isFalse);
-      final lines = tester.widgetList<Text>(find.descendant(
-        of: find.byKey(const Key("round-drill-name")),
-        matching: find.byType(Text),
-      ));
-      expect(lines.length, lessThanOrEqualTo(2));
-      for (final text in lines) {
-        expect(text.maxLines, 1);
-        expect(text.textAlign, TextAlign.center);
-        expect(text.style?.color, roundDrillNameColor);
+      final text = tester.widget<Text>(find.byKey(const Key("round-drill-name")));
+      expect(text.maxLines, 2);
+      expect(text.textAlign, TextAlign.center);
+      expect(text.style?.fontFamily, bebasNeueFamily);
+      expect(text.style?.color, roundDrillNameColor);
+      if (drill == "Power Punches") {
         expect(text.style?.fontSize, roundDrillNameSize);
+        expect(text.data, "Power Punches");
+      } else {
+        expect(text.style?.fontSize, lessThan(roundDrillNameSize));
       }
       expect(tester.widget<Text>(find.text("Round 1 of 6")).style?.fontSize, 22);
       await _saveShot(tester, fileName);

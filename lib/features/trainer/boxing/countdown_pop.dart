@@ -188,7 +188,7 @@ class _Numeral extends StatelessWidget {
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontFamily: "CountdownDisplay",
+              fontFamily: "BebasNeue",
               color: pose.color,
               fontSize: 280,
               height: 0.85,

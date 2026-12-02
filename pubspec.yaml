@@ -198,6 +198,9 @@ flutter:
     - family: CountdownDisplay
       fonts:
         - asset: assets/fonts/LilitaOne-Regular.ttf
+    - family: BebasNeue
+      fonts:
+        - asset: assets/fonts/BebasNeue-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
