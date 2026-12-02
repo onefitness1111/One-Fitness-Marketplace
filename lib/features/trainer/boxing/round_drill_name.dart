@@ -1,7 +1,10 @@
 import "package:flutter/material.dart";
 
-/// Was 26. Half again as big, and allowed to use two centered lines.
-const roundDrillNameSize = 39.0;
+/// Was 39. Half again as big. A line that will not fit scales down on its own.
+const roundDrillNameSize = 39.0 * 1.5;
+
+/// Pure black, Coach Chris's choice for the name during a round.
+const roundDrillNameColor = Color(0xFF000000);
 
 /// A line break near the middle, on a word, so two lines stay even.
 String balanceDrillName(String name) {
@@ -23,24 +26,35 @@ String balanceDrillName(String name) {
 
 /// The drill being worked, under the clock and above the buttons.
 class RoundDrillName extends StatelessWidget {
-  const RoundDrillName({super.key, required this.name});
+  const RoundDrillName({super.key, required this.name, this.color = roundDrillNameColor});
 
   final String name;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      balanceDrillName(name),
+    final lines = balanceDrillName(name).split("\n");
+    return Column(
       key: const Key("round-drill-name"),
-      textAlign: TextAlign.center,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: roundDrillNameSize,
-        height: 1.15,
-        fontWeight: FontWeight.w900,
-      ),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final line in lines)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: Text(
+              line,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              style: TextStyle(
+                color: color,
+                fontSize: roundDrillNameSize,
+                height: 1.15,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

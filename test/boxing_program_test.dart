@@ -330,10 +330,18 @@ void main() {
       expect(name.overlaps(round), isFalse);
       expect(name.overlaps(clock), isFalse);
       expect(name.overlaps(controls), isFalse);
-      final text = tester.widget<Text>(find.byKey(const Key("round-drill-name")));
-      expect(text.maxLines, 2);
-      expect(text.textAlign, TextAlign.center);
-      expect(text.style?.fontSize, roundDrillNameSize);
+      final lines = tester.widgetList<Text>(find.descendant(
+        of: find.byKey(const Key("round-drill-name")),
+        matching: find.byType(Text),
+      ));
+      expect(lines.length, lessThanOrEqualTo(2));
+      for (final text in lines) {
+        expect(text.maxLines, 1);
+        expect(text.textAlign, TextAlign.center);
+        expect(text.style?.color, roundDrillNameColor);
+        expect(text.style?.fontSize, roundDrillNameSize);
+      }
+      expect(tester.widget<Text>(find.text("Round 1 of 6")).style?.fontSize, 22);
       await _saveShot(tester, fileName);
     }
 

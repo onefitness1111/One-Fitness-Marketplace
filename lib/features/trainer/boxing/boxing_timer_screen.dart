@@ -187,7 +187,10 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                 if (frame.giant == null && frame.drillName != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6, bottom: 12),
-                    child: RoundDrillName(name: frame.drillName!),
+                    child: RoundDrillName(
+                      name: frame.drillName!,
+                      color: _drillNameColor(frame.face),
+                    ),
                   ),
                 if (frame.paused)
                   const Padding(
@@ -227,6 +230,21 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Black on the bright round screens. The break screen is dark, so the name stays white there.
+Color _drillNameColor(BoxingFace face) {
+  switch (face) {
+    case BoxingFace.green:
+    case BoxingFace.yellow:
+    case BoxingFace.flashYellow:
+    case BoxingFace.flashRed:
+    case BoxingFace.red:
+      return roundDrillNameColor;
+    case BoxingFace.breakDim:
+    case BoxingFace.countdown:
+      return Colors.white;
   }
 }
 
