@@ -10,8 +10,11 @@ import "package:shared_preferences/shared_preferences.dart";
 import "../../../core/platform/web_fallback.dart";
 import "../../../core/nutrition/food_log_view.dart";
 import "../../../core/nutrition/ingredient_log.dart";
+import "../../../core/nutrition/open_food_facts.dart";
 import "../../../core/nutrition/quick_add_macros.dart";
 import "add_ingredient_form.dart";
+import "barcode_scan_screen.dart";
+import "capture_mode_sheet.dart";
 import "meal_fold.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -987,6 +990,8 @@ class AddFoodSheet extends ConsumerStatefulWidget {
     required this.onRestaurant,
     this.estimateMacros,
     this.estimateIngredient,
+    this.lookupBarcode,
+    this.barcodeCamera,
   });
 
   final String mealLabel;
@@ -1009,6 +1014,12 @@ class AddFoodSheet extends ConsumerStatefulWidget {
   /// Empty means the signed-in estimate on the server.
   final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
 
+  /// Barcode scan calls this instead of Open Food Facts. Tests pass a stand-in.
+  final Future<BarcodeLookup> Function(String code)? lookupBarcode;
+
+  /// Replaces the camera preview. Tests pass a stand-in.
+  final Widget Function(ValueChanged<String> onCode)? barcodeCamera;
+
   @override
   ConsumerState<AddFoodSheet> createState() => _AddFoodSheetState();
 }
@@ -1016,6 +1027,7 @@ class AddFoodSheet extends ConsumerStatefulWidget {
 class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   int _tab = 0;
   final _seen = <int>{};
+  var _manualMacros = false;
 
   static const _tabs = ["Your meals", "Search", "Take a pic", "Restaurant", "Quick add"];
   static const _tipKeys = ["your-meals", "search", "take-a-pic", "restaurant", "quick-add"];
@@ -1071,6 +1083,51 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     if (item != null && mounted) Navigator.pop(context, LoggedSelection.only(item));
   }
 
+  /// Take a pic asks for a photo of the plate or a barcode. Photo is the
+  /// camera flow this tab already had. A barcode is looked up, confirmed,
+  /// and logged through the same pop this sheet uses for a typed food.
+  Future<void> _openCaptureMode() async {
+    final mode = await showModalBottomSheet<CaptureMode>(
+      context: context,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => const CaptureModeSheet(),
+    );
+    if (!mounted || mode == null) return;
+    if (mode == CaptureMode.photo) {
+      await _finish(widget.onSnap);
+      return;
+    }
+    final outcome = await Navigator.of(context).push<BarcodeScanOutcome>(
+      MaterialPageRoute(
+        builder: (_) => BarcodeScanScreen(
+          mealLabel: widget.mealLabel,
+          lookup: widget.lookupBarcode ?? lookupOpenFoodFacts,
+          camera: widget.barcodeCamera,
+        ),
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    final item = outcome.item;
+    if (item != null) {
+      Navigator.pop(context, LoggedSelection.only(item));
+      return;
+    }
+    if (outcome.takePhoto) {
+      await _finish(widget.onSnap);
+      return;
+    }
+    if (outcome.enterManually) {
+      setState(() {
+        _manualMacros = true;
+        _tab = 4;
+      });
+      _tip(4);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -1085,27 +1142,28 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
               child: Text("Add to ${widget.mealLabel}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.txt)),
             ),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (var i = 0; i < _tabs.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
+            _FadingChipRow(
+              id: "food-mode-chips",
+              children: [
+                for (var i = 0; i < _tabs.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
                         label: Text(_tabs[i]),
                         selected: _tab == i,
                         onSelected: (_) => _select(i),
                         selectedColor: AppColors.txt,
                         backgroundColor: AppColors.bg,
+                        checkmarkColor: AppColors.bg,
+                        color: WidgetStateProperty.resolveWith((states) {
+                          if (states.contains(WidgetState.selected)) return AppColors.txt;
+                          return AppColors.bg;
+                        }),
                         labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
                         side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
                       ),
-                    ),
-                ],
-              ),
+                  ),
+              ],
             ),
             const SizedBox(height: 8),
             Expanded(child: _body()),
@@ -1122,13 +1180,14 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
         final meals = [...ref.watch(mealCatalogProvider), ...ref.watch(customMealsProvider)];
         return _FoodSearchSheet(meals: meals, myFoods: widget.myFoods);
       case 2:
-        return _TakePicTab(onPressed: () => _finish(widget.onSnap));
+        return _TakePicTab(onPressed: _openCaptureMode);
       case 3:
         return _TakePicTab(label: "Find a restaurant", onPressed: () => _finish(widget.onRestaurant));
       case 4:
         return _QuickAddSheet(
           estimateMacros: widget.estimateMacros,
           estimateIngredient: widget.estimateIngredient,
+          startOnMacros: _manualMacros,
         );
       default:
         return ListView(
@@ -1465,11 +1524,102 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
   }
 }
 
+/// One horizontal line of chips. A fade on the right edge means more
+/// chips are past the screen, and it goes away once the row is scrolled
+/// to the end.
+class _FadingChipRow extends StatefulWidget {
+  const _FadingChipRow({required this.id, required this.children});
+
+  final String id;
+  final List<Widget> children;
+
+  @override
+  State<_FadingChipRow> createState() => _FadingChipRowState();
+}
+
+class _FadingChipRowState extends State<_FadingChipRow> {
+  final _controller = ScrollController();
+  var _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_sync);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_sync);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted || !_controller.hasClients) return;
+    final position = _controller.position;
+    final more = position.maxScrollExtent - position.pixels > 2;
+    if (more != _more) setState(() => _more = more);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            key: Key(widget.id),
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: widget.children),
+          ),
+          if (_more)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 36,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: Key("${widget.id}-fade"),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [AppColors.card.withValues(alpha: 0), AppColors.card],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _labeled(String label, Widget field) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+      const SizedBox(height: 4),
+      field,
+    ],
+  );
+}
+
 class _QuickAddSheet extends StatefulWidget {
-  const _QuickAddSheet({this.estimateMacros, this.estimateIngredient});
+  const _QuickAddSheet({this.estimateMacros, this.estimateIngredient, this.startOnMacros = false});
 
   final Future<Map<String, dynamic>> Function(String name, int calories)? estimateMacros;
   final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
+
+  /// When true, the name, calories, protein, carbs, and fat boxes are showing
+  /// and empty. Used when a barcode was not found.
+  final bool startOnMacros;
 
   @override
   State<_QuickAddSheet> createState() => _QuickAddSheetState();
@@ -1486,6 +1636,12 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
   bool _review = false;
   bool _ingredient = true;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startOnMacros) _ingredient = false;
+  }
 
   @override
   void dispose() {
@@ -1602,21 +1758,28 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
 
   Widget _modeChips() {
     Widget chip(String label, bool selected, VoidCallback onTap) {
-      return ChoiceChip(
-        key: Key(label == "Add ingredient" ? "add-ingredient-mode" : "quick-add-mode"),
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
-        selectedColor: AppColors.txt,
-        backgroundColor: AppColors.bg,
-        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
-        side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          key: Key(label == "Add ingredient" ? "add-ingredient-mode" : "quick-add-mode"),
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onTap(),
+          selectedColor: AppColors.txt,
+          backgroundColor: AppColors.bg,
+          checkmarkColor: AppColors.bg,
+          color: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return AppColors.txt;
+            return AppColors.bg;
+          }),
+          labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
+          side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
+        ),
       );
     }
 
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+    return _FadingChipRow(
+      id: "quick-add-mode-row",
       children: [
         chip("Quick add", !_ingredient, () => setState(() => _ingredient = false)),
         chip("Add ingredient", _ingredient, () => setState(() => _ingredient = true)),
@@ -1658,17 +1821,18 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AppField(kind: FieldKind.name, controller: _name, placeholder: "Name"),
+                _labeled("Name", AppField(kind: FieldKind.name, controller: _name, placeholder: "Name")),
                 const SizedBox(height: 8),
-                AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number),
+                _labeled("Calories", AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number)),
                 const SizedBox(height: 8),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Protein (g)", AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                     const SizedBox(width: 6),
-                    Expanded(child: AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Carbs (g)", AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                     const SizedBox(width: 6),
-                    Expanded(child: AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+                    Expanded(child: _labeled("Fat (g)", AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
                   ],
                 ),
               ],

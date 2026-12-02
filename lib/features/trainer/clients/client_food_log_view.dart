@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
 import "../../../core/nutrition/food_log_view.dart";
+import "../../../core/nutrition/ingredient_log.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/widgets/widgets.dart";
@@ -130,7 +131,8 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final qty = "${fmtQty(item.qty)}${item.unit.isEmpty ? "" : " ${item.unit}"}";
+    final unit = item.unit.trim().isEmpty ? "" : " ${ingredientUnitLabel(item.unit.trim().toLowerCase())}";
+    final qty = "${fmtQty(item.qty)}$unit";
     final estimated = foodLogEntryIsEstimated(item);
     return Padding(
       padding: const EdgeInsets.only(top: 8),

@@ -6,11 +6,35 @@ import "quick_add_macros.dart";
 const ingredientEstimateFailedMessage =
     "Couldn't estimate the missing numbers. You can still log this. Anything left blank is saved as 0.";
 
-/// Units a client can pick for one ingredient.
-const ingredientUnits = ["oz", "g", "whole", "cup", "tbsp", "tsp", "slice"];
+/// Units a client can pick for one ingredient. Older logs may still say
+/// "g" or "whole". Grams stay on the menu only while that line is edited.
+/// "whole" is the older name for a count and is shown as quantity.
+const ingredientUnits = ["oz", "quantity", "cup", "tsp", "tbsp", "slice"];
 
-/// Whole is a count, such as 2 peaches. The other units are kitchen measures.
-String ingredientUnitLabel(String unit) => unit == "whole" ? "whole" : unit;
+/// Short names that fit the closed menu. "g" is only for an older line.
+/// A saved "whole" reads as quantity, which is a count of items.
+String ingredientUnitLabel(String unit) => switch (unit) {
+  "oz" => "oz",
+  "whole" || "quantity" => "quantity",
+  "cup" => "cup",
+  "tsp" => "tsp",
+  "tbsp" => "tbsp",
+  "slice" => "slice",
+  "g" => "g",
+  _ => unit,
+};
+
+/// Menu value for a saved unit. A line stored as "whole" selects quantity.
+String ingredientUnitChoice(String unit) {
+  if (unit == "whole" || unit == "quantity") return "quantity";
+  if (ingredientUnits.contains(unit) || unit == "g") return unit;
+  return "oz";
+}
+
+/// The estimate already treats "whole" as a count of items. Quantity is
+/// that same count, so the request keeps the word the estimate knows.
+String ingredientEstimateUnit(String unit) =>
+    unit == "quantity" || unit == "whole" ? "whole" : unit;
 
 /// Calories from protein, carbs, and fat: 4, 4, and 9 per gram.
 /// Fiber is tracked beside these and is not part of this sum.
@@ -167,7 +191,7 @@ class IngredientLine {
     );
   }
 
-  String get label => "$name · ${formatQuickAddGrams(qty)} $unit";
+  String get label => "$name · ${formatQuickAddGrams(qty)} ${ingredientUnitLabel(unit)}";
 
   FoodLogItem toFoodLogItem({required String idSuffix}) {
     return FoodLogItem(
@@ -297,7 +321,7 @@ String customIngredientTitle(FoodLogItem line) {
   if (!isCustomIngredientLog(line)) return line.name;
   final unit = line.unit.trim().toLowerCase();
   if (unit.isEmpty || unit == "serving" || unit == "plate" || unit == "meal") return line.name;
-  return "${line.name} · ${formatQuickAddGrams(line.qty)} $unit";
+  return "${line.name} · ${formatQuickAddGrams(line.qty)} ${ingredientUnitLabel(unit)}";
 }
 
 /// One saved meal logged at the quantities on each line.

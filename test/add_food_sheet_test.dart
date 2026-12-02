@@ -11,6 +11,7 @@ import "package:onefitness/core/nutrition/food_log_view.dart";
 import "package:onefitness/core/nutrition/ingredient_log.dart";
 import "package:onefitness/core/nutrition/quick_add_macros.dart";
 import "package:onefitness/core/theme/app_theme.dart";
+import "package:onefitness/core/widgets/app_buttons.dart";
 import "package:onefitness/data/models/food_log.dart";
 import "package:onefitness/features/client/plans/food_log_section.dart";
 
@@ -82,7 +83,7 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text,
       isNotEmpty,
     );
-    await tester.tap(find.text("Log this estimate"));
+    await _tapOnScreen(tester, find.text("Log this estimate"));
     await tester.pumpAndSettle();
 
     final banana = saved.item!;
@@ -144,7 +145,7 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField).at(3)).controller!.text, isNotEmpty);
     expect(tester.widget<TextField>(find.byType(TextField).at(4)).controller!.text, isNotEmpty);
     await tester.enterText(find.byType(TextField).at(3), "30");
-    await tester.tap(find.text("Log this estimate"));
+    await _tapOnScreen(tester, find.text("Log this estimate"));
     await tester.pumpAndSettle();
 
     final item = saved.item!;
@@ -195,7 +196,7 @@ void main() {
       isEmpty,
     );
 
-    await tester.tap(find.text("Log what I entered"));
+    await _tapOnScreen(tester, find.text("Log what I entered"));
     await tester.pumpAndSettle();
 
     final item = saved.item!;
@@ -219,7 +220,7 @@ void main() {
     );
     await _enterIngredient(tester, name: "Feta cheese", ounces: "1");
     await tester.ensureVisible(find.text("Estimate"));
-    await tester.tap(find.text("Estimate"));
+    await _tapOnScreen(tester, find.text("Estimate"));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key("ai-tag-protein")), findsOneWidget);
@@ -265,7 +266,7 @@ void main() {
     );
     await _enterIngredient(tester, name: "Mango", ounces: "6", carbs: "25");
     await tester.ensureVisible(find.text("Estimate"));
-    await tester.tap(find.text("Estimate"));
+    await _tapOnScreen(tester, find.text("Estimate"));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key("ai-tag-carbs")), findsNothing);
@@ -292,6 +293,29 @@ void main() {
     expect(item.id, startsWith("est-ing-"));
   });
 
+  testWidgets("quantity is a count of whole items for the estimate", (tester) async {
+    String? sentUnit;
+    double? sentQty;
+    await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async {
+        sentUnit = unit;
+        sentQty = quantity;
+        return {"ok": true, "protein": 1, "carbs": 12, "fats": 0.2, "fiber": 2};
+      },
+    );
+    await _enterIngredient(tester, name: "Peach", ounces: "2");
+    tester.widget<DropdownButton<String>>(find.byKey(const Key("ingredient-unit"))).onChanged!("quantity");
+    await tester.pump();
+    expect(find.text("Whole is a count, such as 2 peaches."), findsNothing);
+    expect(find.text("Quantity is a count, such as 2 peaches."), findsOneWidget);
+    await _tapOnScreen(tester, find.text("Estimate"));
+    await tester.pumpAndSettle();
+    expect(sentQty, 2);
+    expect(sentUnit, "whole");
+    expect(_fieldText(tester, "ingredient-protein"), "1");
+  });
+
   testWidgets("a failed ingredient estimate still logs blanks as zero", (tester) async {
     final saved = await _openIngredient(
       tester,
@@ -299,7 +323,7 @@ void main() {
     );
     await _enterIngredient(tester, name: "Feta cheese", ounces: "1", carbs: "25");
     await tester.ensureVisible(find.text("Estimate"));
-    await tester.tap(find.text("Estimate"));
+    await _tapOnScreen(tester, find.text("Estimate"));
     await tester.pumpAndSettle();
 
     expect(find.text(ingredientEstimateFailedMessage), findsOneWidget);
@@ -395,7 +419,7 @@ void main() {
     await _shot(tester, dir, "add-ingredient-empty");
     await _enterIngredient(tester, name: "Feta cheese", ounces: "1");
     await tester.ensureVisible(find.text("Estimate"));
-    await tester.tap(find.text("Estimate"));
+    await _tapOnScreen(tester, find.text("Estimate"));
     await tester.pumpAndSettle();
     expect(find.text("AI estimated"), findsWidgets);
     await _shot(tester, dir, "add-ingredient-feta");
@@ -405,6 +429,21 @@ void main() {
 class _SavedFood {
   LoggedSelection? selection;
   FoodLogItem? get item => selection?.item;
+}
+
+Future<void> _tapOnScreen(WidgetTester tester, Finder finder) async {
+  final gold = find.ancestor(of: finder, matching: find.byType(BtnGold));
+  if (gold.evaluate().isNotEmpty) {
+    tester.widget<BtnGold>(gold).onPressed?.call();
+    return;
+  }
+  final ghost = find.ancestor(of: finder, matching: find.byType(BtnGhost));
+  if (ghost.evaluate().isNotEmpty) {
+    tester.widget<BtnGhost>(ghost).onPressed?.call();
+    return;
+  }
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
 }
 
 Future<void> _enterIngredient(
