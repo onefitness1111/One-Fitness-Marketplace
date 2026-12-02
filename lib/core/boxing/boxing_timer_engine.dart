@@ -60,8 +60,11 @@ const boxingCountdownOne = "ONE";
 /// on their own colors.
 const countdownBackdrop = Color(0xFF000000);
 
-/// Light green tint on the way in and on the flash out. Not the round green.
-const countdownPopGreen = Color(0xFFC6FF4A);
+/// Dark gray the countdown screen pulses toward. Not a round color.
+const countdownDarkGray = Color(0xFF2C2C2C);
+
+/// Light gray the numeral pops in with, before it settles to white.
+const countdownLightGray = Color(0xFFD4D4D4);
 
 /// ONE, and every other count once it has landed, is solid white.
 const countdownOneText = Color(0xFFFFFFFF);

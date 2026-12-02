@@ -11,6 +11,7 @@ class CountdownPose {
     required this.scaleY,
     required this.rotation,
     required this.color,
+    required this.background,
     required this.opacity,
   });
 
@@ -18,23 +19,25 @@ class CountdownPose {
   final double scaleY;
   final double rotation;
   final Color color;
+  final Color background;
   final double opacity;
 }
 
 double _mix(double a, double b, double t) => a + (b - a) * t.clamp(0.0, 1.0);
 
-/// Pop, overshoot, wobble, hold white, then a green squash before the next beat.
-/// The same curve is used for 5, 4, 3, 2, and ONE.
+/// Pop, overshoot, wobble, hold white, then a gray flash and squash.
+/// Black, gray, and white only. The same curve is used for 5, 4, 3, 2, and ONE.
 CountdownPose countdownPoseAt(double t) {
   final u = t.clamp(0.0, 1.0);
   if (u < 0.18) {
-    final p = Curves.easeOut.transform(u / 0.18);
+    final p = Curves.easeOut.transform((u / 0.18).clamp(0.0, 1.0));
     final colorT = (u / 0.20).clamp(0.0, 1.0);
     return CountdownPose(
       scaleX: _mix(0.60, 1.15, p),
       scaleY: _mix(0.60, 1.15, p),
       rotation: _mix(-0.10, 0.07, p),
-      color: Color.lerp(countdownPopGreen, countdownOneText, colorT)!,
+      color: Color.lerp(countdownLightGray, countdownOneText, colorT)!,
+      background: Color.lerp(countdownDarkGray, countdownBackdrop, colorT)!,
       opacity: 1,
     );
   }
@@ -48,6 +51,7 @@ CountdownPose countdownPoseAt(double t) {
       scaleY: scale,
       rotation: wobble * 0.08,
       color: countdownOneText,
+      background: countdownBackdrop,
       opacity: 1,
     );
   }
@@ -57,15 +61,17 @@ CountdownPose countdownPoseAt(double t) {
       scaleY: 1,
       rotation: 0,
       color: countdownOneText,
+      background: countdownBackdrop,
       opacity: 1,
     );
   }
-  final p = Curves.easeIn.transform((u - 0.82) / 0.18);
+  final p = Curves.easeIn.transform(((u - 0.82) / 0.18).clamp(0.0, 1.0));
   return CountdownPose(
     scaleX: _mix(1, 1.22, p),
     scaleY: _mix(1, 0.08, p),
     rotation: _mix(0, -0.08, p),
-    color: countdownPopGreen,
+    color: Color.lerp(countdownOneText, countdownLightGray, p)!,
+    background: Color.lerp(countdownBackdrop, countdownDarkGray, p)!,
     opacity: (1 - p).clamp(0.0, 1.0),
   );
 }
@@ -79,11 +85,16 @@ class CountdownPop extends StatefulWidget {
     this.paused = false,
     this.frozen = false,
     this.previewT,
+    this.onBackdrop,
   });
 
   final String label;
   final bool paused;
   final bool frozen;
+
+  /// The screen behind the numeral, so it can pulse black to dark gray
+  /// with the same beat. Not used once the round colors take over.
+  final ValueChanged<Color>? onBackdrop;
 
   /// Paint this point on the beat instead of running the clock. For tests.
   final double? previewT;
@@ -100,10 +111,27 @@ class _CountdownPopState extends State<CountdownPop> with SingleTickerProviderSt
 
   bool get _still => widget.frozen || widget.previewT != null;
 
+  bool _backdropQueued = false;
+
+  void _emitBackdrop() {
+    final tell = widget.onBackdrop;
+    if (tell == null || _backdropQueued) return;
+    _backdropQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _backdropQueued = false;
+      if (!mounted) return;
+      tell(countdownPoseAt(_still ? (widget.previewT ?? 0.55) : _beat.value).background);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
-    if (_still) return;
+    _beat.addListener(_emitBackdrop);
+    if (_still) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _emitBackdrop());
+      return;
+    }
     if (!widget.paused) _beat.forward();
   }
 

@@ -53,6 +53,7 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
   bool _closed = false;
   late final PageController _pages = PageController();
   int _page = 0;
+  Color _countBg = countdownBackdrop;
 
   bool get _frozen => widget.preview != null;
 
@@ -147,7 +148,7 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
         if (!didPop && !_frozen) _finish(endedEarly: true);
       },
       child: Scaffold(
-        backgroundColor: frame.background,
+        backgroundColor: frame.giant != null ? _countBg : frame.background,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -181,6 +182,10 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                           label: frame.giant!,
                           paused: frame.paused,
                           frozen: _frozen,
+                          onBackdrop: (color) {
+                            if (!mounted || _countBg == color) return;
+                            setState(() => _countBg = color);
+                          },
                         )
                       : _RoundRing(
                           fill: frame.fill,

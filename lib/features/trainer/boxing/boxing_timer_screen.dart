@@ -46,6 +46,7 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
   late final BoxingTimerRun _run = BoxingTimerRun(day: widget.day, timeUpHoldMs: widget.timeUpHoldMs);
   Timer? _clock;
   bool _closed = false;
+  Color _countBg = countdownBackdrop;
 
   bool get _frozen => widget.preview != null;
 
@@ -110,7 +111,7 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
         if (!didPop && !_frozen) _finish(endedEarly: true);
       },
       child: Scaffold(
-        backgroundColor: frame.background,
+        backgroundColor: frame.giant != null ? _countBg : frame.background,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
@@ -155,6 +156,10 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                           label: frame.giant!,
                           paused: frame.paused,
                           frozen: _frozen,
+                          onBackdrop: (color) {
+                            if (!mounted || _countBg == color) return;
+                            setState(() => _countBg = color);
+                          },
                         )
                       : _RoundRing(
                           fill: frame.fill,

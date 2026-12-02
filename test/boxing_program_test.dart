@@ -161,19 +161,26 @@ void main() {
     expect(identical(programsForCoachSession(client), saved), isTrue);
   });
 
-  test("each countdown beat pops in green, settles white, then squashes out", () {
+  test("each countdown beat pops in gray, settles white, then squashes out", () {
     final entry = countdownPoseAt(0);
     expect(entry.scaleX, closeTo(0.6, 0.02));
-    expect(entry.color, countdownPopGreen);
+    expect(entry.color, countdownLightGray);
+    expect(entry.background, countdownDarkGray);
+    _expectNeutral(entry.color);
+    _expectNeutral(entry.background);
     final peak = countdownPoseAt(0.16);
     expect(peak.scaleX, greaterThan(1.08));
     expect(peak.rotation.abs(), greaterThan(0.02));
+    _expectNeutral(peak.color);
     final hold = countdownPoseAt(0.6);
     expect(hold.color, countdownOneText);
+    expect(hold.background, countdownBackdrop);
     expect(hold.scaleX, closeTo(1, 0.02));
     expect(hold.rotation, 0);
     final exit = countdownPoseAt(0.96);
-    expect(exit.color, countdownPopGreen);
+    expect(exit.color, isNot(countdownOneText));
+    _expectNeutral(exit.color);
+    _expectNeutral(exit.background);
     expect(exit.scaleY, lessThan(0.4));
     expect(exit.opacity, lessThan(0.5));
   });
@@ -289,7 +296,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 140));
     final color = tester.widget<Text>(find.text("3")).style!.color!;
     expect(color, isNot(countdownOneText));
-    await _saveShot(tester, "countdown-pop");
+    _expectNeutral(color);
+    await _saveShot(tester, "countdown-pop-gray");
   });
 
   testWidgets("the timer shows ONE, then green, yellow, red, and the break", (tester) async {
@@ -307,7 +315,7 @@ void main() {
     opening.tick(4000);
     expect(opening.frame.giant, "ONE");
     expect(opening.frame.background, countdownBackdrop);
-    await shot("countdown-one-on-black", opening.frame);
+    await shot("countdown-one-white-settled", opening.frame);
     final one = tester.widget<Text>(find.text("ONE"));
     expect(one.style?.color, countdownOneText);
 
@@ -493,4 +501,12 @@ Future<void> _saveShot(WidgetTester tester, String name) async {
   final dir = Directory("/opt/cursor/artifacts");
   if (!dir.existsSync()) dir.createSync(recursive: true);
   File("${dir.path}/$name.png").writeAsBytesSync(bytes);
+}
+
+void _expectNeutral(Color color) {
+  final red = (color.r * 255).round();
+  final green = (color.g * 255).round();
+  final blue = (color.b * 255).round();
+  expect(red, green);
+  expect(green, blue);
 }
