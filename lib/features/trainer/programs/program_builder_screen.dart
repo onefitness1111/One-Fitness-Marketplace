@@ -1,19 +1,23 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/boxing/boxing_rounds.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/boxing_program.dart";
 import "../../../data/models/exercise_prescription.dart";
 import "../../../data/models/program_day.dart";
 import "../../../data/models/saved_program.dart";
+import "../../../data/providers/boxing_templates_provider.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/widgets/swipe_reveal.dart";
+import "boxing_setup_sheet.dart";
 import "exercise_picker_sheet.dart";
 import "exercise_prescription_editor.dart";
 
@@ -60,6 +64,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   bool _confirmClear = false;
   bool _confirmDeleteDay = false;
   String? _confirmDeleteDayId;
+  String? _roundError;
 
   ProgramDay? get _activeDay {
     final id = _activeDayId;
@@ -93,13 +98,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   }
 
   void _renameDay(String id, String title) => _saveDays(
-    _days
-        .map(
-          (d) => d.id == id
-              ? ProgramDay(id: d.id, title: title, exercises: d.exercises)
-              : d,
-        )
-        .toList(),
+    _days.map((d) => d.id == id ? d.copyWith(title: title) : d).toList(),
   );
 
   void _removeDay(String id) {
@@ -155,17 +154,97 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   }
 
   Future<void> _addExercise() async {
-    final picked = await showExercisePickerSheet(context);
-    if (picked == null) return;
+    final picked = await showExercisePickerSheet(context, boxingToggle: true);
+    if (picked == null || !mounted) return;
+    final day = _activeDay;
+    if (day == null) return;
+    if (day.boxing == null && picked.isBoxingDrill) {
+      setState(() => _roundError = "Tap New boxing program and save the rounds first, then add boxing drills.");
+      return;
+    }
+    if (day.boxing != null) {
+      final message = roundsFitMessage(
+        total: day.boxing!.totalRounds,
+        used: roundsUsed(day.exercises) + 1,
+      );
+      if (message != null) {
+        setState(() => _roundError = message);
+        return;
+      }
+    }
+    setState(() => _roundError = null);
     _updateExercises([
-      ..._activeDay!.exercises,
+      ...day.exercises,
       ExercisePrescription(
         id: _uid(),
         exerciseId: picked.id,
         name: picked.name,
         group: picked.primaryMuscle,
+        rounds: day.boxing == null ? null : 1,
+        boxingDrill: picked.isBoxingDrill,
       ),
     ]);
+  }
+
+  void _setRounds(ExercisePrescription item, int next) {
+    final day = _activeDay;
+    final program = day?.boxing;
+    if (day == null || program == null) return;
+    if (next < 1) {
+      setState(() => _roundError = "Each drill needs at least 1 round.");
+      return;
+    }
+    final others = roundsUsed(day.exercises) - (item.rounds ?? 0);
+    final message = roundsFitMessage(total: program.totalRounds, used: others + next);
+    if (message != null) {
+      setState(() => _roundError = message);
+      return;
+    }
+    setState(() => _roundError = null);
+    _updateItem(item.id, (e) => e.copyWith(rounds: next));
+  }
+
+  Future<List<BoxingTemplate>> _loadTemplates() async {
+    try {
+      final remote = await SupabaseService.loadBoxingTemplates();
+      ref.read(boxingTemplatesProvider.notifier).setAll(remote);
+      return remote;
+    } catch (_) {
+      return ref.read(boxingTemplatesProvider);
+    }
+  }
+
+  Future<String?> _saveTemplate(BoxingTemplate template) async {
+    try {
+      await SupabaseService.upsertBoxingTemplate(template);
+    } catch (_) {
+      return "Couldn't save the template — check your connection and try again.";
+    }
+    ref.read(boxingTemplatesProvider.notifier).upsert(template);
+    return null;
+  }
+
+  /// Writes the boxing setup onto this day of the client's current program.
+  /// It does not create another program.
+  Future<void> _editBoxingProgram() async {
+    final day = _activeDay;
+    if (day == null) return;
+    final result = await showBoxingSetupSheet(
+      context,
+      existing: day.boxing,
+      items: day.exercises,
+      loadTemplates: _loadTemplates,
+      saveTemplate: _saveTemplate,
+    );
+    if (result == null || !mounted) return;
+    final current = _activeDay;
+    if (current == null || current.id != day.id) return;
+    setState(() => _roundError = null);
+    _saveDays(
+      _days
+          .map((d) => d.id == day.id ? d.copyWith(boxing: result.program, exercises: result.items) : d)
+          .toList(),
+    );
   }
 
   void _updateItem(
@@ -308,7 +387,9 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                               ),
                                             ),
                                             Text(
-                                              "${day.exercises.length} exercise${day.exercises.length == 1 ? '' : 's'}",
+                                              day.boxing == null
+                                                  ? "${day.exercises.length} exercise${day.exercises.length == 1 ? '' : 's'}"
+                                                  : "Boxing · ${day.boxing!.totalRounds} rounds · ${day.exercises.length} item${day.exercises.length == 1 ? '' : 's'}",
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: AppColors.mute,
@@ -597,10 +678,19 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                 ],
               ),
             const SizedBox(height: 4),
+            if (activeDay.boxing != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  "Round ${formatBoxingClock(activeDay.boxing!.roundSeconds)} · Break ${formatBoxingClock(activeDay.boxing!.breakSeconds)} · ${roundsUsed(activeDay.exercises)}/${activeDay.boxing!.totalRounds} rounds",
+                  style: TextStyle(fontSize: 13, color: AppColors.mute, fontWeight: FontWeight.w600),
+                ),
+              ),
             if (activeDay.exercises.isEmpty)
               HintBox(
-                text:
-                    'No exercises yet for ${activeDay.title}. Tap "Add exercise" to pull from the library.',
+                text: activeDay.boxing == null
+                    ? 'No exercises yet for ${activeDay.title}. Tap "Add exercise" to pull from the library.'
+                    : 'No drills yet. Tap "Add exercise" and choose gym exercises or boxing drills. Each one takes some of the ${activeDay.boxing!.totalRounds} rounds.',
               ),
             if (activeDay.exercises.isNotEmpty && widget.clientId != null)
               Padding(
@@ -776,6 +866,15 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                         ),
                       ],
                     ),
+                    if (activeDay.boxing != null) ...[
+                      const SizedBox(height: 8),
+                      _RoundsBox(
+                        rounds: ex.rounds ?? 1,
+                        total: activeDay.boxing!.totalRounds,
+                        onChanged: (n) => _setRounds(ex, n),
+                      ),
+                    ],
+                    if (!ex.boxingDrill) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -926,6 +1025,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           ),
                       ],
                     ),
+                    ],
                   ],
                 ),
               );
@@ -933,17 +1033,53 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               return SwipeReveal(onExchange: () => _exchangeExercise(ex), child: card);
               },
             ),
-            BtnGold(
-              full: true,
-              onPressed: _addExercise,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.plus, size: 15),
-                  SizedBox(width: 6),
-                  Text("Add exercise"),
-                ],
+            if (_roundError != null) ...[
+              Text(
+                _roundError!,
+                style: TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.w700, height: 1.35),
               ),
+              const SizedBox(height: 8),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _editBoxingProgram,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.gold,
+                      side: BorderSide(color: AppColors.goldDim),
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        activeDay.boxing == null ? "+ New boxing program" : "Boxing setup",
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BtnGold(
+                    full: true,
+                    onPressed: _addExercise,
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.plus, size: 15),
+                          SizedBox(width: 6),
+                          Text("Add exercise"),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1361,4 +1497,39 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
 
 extension _FirstOrElse<T> on Iterable<T> {
   T? firstOrElse(T? fallback) => isNotEmpty ? first : fallback;
+}
+
+/// "[ 5 ] / 15 rounds" — the coach's allocation for one drill or exercise.
+class _RoundsBox extends StatelessWidget {
+  const _RoundsBox({required this.rounds, required this.total, required this.onChanged});
+
+  final int rounds;
+  final int total;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text("Rounds", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 64,
+          child: MiniField(
+            kind: FieldKind.integer,
+            label: "",
+            value: "$rounds",
+            ph: "1",
+            onChange: (v) {
+              final n = int.tryParse(v);
+              if (n == null) return;
+              onChanged(n);
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text("/ $total rounds", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+      ],
+    );
+  }
 }

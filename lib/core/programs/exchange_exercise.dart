@@ -41,6 +41,8 @@ List<ProgramDay> exchangeExerciseOnDay({
                   supersetId: exercise.supersetId,
                   clientNoteText: exercise.clientNoteText,
                   clientNoteAt: exercise.clientNoteAt,
+                  rounds: exercise.rounds,
+                  boxingDrill: false,
                 ),
           ],
         ),

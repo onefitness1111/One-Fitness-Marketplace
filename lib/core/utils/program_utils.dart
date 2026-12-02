@@ -308,9 +308,18 @@ class WorkoutHistorySet {
 }
 
 class WorkoutHistoryExercise {
-  const WorkoutHistoryExercise({required this.name, required this.sets});
+  const WorkoutHistoryExercise({
+    required this.name,
+    required this.sets,
+    this.roundsPlanned,
+    this.roundsCompleted,
+  });
   final String name;
   final List<WorkoutHistorySet> sets;
+
+  /// Set together on a boxing log. Null on a gym log.
+  final int? roundsPlanned;
+  final int? roundsCompleted;
 }
 
 class WorkoutHistoryCard {
@@ -330,6 +339,7 @@ class WorkoutHistoryCard {
     required this.pr,
     required this.exercises,
     this.coachComment,
+    this.roundsLogged,
   });
   final String id;
   final String dayId;
@@ -346,6 +356,10 @@ class WorkoutHistoryCard {
   final bool pr;
   final List<WorkoutHistoryExercise> exercises;
   final String? coachComment;
+
+  /// Total rounds finished, when this card is a boxing session.
+  /// Null on a gym session so the set-and-volume line stays as it is.
+  final int? roundsLogged;
 
   String get who => loggedBy == "coach"
       ? (loggedByName != null && loggedByName!.trim().isNotEmpty ? loggedByName!.trim() : "Coach")
@@ -460,9 +474,22 @@ List<WorkoutHistoryCard> workoutHistory(ClientRecord client) {
         if (best > 0 && (s.completedWeight ?? 0) > best) pr = true;
         sets.add(line);
       }
-      if (sets.isNotEmpty) exercises.add(WorkoutHistoryExercise(name: ex.name, sets: sets));
+      if (ex.roundsPlanned != null) {
+        exercises.add(WorkoutHistoryExercise(
+          name: ex.name,
+          sets: sets,
+          roundsPlanned: ex.roundsPlanned,
+          roundsCompleted: ex.roundsCompleted ?? 0,
+        ));
+      } else if (sets.isNotEmpty) {
+        exercises.add(WorkoutHistoryExercise(name: ex.name, sets: sets));
+      }
     }
     final setCount = exercises.fold<int>(0, (n, e) => n + e.sets.length);
+    final boxing = log.exercises.any((e) => e.roundsPlanned != null);
+    final roundsLogged = boxing
+        ? log.exercises.fold<int>(0, (n, e) => n + (e.roundsCompleted ?? 0))
+        : null;
     final cycle = cycleByProgram[log.programId] ?? const <String>{};
     cards.add(WorkoutHistoryCard(
       id: log.id,
@@ -480,6 +507,7 @@ List<WorkoutHistoryCard> workoutHistory(ClientRecord client) {
       pr: pr,
       exercises: exercises,
       coachComment: log.coachComment,
+      roundsLogged: roundsLogged,
     ));
   }
   cards.sort((a, b) => b.loggedAt.compareTo(a.loggedAt));

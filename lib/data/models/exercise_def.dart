@@ -14,6 +14,8 @@ class ExerciseDef {
     this.videoName,
     this.photoPath,
     this.photoName,
+    this.library = "gym",
+    this.description,
   });
 
   final String id;
@@ -41,6 +43,16 @@ class ExerciseDef {
   /// A picture, not a video. Null until a coach or the owner adds one.
   final String? photoPath;
   final String? photoName;
+
+  /// "gym" for the strength library. "boxing" for a boxing drill.
+  /// Missing on older rows, which are gym exercises.
+  final String library;
+
+  /// Boxing drills are a title and a description. Gym exercises leave this
+  /// empty and keep using setup, cues, and notes.
+  final String? description;
+
+  bool get isBoxingDrill => library == "boxing";
 
   bool get hasPhoto => (photoPath ?? "").isNotEmpty;
 

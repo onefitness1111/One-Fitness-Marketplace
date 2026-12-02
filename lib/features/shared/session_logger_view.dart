@@ -3,6 +3,9 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "dart:async";
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../../core/boxing/boxing_session.dart";
+import "../../core/boxing/boxing_timer_engine.dart";
+import "../trainer/boxing/boxing_timer_screen.dart";
 import "../../core/live_log/live_log_store.dart";
 import "../../core/live_log/current_live_day.dart";
 import "../../core/motion/pr_bus.dart";
@@ -70,7 +73,13 @@ class SessionLoggerView extends StatefulWidget {
     this.initialFocusIndex = 0,
     this.onFocusIndex,
     this.onEnded,
+    this.offerBoxingTimer = false,
   });
+
+  /// Coach schedule, today only. A day with a boxing program opens the
+  /// round timer instead of the set grid. Other days are unchanged, and
+  /// this does not mark attendance.
+  final bool offerBoxingTimer;
 
   /// Called after "End workout" closes the live marker (e.g. so the coach's
   /// Watch live page can go back to the dashboard).
@@ -166,6 +175,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   /// first set this phone actually logs.
   String? _pendingLiveDayId;
   bool _ending = false;
+  bool _timerOffered = false;
 
   @override
   void initState() {
@@ -184,6 +194,65 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       });
     }
     unawaited(_loadViewPref());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerSingleBoxingDay());
+  }
+
+  /// One boxing day and nothing else: starting the session opens the timer.
+  /// A split with other days waits for the coach to choose.
+  void _offerSingleBoxingDay() {
+    if (!mounted || !widget.offerBoxingTimer || _timerOffered || widget.initialDayId != null) return;
+    final programs = programsForCoachSession(widget.client);
+    if (programs.isEmpty) return;
+    final days = programs.first.programDays;
+    if (days.length == 1 && days.first.boxing != null && expandBoxingSteps(days.first).isNotEmpty) {
+      _timerOffered = true;
+      _openBoxingTimer(days.first, programs.first);
+    }
+  }
+
+  Future<void> _openBoxingTimer(ProgramDay day, SavedProgram prog) async {
+    if (expandBoxingSteps(day).isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Add at least one drill with rounds before starting the timer."),
+      ));
+      return;
+    }
+    final result = await Navigator.of(context).push<BoxingTimerResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => BoxingTimerScreen(day: day),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final entry = boxingSessionLog(
+      id: "boxing-${DateTime.now().microsecondsSinceEpoch}",
+      date: isoToday(),
+      programId: prog.id,
+      programName: prog.name,
+      day: day,
+      roundsCompleted: result.roundsCompleted,
+      loggedBy: widget.loggedBy,
+      loggedByName: widget.loggedByName,
+      loggedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(entry);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Couldn't save the rounds — check your connection and try again."),
+      ));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _finished = entry;
+      _saved = true;
+      _sessionStarted = false;
+    });
   }
 
   @override
@@ -665,9 +734,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   @override
   Widget build(BuildContext context) {
     final client = widget.client;
-    final programs = client.savedPrograms
-        .where((p) => p.status == "active")
-        .toList();
+    final programs = widget.offerBoxingTimer
+        ? programsForCoachSession(client)
+        : client.savedPrograms.where((p) => p.status == "active").toList();
 
     if (programs.isEmpty) {
       return Padding(
@@ -877,7 +946,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      "$exCount exercise${exCount != 1 ? 's' : ''}",
+                                      d.boxing == null
+                                          ? "$exCount exercise${exCount != 1 ? 's' : ''}"
+                                          : "Boxing · ${d.boxing!.totalRounds} rounds · $exCount item${exCount == 1 ? '' : 's'}",
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: AppColors.mute,
@@ -901,7 +972,13 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                               ),
                               const SizedBox(width: 10),
                               ElevatedButton(
-                                onPressed: () => _startDay(d.id),
+                                onPressed: () {
+                                  if (widget.offerBoxingTimer && d.boxing != null) {
+                                    _openBoxingTimer(d, prog);
+                                    return;
+                                  }
+                                  _startDay(d.id);
+                                },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.gold,
                                   foregroundColor: AppColors.onGold,
@@ -915,7 +992,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                   ),
                                 ),
                                 child: Text(
-                                  d.suggested ? "Start" : "Start workout",
+                                  d.suggested
+                                      ? "Start"
+                                      : (widget.offerBoxingTimer && d.boxing != null ? "Start timer" : "Start workout"),
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,

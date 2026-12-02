@@ -1,0 +1,377 @@
+import "dart:ui";
+
+import "../../data/models/boxing_program.dart";
+import "../../data/models/exercise_prescription.dart";
+import "../../data/models/program_day.dart";
+
+/// One work round in order. [programRound] counts across the whole program
+/// ("Round 3 of 15"), not inside the drill.
+class BoxingRoundStep {
+  const BoxingRoundStep({
+    required this.itemId,
+    required this.name,
+    required this.programRound,
+    required this.programTotal,
+  });
+
+  final String itemId;
+  final String name;
+  final int programRound;
+  final int programTotal;
+}
+
+List<BoxingRoundStep> expandBoxingSteps(ProgramDay day) {
+  final program = day.boxing;
+  if (program == null) return const [];
+  final steps = <BoxingRoundStep>[];
+  var number = 0;
+  for (final item in day.exercises) {
+    final rounds = item.rounds ?? 0;
+    for (var i = 0; i < rounds; i++) {
+      number += 1;
+      steps.add(BoxingRoundStep(
+        itemId: item.id,
+        name: item.name,
+        programRound: number,
+        programTotal: program.totalRounds,
+      ));
+    }
+  }
+  return steps;
+}
+
+enum BoxingPhase { countdown, work, timeUp, breakTime, done }
+
+enum BoxingCue { tick, bell, warning }
+
+enum BoxingFace { green, yellow, flashYellow, flashRed, red, breakDim, countdown }
+
+/// Bright colors used only on the boxing timer. The rest of the app stays
+/// black, gray, white, and gold.
+const boxingGreen = Color(0xFF00E05A);
+const boxingYellow = Color(0xFFFFD400);
+const boxingRed = Color(0xFFFF2D2D);
+const boxingBreak = Color(0xFF2A3544);
+
+const countdownColors = <int, Color>{
+  5: Color(0xFF00E5FF),
+  4: Color(0xFF39FF14),
+  3: Color(0xFFFFEA00),
+  2: Color(0xFFFF9100),
+  1: Color(0xFFFF1744),
+};
+
+/// The word shown for the last count. It is the brand, not the digit 1.
+const boxingCountdownOne = "ONE";
+
+String countdownLabel(int number) => number == 1 ? boxingCountdownOne : "$number";
+
+class BoxingTimerFrame {
+  const BoxingTimerFrame({
+    required this.face,
+    required this.background,
+    required this.headline,
+    required this.clock,
+    required this.fill,
+    required this.paused,
+    this.giant,
+    this.nextLine,
+    this.countdownNumber,
+  });
+
+  final BoxingFace face;
+  final Color background;
+  final String headline;
+  final String clock;
+
+  /// 1 is a full ring. 0 is empty.
+  final double fill;
+  final bool paused;
+
+  /// The huge countdown figure. Null during a round or a break.
+  final String? giant;
+  final String? nextLine;
+  final int? countdownNumber;
+
+  bool get showRing => giant == null;
+}
+
+class BoxingTimerRun {
+  BoxingTimerRun({
+    required this.day,
+    this.timeUpHoldMs = 800,
+  }) : steps = expandBoxingSteps(day) {
+    if (steps.isEmpty || day.boxing == null) {
+      phase = BoxingPhase.done;
+    }
+  }
+
+  final ProgramDay day;
+  final List<BoxingRoundStep> steps;
+
+  /// How long the screen stays solid red when a round hits zero, so
+  /// "time's up" is visible before the break.
+  final int timeUpHoldMs;
+
+  int stepIndex = 0;
+  BoxingPhase phase = BoxingPhase.countdown;
+  int countdownNumber = 5;
+  int remainingMs = 1000;
+  bool paused = false;
+  final Map<String, int> completed = {};
+  bool _warned = false;
+
+  BoxingProgram? get program => day.boxing;
+
+  bool get isDone => phase == BoxingPhase.done;
+
+  /// The opening beep for "5".
+  List<BoxingCue> start() {
+    if (phase == BoxingPhase.done) return const [];
+    return const [BoxingCue.tick];
+  }
+
+  void togglePause() {
+    if (phase == BoxingPhase.done) return;
+    paused = !paused;
+  }
+
+  /// Advance [dtMs]. Large jumps still cross 10 seconds, the end of a
+  /// count, and the end of a round in order.
+  List<BoxingCue> tick(int dtMs) {
+    if (paused || phase == BoxingPhase.done || dtMs <= 0) return const [];
+    final cues = <BoxingCue>[];
+    var left = dtMs;
+    var guard = 0;
+    while (left > 0 && phase != BoxingPhase.done && guard < 20000) {
+      guard += 1;
+      if (left < remainingMs) {
+        final before = remainingMs;
+        remainingMs -= left;
+        if (phase == BoxingPhase.work) _maybeWarn(before, remainingMs, cues);
+        left = 0;
+      } else {
+        final before = remainingMs;
+        left -= remainingMs;
+        remainingMs = 0;
+        if (phase == BoxingPhase.work) _maybeWarn(before, 0, cues);
+        _advance(cues);
+      }
+    }
+    return cues;
+  }
+
+  /// Countdown: start the round now.
+  /// Work: drop this round (it does not count) and move on.
+  /// Break: go to the next countdown.
+  List<BoxingCue> skip() {
+    if (phase == BoxingPhase.done) return const [];
+    final cues = <BoxingCue>[];
+    if (phase == BoxingPhase.countdown) {
+      if (countdownNumber != 1) cues.add(BoxingCue.bell);
+      phase = BoxingPhase.work;
+      remainingMs = _roundMs;
+      _warned = false;
+      paused = false;
+      return cues;
+    }
+    if (phase == BoxingPhase.timeUp) {
+      _leaveTimeUp(cues);
+      return cues;
+    }
+    if (phase == BoxingPhase.work) {
+      cues.add(BoxingCue.bell);
+      _leaveRound(cues, countIt: false);
+      return cues;
+    }
+    if (phase == BoxingPhase.breakTime) {
+      _beginNextCountdown(cues);
+      return cues;
+    }
+    return cues;
+  }
+
+  void end() {
+    phase = BoxingPhase.done;
+    paused = false;
+    remainingMs = 0;
+  }
+
+  BoxingTimerFrame get frame => frameFor(this);
+
+  int get _roundMs => (program?.roundSeconds ?? 1) * 1000;
+
+  int get _breakMs => (program?.breakSeconds ?? 0) * 1000;
+
+  void _maybeWarn(int before, int after, List<BoxingCue> cues) {
+    final roundSeconds = program?.roundSeconds ?? 0;
+    if (_warned || roundSeconds <= 10) return;
+    if (before > 10000 && after <= 10000) {
+      _warned = true;
+      cues.add(BoxingCue.warning);
+    }
+  }
+
+  void _advance(List<BoxingCue> cues) {
+    switch (phase) {
+      case BoxingPhase.countdown:
+        if (countdownNumber > 1) {
+          countdownNumber -= 1;
+          remainingMs = 1000;
+          cues.add(countdownNumber == 1 ? BoxingCue.bell : BoxingCue.tick);
+        } else {
+          phase = BoxingPhase.work;
+          remainingMs = _roundMs;
+          _warned = false;
+        }
+      case BoxingPhase.work:
+        _countCurrentRound();
+        cues.add(BoxingCue.bell);
+        phase = BoxingPhase.timeUp;
+        remainingMs = timeUpHoldMs;
+      case BoxingPhase.timeUp:
+        _leaveTimeUp(cues);
+      case BoxingPhase.breakTime:
+        _beginNextCountdown(cues);
+      case BoxingPhase.done:
+        break;
+    }
+  }
+
+  void _countCurrentRound() {
+    if (stepIndex < 0 || stepIndex >= steps.length) return;
+    final id = steps[stepIndex].itemId;
+    completed[id] = (completed[id] ?? 0) + 1;
+  }
+
+  void _leaveRound(List<BoxingCue> cues, {required bool countIt}) {
+    if (countIt) _countCurrentRound();
+    final hasNext = stepIndex + 1 < steps.length;
+    if (hasNext && _breakMs > 0) {
+      phase = BoxingPhase.breakTime;
+      remainingMs = _breakMs;
+      _warned = false;
+      return;
+    }
+    if (hasNext) {
+      _beginNextCountdown(cues);
+      return;
+    }
+    phase = BoxingPhase.done;
+    remainingMs = 0;
+  }
+
+  void _leaveTimeUp(List<BoxingCue> cues) {
+    final hasNext = stepIndex + 1 < steps.length;
+    if (hasNext && _breakMs > 0) {
+      phase = BoxingPhase.breakTime;
+      remainingMs = _breakMs;
+      return;
+    }
+    if (hasNext) {
+      _beginNextCountdown(cues);
+      return;
+    }
+    phase = BoxingPhase.done;
+    remainingMs = 0;
+  }
+
+  void _beginNextCountdown(List<BoxingCue> cues) {
+    if (stepIndex + 1 >= steps.length) {
+      phase = BoxingPhase.done;
+      remainingMs = 0;
+      return;
+    }
+    stepIndex += 1;
+    phase = BoxingPhase.countdown;
+    countdownNumber = 5;
+    remainingMs = 1000;
+    _warned = false;
+    cues.add(BoxingCue.tick);
+  }
+}
+
+BoxingFace faceFor(BoxingTimerRun run) {
+  if (run.phase == BoxingPhase.done || run.phase == BoxingPhase.timeUp) {
+    return BoxingFace.red;
+  }
+  if (run.phase == BoxingPhase.breakTime) return BoxingFace.breakDim;
+  if (run.phase == BoxingPhase.countdown) return BoxingFace.countdown;
+  final total = run._roundMs;
+  final remaining = run.remainingMs;
+  if (total <= 0 || remaining <= 0) return BoxingFace.red;
+  final fraction = remaining / total;
+  if (fraction <= 0.15) {
+    final elapsed = total - remaining;
+    final zoneStart = (total * 0.85).round();
+    final inZone = elapsed - zoneStart;
+    final red = inZone >= 1500 && ((inZone ~/ 1500) % 2 == 1);
+    return red ? BoxingFace.flashRed : BoxingFace.flashYellow;
+  }
+  if (fraction <= 0.30) return BoxingFace.yellow;
+  return BoxingFace.green;
+}
+
+Color backgroundFor(BoxingTimerRun run) {
+  final face = faceFor(run);
+  switch (face) {
+    case BoxingFace.green:
+      return boxingGreen;
+    case BoxingFace.yellow:
+    case BoxingFace.flashYellow:
+      return boxingYellow;
+    case BoxingFace.flashRed:
+    case BoxingFace.red:
+      return boxingRed;
+    case BoxingFace.breakDim:
+      return boxingBreak;
+    case BoxingFace.countdown:
+      return countdownColors[run.countdownNumber] ?? boxingRed;
+  }
+}
+
+BoxingTimerFrame frameFor(BoxingTimerRun run) {
+  final face = faceFor(run);
+  final step = run.steps.isEmpty
+      ? null
+      : run.steps[run.stepIndex.clamp(0, run.steps.length - 1)];
+  final workHeadline = step == null
+      ? ""
+      : "${step.name}, Round ${step.programRound} of ${step.programTotal}";
+  String? nextLine;
+  if (run.phase == BoxingPhase.breakTime && run.stepIndex + 1 < run.steps.length) {
+    final next = run.steps[run.stepIndex + 1];
+    nextLine = "Next: ${next.name}, Round ${next.programRound}";
+  }
+  final segment = switch (run.phase) {
+    BoxingPhase.countdown => 1000,
+    BoxingPhase.work => run._roundMs,
+    BoxingPhase.timeUp => run.timeUpHoldMs,
+    BoxingPhase.breakTime => run._breakMs,
+    BoxingPhase.done => 1,
+  };
+  final fill = segment <= 0 ? 0.0 : (run.remainingMs / segment).clamp(0.0, 1.0);
+  final giant = run.phase == BoxingPhase.countdown ? countdownLabel(run.countdownNumber) : null;
+  final headline = run.phase == BoxingPhase.breakTime
+      ? (nextLine ?? "Break")
+      : workHeadline;
+  final clock = run.phase == BoxingPhase.countdown
+      ? countdownLabel(run.countdownNumber)
+      : formatTimerRemaining(run.remainingMs);
+  return BoxingTimerFrame(
+    face: face,
+    background: backgroundFor(run),
+    headline: headline,
+    clock: clock,
+    fill: fill,
+    paused: run.paused,
+    giant: giant,
+    nextLine: nextLine,
+    countdownNumber: run.phase == BoxingPhase.countdown ? run.countdownNumber : null,
+  );
+}
+
+/// Planned rounds per item, for a log line even when none were finished.
+Map<String, int> plannedRounds(List<ExercisePrescription> items) => {
+      for (final item in items) item.id: item.rounds ?? 0,
+    };

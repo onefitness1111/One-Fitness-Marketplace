@@ -585,6 +585,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                               emptyProgramText:
                                   "This client doesn't have an active workout program yet.",
                               onSave: (entry) => _saveCoachSession(id, entry),
+                              offerBoxingTimer: _viewDate == isoToday(),
                             ),
                         ],
                       );
