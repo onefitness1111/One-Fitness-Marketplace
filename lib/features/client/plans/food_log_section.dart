@@ -12,6 +12,7 @@ import "../../../core/nutrition/food_log_view.dart";
 import "../../../core/nutrition/ingredient_log.dart";
 import "../../../core/nutrition/quick_add_macros.dart";
 import "add_ingredient_form.dart";
+import "capture_mode_sheet.dart";
 import "meal_fold.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -1071,6 +1072,22 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     if (item != null && mounted) Navigator.pop(context, LoggedSelection.only(item));
   }
 
+  /// Take a pic asks for a photo of the plate or a barcode. Photo is the
+  /// camera flow this tab already had. A barcode choice waits here until
+  /// the scanner logs it through the same path.
+  Future<void> _openCaptureMode() async {
+    final mode = await showModalBottomSheet<CaptureMode>(
+      context: context,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => const CaptureModeSheet(),
+    );
+    if (!mounted || mode != CaptureMode.photo) return;
+    await _finish(widget.onSnap);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -1122,7 +1139,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
         final meals = [...ref.watch(mealCatalogProvider), ...ref.watch(customMealsProvider)];
         return _FoodSearchSheet(meals: meals, myFoods: widget.myFoods);
       case 2:
-        return _TakePicTab(onPressed: () => _finish(widget.onSnap));
+        return _TakePicTab(onPressed: _openCaptureMode);
       case 3:
         return _TakePicTab(label: "Find a restaurant", onPressed: () => _finish(widget.onRestaurant));
       case 4:
