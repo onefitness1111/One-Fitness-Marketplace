@@ -344,6 +344,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           day: _day,
           dayType: _dayType,
           part: FoodLogPart.meals,
+          compact: compact,
         );
       default:
         return const SizedBox.shrink();

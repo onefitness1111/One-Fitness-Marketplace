@@ -160,9 +160,7 @@ abstract final class NutritionLogWidgets {
     meals,
   };
 
-  /// The meal log stays full width. The slots, the add buttons, and the
-  /// logged lines do not fit in half a row.
-  static bool canShareRow(String id) => known.contains(id) && id != meals;
+  static bool canShareRow(String id) => known.contains(id);
 
   static String labelOf(String id) => switch (id) {
     targets => "Training day targets",

@@ -10,6 +10,7 @@ import "package:flutter_test/flutter_test.dart";
 
 import "package:onefitness/core/health/health_stats.dart";
 import "package:onefitness/core/theme/app_colors.dart";
+import "package:onefitness/data/models/food_log.dart";
 import "package:onefitness/data/models/health_display.dart";
 import "package:onefitness/data/models/nutrition_display.dart";
 import "package:onefitness/data/models/widget_board.dart";
@@ -249,6 +250,57 @@ void main() {
       tester,
       find.byKey(const Key("shared-row-targets-budget")),
       "/opt/cursor/artifacts/nutrition-shared-row.png",
+    );
+  });
+
+  testWidgets("the meal log can share a row", (tester) async {
+    tester.view.physicalSize = const Size(360, 2800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: "Inter", brightness: Brightness.dark),
+          home: const Scaffold(body: NutritionTab()),
+        ),
+      ),
+    );
+    await tester.pump();
+    final today = foodLogDate(DateTime.now());
+    container.read(clientRecordProvider.notifier).update(
+      (r) => r.copyWith(
+        nutritionDisplay: const NutritionDisplay(
+          rowPairs: [
+            ["ring", "meals"],
+          ],
+        ),
+        foodLog: r.foodLog.add(
+          today,
+          "breakfast",
+          const FoodLogItem(
+            id: "oats",
+            name: "Oats",
+            qty: 1,
+            unit: "bowl",
+            calories: 420,
+            protein: 15,
+            carbs: 60,
+            fats: 8,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key("shared-row-ring-meals")), findsOneWidget);
+    expect(find.text("420/550"), findsOneWidget);
+    expect(find.byKey(const Key("meal-slot-breakfast")), findsOneWidget);
+    await _saveShot(
+      tester,
+      find.byKey(const Key("shared-row-ring-meals")),
+      "/opt/cursor/artifacts/meal-log-shared-row.png",
     );
   });
 

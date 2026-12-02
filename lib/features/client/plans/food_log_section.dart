@@ -152,7 +152,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
                 ],
               ),
             ),
-          _mealRows(record),
+          _mealRows(record, compact: widget.compact),
         ],
       );
     }
@@ -163,7 +163,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     if (part == FoodLogPart.macros) {
       return AppCard(margin: EdgeInsets.zero, child: _macroBars(record));
     }
-    return _mealRows(record);
+    return _mealRows(record, compact: widget.compact);
   }
 
   Widget _dial(ClientRecord record) {
@@ -188,7 +188,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     );
   }
 
-  Widget _mealRows(ClientRecord record) {
+  Widget _mealRows(ClientRecord record, {required bool compact}) {
     final log = record.foodLog;
     // The old Hide calories switch is gone. Numbers in a meal row stay
     // visible; the client hides the whole meal log instead.
@@ -204,26 +204,43 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
           // which is the slot the log writes to.
           ("snacks", "Snacks & Smoothies", "Snacks"),
         ])
-          _MealRow(
-            label: slot.$2,
-            lines: [
-              ...log.lines(_date, slot.$1),
-              if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
-            ],
-            calories:
-                log.totalsForSlot(_date, slot.$1).calories +
-                (slot.$1 == "snacks"
-                    ? log.totalsForSlot(_date, "smoothies").calories
-                    : 0),
-            budget: _slotCalories(record.nutrition, slot.$1),
-            showCalories: showCalories,
-            onAdd: () => _openAdd(slot.$1, slot.$3),
-            onRemove: (id) {
-              final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
-              final key = inSnacks ? slot.$1 : "smoothies";
-              _save(log.remove(_date, key, id));
-            },
-          ),
+          compact
+              ? _CompactMealSlot(
+                  slot: slot.$1,
+                  label: slot.$2,
+                  lines: [
+                    ...log.lines(_date, slot.$1),
+                    if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
+                  ],
+                  calories:
+                      log.totalsForSlot(_date, slot.$1).calories +
+                      (slot.$1 == "snacks" ? log.totalsForSlot(_date, "smoothies").calories : 0),
+                  budget: _slotCalories(record.nutrition, slot.$1),
+                  onAdd: () => _openAdd(slot.$1, slot.$3),
+                  onRemove: (id) {
+                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
+                    final key = inSnacks ? slot.$1 : "smoothies";
+                    _save(log.remove(_date, key, id));
+                  },
+                )
+              : _MealRow(
+                  label: slot.$2,
+                  lines: [
+                    ...log.lines(_date, slot.$1),
+                    if (slot.$1 == "snacks") ...log.lines(_date, "smoothies"),
+                  ],
+                  calories:
+                      log.totalsForSlot(_date, slot.$1).calories +
+                      (slot.$1 == "snacks" ? log.totalsForSlot(_date, "smoothies").calories : 0),
+                  budget: _slotCalories(record.nutrition, slot.$1),
+                  showCalories: showCalories,
+                  onAdd: () => _openAdd(slot.$1, slot.$3),
+                  onRemove: (id) {
+                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
+                    final key = inSnacks ? slot.$1 : "smoothies";
+                    _save(log.remove(_date, key, id));
+                  },
+                ),
       ],
     );
   }
@@ -829,6 +846,131 @@ class _MealRow extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One meal slot at half width. The name and the calories used sit on
+/// two short lines, with a small + that opens Add food. Tapping the row
+/// opens the logged items so each one can still be removed.
+class _CompactMealSlot extends StatefulWidget {
+  const _CompactMealSlot({
+    required this.slot,
+    required this.label,
+    required this.lines,
+    required this.calories,
+    required this.budget,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final String slot;
+  final String label;
+  final List<FoodLogItem> lines;
+  final int calories;
+  final int? budget;
+  final VoidCallback onAdd;
+  final ValueChanged<String> onRemove;
+
+  @override
+  State<_CompactMealSlot> createState() => _CompactMealSlotState();
+}
+
+class _CompactMealSlotState extends State<_CompactMealSlot> {
+  bool _open = false;
+
+  String get _used {
+    final budget = widget.budget;
+    if (budget == null) return "${widget.calories} kcal";
+    return "${widget.calories}/$budget";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: InkWell(
+                  key: Key("meal-slot-${widget.slot}"),
+                  onTap: () => setState(() => _open = !_open),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, height: 1.15, fontWeight: FontWeight.w800, color: AppColors.txt),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(_used, style: TextStyle(fontSize: 11, height: 1.1, color: AppColors.mute)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                key: Key("meal-add-${widget.slot}"),
+                onTap: widget.onAdd,
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.txt),
+                  ),
+                  child: Icon(Icons.add, size: 16, color: AppColors.txt),
+                ),
+              ),
+            ],
+          ),
+          if (_open) ...[
+            if (widget.lines.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text("Nothing logged", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+              )
+            else
+              for (final line in widget.lines)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          line.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, height: 1.2, color: AppColors.txt),
+                        ),
+                      ),
+                      IconButton(
+                        key: Key("meal-delete-${line.id}"),
+                        onPressed: () => widget.onRemove(line.id),
+                        icon: Icon(Icons.close, size: 16, color: AppColors.mute),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        tooltip: "Remove",
+                      ),
+                    ],
+                  ),
+                ),
+          ],
         ],
       ),
     );

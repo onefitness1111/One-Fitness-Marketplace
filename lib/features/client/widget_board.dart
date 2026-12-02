@@ -7,8 +7,8 @@ import "../../data/models/widget_board.dart";
 /// The client's movable blocks.
 ///
 /// The handle starts a drag. Dropping on the gap between blocks moves one.
-/// Dropping on another block shares the row, unless that block cannot
-/// (the meal log). A press that stays on the block hides it. A shared row
+/// Dropping on another block shares the row. A press that stays on the
+/// block hides it. A shared row
 /// has a Full width control that splits it again.
 class ClientWidgetBoard extends StatelessWidget {
   const ClientWidgetBoard({

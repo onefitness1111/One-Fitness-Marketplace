@@ -153,6 +153,7 @@ void main() {
         },
       });
       expect(refused.rowPairs, [
+        ["meals", "ring"],
         ["targets", "budget"],
       ]);
     },
@@ -450,7 +451,7 @@ void main() {
   );
 
   testWidgets(
-    "dropping one block on another shares the row, and meals stay full width",
+    "dropping one block on another shares the row, including the meal log",
     (tester) async {
       final container = await _pump(tester, size: const Size(400, 3200));
       final from = tester.getCenter(
@@ -490,10 +491,70 @@ void main() {
       await again.up();
       await tester.pumpAndSettle();
       final after = container.read(clientRecordProvider).nutritionDisplay;
-      expect(after.rowPairs.any((pair) => pair.contains("meals")), isFalse);
-      expect(find.byKey(const Key("nutrition-widget-meals")), findsOneWidget);
+      expect(
+        after.rowPairs.any((pair) => pair.contains("meals") && pair.contains("ring")),
+        isTrue,
+      );
+      expect(find.byKey(const Key("shared-row-ring-meals")), findsOneWidget);
+      expect(find.text("0/550"), findsOneWidget);
+      expect(find.byKey(const Key("meal-add-breakfast")), findsOneWidget);
     },
   );
+
+  testWidgets("a half-width meal log lists each slot, opens its foods, and still deletes", (
+    tester,
+  ) async {
+    final container = await _pump(tester, size: const Size(320, 2600));
+    final today = foodLogDate(DateTime.now());
+    container.read(clientRecordProvider.notifier).update(
+      (r) => r.copyWith(
+        nutritionDisplay: const NutritionDisplay(
+          rowPairs: [
+            ["ring", "meals"],
+          ],
+        ),
+        foodLog: r.foodLog.add(
+          today,
+          "breakfast",
+          const FoodLogItem(
+            id: "oats",
+            name: "Oats",
+            qty: 1,
+            unit: "bowl",
+            calories: 420,
+            protein: 15,
+            carbs: 60,
+            fats: 8,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("420/550"), findsOneWidget);
+    expect(find.text("0/700"), findsOneWidget);
+    expect(find.byKey(const Key("meal-slot-snacks")), findsOneWidget);
+    final add = tester.getRect(find.byKey(const Key("meal-add-breakfast")));
+    expect(add.right, lessThanOrEqualTo(320));
+    expect(add.width, greaterThanOrEqualTo(28));
+    expect(find.text("Oats"), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key("meal-slot-breakfast")));
+    await tester.tap(find.byKey(const Key("meal-slot-breakfast")));
+    await tester.pump();
+    expect(find.text("Oats"), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("meal-delete-oats")));
+    await tester.pump();
+    expect(find.text("Oats"), findsNothing);
+    expect(find.text("0/550"), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key("meal-add-lunch")));
+    await tester.tap(find.byKey(const Key("meal-add-lunch")));
+    await tester.pumpAndSettle();
+    expect(find.text("Add to Lunch"), findsOneWidget);
+  });
 
   testWidgets(
     "a coach still sees the food when the client hid the meals block",

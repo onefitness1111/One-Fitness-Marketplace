@@ -138,8 +138,7 @@ BoardChange moveWidgetToGap({
 
 /// Drops [dragged] on [onto]. When both can share a row, they become one
 /// row with [onto] on the left. Otherwise [dragged] moves to the gap above
-/// [onto]. A widget that cannot share a row (the meal log) never becomes
-/// half width.
+/// [onto]. A widget that cannot share a row is moved above [onto] instead.
 BoardChange dropWidgetOnto({
   required List<String> order,
   required List<String> visible,
