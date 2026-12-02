@@ -22,7 +22,6 @@ class AddIngredientForm extends StatefulWidget {
 class AddIngredientFormState extends State<AddIngredientForm> {
   final _name = TextEditingController();
   final _amount = TextEditingController();
-  final _quantity = TextEditingController(text: "1");
   final _p = TextEditingController();
   final _c = TextEditingController();
   final _f = TextEditingController();
@@ -46,7 +45,6 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void dispose() {
     _name.dispose();
     _amount.dispose();
-    _quantity.dispose();
     _p.dispose();
     _c.dispose();
     _f.dispose();
@@ -55,10 +53,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     super.dispose();
   }
 
-  bool get _canAdd =>
-      _name.text.trim().isNotEmpty && readIngredientAmount(_amount.text) != null && readIngredientAmount(_quantity.text) != null;
-
-  double get _portionCount => readIngredientAmount(_quantity.text) ?? 1;
+  bool get _canAdd => _name.text.trim().isNotEmpty && readIngredientAmount(_amount.text) != null;
 
   /// New lines use the kitchen list. An older line measured in grams keeps
   /// "g" on the menu so editing it does not rename the unit.
@@ -75,7 +70,6 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void _clearForm() {
     _name.clear();
     _amount.clear();
-    _quantity.text = "1";
     _p.clear();
     _c.clear();
     _f.clear();
@@ -91,8 +85,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void _commitLine({required bool estimated}) {
     final name = _name.text.trim();
     final amount = readIngredientAmount(_amount.text);
-    final count = readIngredientAmount(_quantity.text);
-    if (name.isEmpty || amount == null || count == null) return;
+    if (name.isEmpty || amount == null) return;
     final per = mergeIngredientMacros(
       protein: readQuickAddMacro(_p.text) ?? 0,
       carbs: readQuickAddMacro(_c.text) ?? 0,
@@ -103,13 +96,13 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     final line = IngredientLine(
       id: _editingId ?? "${DateTime.now().microsecondsSinceEpoch}",
       name: name,
-      qty: amount * count,
+      qty: amount,
       unit: _unit,
-      protein: per.protein * count,
-      carbs: per.carbs * count,
-      fats: per.fats * count,
-      fiber: per.fiber * count,
-      calories: caloriesFromMacros(per.protein * count, per.carbs * count, per.fats * count),
+      protein: per.protein,
+      carbs: per.carbs,
+      fats: per.fats,
+      fiber: per.fiber,
+      calories: caloriesFromMacros(per.protein, per.carbs, per.fats),
       estimated: estimated,
     );
     setState(() {
@@ -146,8 +139,8 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     try {
       final response = await (widget.estimateIngredient ?? _server)(
         _name.text.trim(),
-        readIngredientAmount(_amount.text)! * _portionCount,
-        _unit,
+        readIngredientAmount(_amount.text)!,
+        ingredientEstimateUnit(_unit),
       );
       if (!mounted) return;
       if (response["ok"] != true) {
@@ -159,30 +152,13 @@ class AddIngredientFormState extends State<AddIngredientForm> {
         carbs: carbs,
         fats: fats,
         fiber: fiber,
-        ai: _perAmount(response, _portionCount),
+        ai: response,
       );
       _show(merged);
     } catch (_) {
       if (!mounted) return;
       _fail();
     }
-  }
-
-  Map<String, dynamic> _perAmount(Map<String, dynamic> response, double count) {
-    if (count == 1 || response["ok"] != true) return response;
-    double scale(String key) {
-      final n = (response[key] as num?)?.toDouble();
-      if (n == null || !n.isFinite) return 0;
-      return n / count;
-    }
-
-    return {
-      ...response,
-      "protein": scale("protein"),
-      "carbs": scale("carbs"),
-      "fats": scale("fats"),
-      "fiber": scale("fiber"),
-    };
   }
 
   Future<Map<String, dynamic>> _server(String name, double quantity, String unit) {
@@ -238,8 +214,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
       _editingId = line.id;
       _name.text = line.name;
       _amount.text = formatQuickAddGrams(line.qty);
-      _quantity.text = "1";
-      _unit = _choices.contains(line.unit) ? line.unit : "oz";
+      _unit = ingredientUnitChoice(line.unit);
       _p.text = formatQuickAddGrams(line.protein);
       _c.text = formatQuickAddGrams(line.carbs);
       _f.text = formatQuickAddGrams(line.fats);
@@ -255,9 +230,9 @@ class AddIngredientFormState extends State<AddIngredientForm> {
     final totals = ingredientTotals(_lines);
     final shownCalories = _review || !_needsEstimate
         ? caloriesFromMacros(
-            (readQuickAddMacro(_p.text) ?? 0) * _portionCount,
-            (readQuickAddMacro(_c.text) ?? 0) * _portionCount,
-            (readQuickAddMacro(_f.text) ?? 0) * _portionCount,
+            readQuickAddMacro(_p.text) ?? 0,
+            readQuickAddMacro(_c.text) ?? 0,
+            readQuickAddMacro(_f.text) ?? 0,
           )
         : null;
     return SingleChildScrollView(
@@ -328,22 +303,14 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                       )),
                     ),
                     const SizedBox(width: 8),
-                    _box("Unit", SizedBox(width: 112, child: _unitMenu(context))),
+                    _box("Unit", SizedBox(width: 136, child: _unitMenu(context))),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  "Whole is a count, such as 2 peaches.",
+                  "Quantity is a count, such as 2 peaches.",
                   style: TextStyle(fontSize: 11.5, color: AppColors.mute),
                 ),
-                const SizedBox(height: 8),
-                _box("Quantity", AppField(
-                  key: const Key("ingredient-quantity"),
-                  controller: _quantity,
-                  placeholder: "1",
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setState(() {}),
-                )),
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -293,6 +293,29 @@ void main() {
     expect(item.id, startsWith("est-ing-"));
   });
 
+  testWidgets("quantity is a count of whole items for the estimate", (tester) async {
+    String? sentUnit;
+    double? sentQty;
+    await _openIngredient(
+      tester,
+      estimateIngredient: (name, quantity, unit) async {
+        sentUnit = unit;
+        sentQty = quantity;
+        return {"ok": true, "protein": 1, "carbs": 12, "fats": 0.2, "fiber": 2};
+      },
+    );
+    await _enterIngredient(tester, name: "Peach", ounces: "2");
+    tester.widget<DropdownButton<String>>(find.byKey(const Key("ingredient-unit"))).onChanged!("quantity");
+    await tester.pump();
+    expect(find.text("Whole is a count, such as 2 peaches."), findsNothing);
+    expect(find.text("Quantity is a count, such as 2 peaches."), findsOneWidget);
+    await _tapOnScreen(tester, find.text("Estimate"));
+    await tester.pumpAndSettle();
+    expect(sentQty, 2);
+    expect(sentUnit, "whole");
+    expect(_fieldText(tester, "ingredient-protein"), "1");
+  });
+
   testWidgets("a failed ingredient estimate still logs blanks as zero", (tester) async {
     final saved = await _openIngredient(
       tester,

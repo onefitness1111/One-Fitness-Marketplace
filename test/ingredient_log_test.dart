@@ -174,4 +174,42 @@ void main() {
     expect(log.lines("2026-12-02", "dinner"), hasLength(1));
     expect(log.remove("2026-12-02", "lunch", first.id).myFoods, hasLength(1));
   });
+
+  test("a saved whole line shows as quantity and estimates as a count", () {
+    expect(ingredientUnits, ["oz", "quantity", "cup", "tsp", "tbsp", "slice"]);
+    expect(ingredientUnitLabel("whole"), "quantity");
+    expect(ingredientUnitLabel("quantity"), "quantity");
+    expect(ingredientUnitChoice("whole"), "quantity");
+    expect(ingredientEstimateUnit("quantity"), "whole");
+    expect(ingredientEstimateUnit("whole"), "whole");
+    expect(ingredientEstimateUnit("oz"), "oz");
+
+    final item = foodLogItemFromIngredient(
+      name: "Peach",
+      quantity: 2,
+      unit: "whole",
+      protein: 1,
+      carbs: 15,
+      fats: 0,
+      calories: 64,
+      estimated: false,
+      idSuffix: "peach",
+    );
+    expect(customIngredientTitle(item), "Peach · 2 quantity");
+    expect(
+      IngredientLine(
+        id: "1",
+        name: "Peach",
+        qty: 2,
+        unit: "whole",
+        protein: 1,
+        carbs: 15,
+        fats: 0,
+        fiber: 2,
+        calories: 64,
+        estimated: false,
+      ).label,
+      "Peach · 2 quantity",
+    );
+  });
 }

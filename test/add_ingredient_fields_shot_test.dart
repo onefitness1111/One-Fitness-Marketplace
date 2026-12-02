@@ -66,9 +66,9 @@ void main() {
               onRestaurant: _noop,
               estimateIngredient: (name, quantity, unit) async {
                 expect(name, "Feta cheese");
-                expect(quantity, 4);
+                expect(quantity, 2);
                 expect(unit, "oz");
-                return {"ok": true, "protein": 8, "carbs": 2, "fats": 12, "fiber": 0};
+                return {"ok": true, "protein": 4, "carbs": 1, "fats": 6, "fiber": 0};
               },
             ),
           ),
@@ -95,43 +95,31 @@ void main() {
     final selectedFill = selected.color?.resolve({WidgetState.selected});
     expect(selectedFill, const Color(0xFFFFFFFF));
 
+    expect(find.byKey(const Key("ingredient-quantity")), findsNothing);
     await _shot(tester, "nutrition-ingredient-empty.png", const [
       "ADD INGREDIENT",
       "Name",
       "Amount",
       "Unit",
-      "Quantity",
+      "Quantity is a count, such as 2 peaches.",
+      "Protein (g)",
       "Quick add",
     ]);
-    await _reveal(tester, find.byKey(const Key("ingredient-fiber")));
-    await _shot(tester, "nutrition-ingredient-empty-macros.png", const [
-      "Protein (g)",
-      "Carbs (g)",
-      "Fat (g)",
-      "Fiber (g)",
-      "optional",
-      "Estimate",
-    ]);
-    final formScroll = tester.stateList<ScrollableState>(find.byType(Scrollable)).lastWhere(
-          (state) => state.position.axis == Axis.vertical && state.position.maxScrollExtent > 0,
-        );
-    formScroll.position.jumpTo(0);
-    await tester.pump();
 
     await tester.tap(find.byKey(const Key("ingredient-unit")));
     await tester.pumpAndSettle();
-    await _shot(tester, "nutrition-ingredient-units.png", const ["oz", "whole", "cup", "tsp", "tbsp", "slice"]);
+    await _shot(tester, "nutrition-ingredient-units.png", const ["oz", "quantity", "cup", "tsp", "tbsp", "slice"]);
+    expect(find.text("whole"), findsNothing);
     await tester.tapAt(const Offset(20, 40));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key("ingredient-name")), "Feta cheese");
     await tester.enterText(find.byKey(const Key("ingredient-amount")), "2");
-    await tester.enterText(find.byKey(const Key("ingredient-quantity")), "2");
     await tester.pump();
     await _shot(tester, "nutrition-ingredient-before-estimate.png", const [
       "Feta cheese",
       "2",
-      "Quantity",
+      "oz",
       "Protein (g)",
     ]);
 
@@ -140,12 +128,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text("4"), findsWidgets);
-    expect(find.textContaining("Calories · 148"), findsOneWidget);
+    expect(find.textContaining("Calories · 74"), findsOneWidget);
     await _reveal(tester, find.text("Add to meal"));
     await _shot(tester, "nutrition-ingredient-after-estimate.png", const [
       "Protein (g)",
       "4",
-      "Calories · 148",
+      "Calories · 74",
       "Add to meal",
       "AI estimated",
     ]);
