@@ -233,8 +233,8 @@ class _GiantCount extends StatelessWidget {
         scale: scale,
         child: Text(
           text,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: countdownGiantColor(text),
             fontSize: 168,
             fontWeight: FontWeight.w900,
             height: 0.9,

@@ -64,7 +64,14 @@ const countdownColors = <int, Color>{
 /// The word shown for the last count. It is the brand, not the digit 1.
 const boxingCountdownOne = "ONE";
 
+/// The word ONE is white. The screen behind it stays the red count color.
+const countdownOneText = Color(0xFFFFFFFF);
+
 String countdownLabel(int number) => number == 1 ? boxingCountdownOne : "$number";
+
+/// Giant countdown letters. ONE is always white. The other numbers stay white too.
+Color countdownGiantColor(String label) =>
+    label == boxingCountdownOne ? countdownOneText : const Color(0xFFFFFFFF);
 
 class BoxingTimerFrame {
   const BoxingTimerFrame({
