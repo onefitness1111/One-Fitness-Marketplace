@@ -3,6 +3,31 @@ import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
 import "../../data/models/workout_log.dart";
 
+/// One person booked into the session the coach is running.
+class SessionBoxingSeat {
+  const SessionBoxingSeat({
+    required this.clientId,
+    required this.firstName,
+    required this.record,
+  });
+
+  final String clientId;
+  final String firstName;
+  final ClientRecord record;
+}
+
+/// Same day, same date: opening the timer again updates this card.
+String boxingLogId({required String date, required String dayId}) => "boxing-$date-$dayId";
+
+bool workoutLogIsBoxing(WorkoutLogEntry log) => log.exercises.any((exercise) => exercise.roundsPlanned != null);
+
+/// The lines a coach reads after a boxing timer, matching workout history.
+List<String> boxingRoundLines(WorkoutLogEntry log) => [
+      for (final exercise in log.exercises)
+        if (exercise.roundsPlanned != null)
+          "${exercise.name} — ${exercise.roundsCompleted ?? 0} of ${exercise.roundsPlanned} rounds",
+    ];
+
 /// The program the coach's Start Session should log against.
 ///
 /// A boxing day is added on the Training tab, which writes the live split
@@ -56,7 +81,7 @@ WorkoutLogEntry boxingSessionLog({
   String? loggedAt,
 }) {
   return WorkoutLogEntry(
-    id: id,
+    id: id.isEmpty ? boxingLogId(date: date, dayId: day.id) : id,
     date: date,
     programId: programId,
     programName: programName,

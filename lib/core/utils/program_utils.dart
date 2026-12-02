@@ -1,6 +1,7 @@
 import "../../data/models/client_record.dart";
 import "../../data/models/program_day.dart";
 import "../../data/models/workout_log.dart";
+import "../boxing/boxing_session.dart";
 
 class LastSetData {
   const LastSetData({this.weight = 0, this.reps = 0});
@@ -389,7 +390,8 @@ List<WorkoutLogEntry> mergeDuplicateWorkoutLogs(List<WorkoutLogEntry> logs) {
     final liveId = liveWorkoutId(log.date, log.dayId);
     final dup = kept.indexWhere((k) =>
         k.id == log.id ||
-        (k.dayId == log.dayId && k.date == log.date && (k.id == liveId || log.id == liveId)));
+        (k.dayId == log.dayId && k.date == log.date && (k.id == liveId || log.id == liveId)) ||
+        (k.dayId == log.dayId && k.date == log.date && workoutLogIsBoxing(k) && workoutLogIsBoxing(log)));
     if (dup < 0) {
       kept.add(log);
       continue;
@@ -397,6 +399,11 @@ List<WorkoutLogEntry> mergeDuplicateWorkoutLogs(List<WorkoutLogEntry> logs) {
     final other = kept[dup];
     final mine = _completedSetCount(log);
     final theirs = _completedSetCount(other);
+    final boxing = workoutLogIsBoxing(log) && workoutLogIsBoxing(other);
+    if (boxing) {
+      if (_sortKey(log).compareTo(_sortKey(other)) > 0) kept[dup] = log;
+      continue;
+    }
     if (mine > theirs || (mine == theirs && _sortKey(log).compareTo(_sortKey(other)) > 0)) {
       kept[dup] = log;
     }

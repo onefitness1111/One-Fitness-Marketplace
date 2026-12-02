@@ -5,7 +5,11 @@ import "dart:async";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "../../core/boxing/boxing_session.dart";
 import "../../core/boxing/boxing_timer_engine.dart";
+import "../../core/boxing/shared_rounds.dart";
 import "../trainer/boxing/boxing_timer_screen.dart";
+import "../trainer/boxing/session_timer_setup.dart";
+import "../trainer/boxing/shared_boxing_timer_screen.dart";
+import "workout_history_list.dart";
 import "../../core/live_log/live_log_store.dart";
 import "../../core/live_log/current_live_day.dart";
 import "../../core/motion/pr_bus.dart";
@@ -74,12 +78,35 @@ class SessionLoggerView extends StatefulWidget {
     this.onFocusIndex,
     this.onEnded,
     this.offerBoxingTimer = false,
+    this.sessionSeats = const [],
+    this.autoOpenBoxingTimer = true,
+    this.onBoxingTimerStarted,
+    this.onSaveClientLog,
+    this.clientFirstName,
   });
 
   /// Coach schedule, today only. A day with a boxing program opens the
   /// round timer instead of the set grid. Other days are unchanged, and
   /// this does not mark attendance.
   final bool offerBoxingTimer;
+
+  /// Everyone booked in this session, in booking order. Two or more people
+  /// on a boxing day share one clock. Empty for a client logging alone.
+  final List<SessionBoxingSeat> sessionSeats;
+
+  /// The first time today's session opens a boxing day, the timer starts
+  /// on its own. Later visits in the same session wait for Start timer.
+  final bool autoOpenBoxingTimer;
+
+  /// Fired when a boxing timer (one person or shared) is actually opened.
+  final VoidCallback? onBoxingTimerStarted;
+
+  /// Saves a log for any client in the session. Used by the shared clock,
+  /// which writes one history card per person.
+  final Future<void> Function(String clientId, WorkoutLogEntry entry)? onSaveClientLog;
+
+  /// First name on the one-person timer. Seats win when they carry a name.
+  final String? clientFirstName;
 
   /// Called after "End workout" closes the live marker (e.g. so the coach's
   /// Watch live page can go back to the dashboard).
@@ -176,6 +203,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   String? _pendingLiveDayId;
   bool _ending = false;
   bool _timerOffered = false;
+  List<_SavedClientLog> _sharedLogs = const [];
 
   @override
   void initState() {
@@ -200,7 +228,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   /// One boxing day and nothing else: starting the session opens the timer.
   /// A split with other days waits for the coach to choose.
   void _offerSingleBoxingDay() {
-    if (!mounted || !widget.offerBoxingTimer || _timerOffered || widget.initialDayId != null) return;
+    if (!mounted || !widget.offerBoxingTimer || !widget.autoOpenBoxingTimer || _timerOffered || widget.initialDayId != null) {
+      return;
+    }
     final programs = programsForCoachSession(widget.client);
     if (programs.isEmpty) return;
     final days = programs.first.programDays;
@@ -210,6 +240,15 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     }
   }
 
+  String _timerFirstName() {
+    for (final seat in widget.sessionSeats) {
+      if (seat.clientId == widget.client.id && seat.firstName.trim().isNotEmpty) {
+        return seat.firstName.trim();
+      }
+    }
+    return widget.clientFirstName?.trim() ?? "";
+  }
+
   Future<void> _openBoxingTimer(ProgramDay day, SavedProgram prog) async {
     if (expandBoxingSteps(day).isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -217,27 +256,56 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       ));
       return;
     }
-    final result = await Navigator.of(context).push<BoxingTimerResult>(
+    final plans = boxingPlansForSession(
+      seats: widget.sessionSeats,
+      activeClientId: widget.client.id,
+      preferredDayId: day.id,
+    );
+    if (plans.length >= 2) {
+      widget.onBoxingTimerStarted?.call();
+      await _openSharedTimer(plans);
+      return;
+    }
+    widget.onBoxingTimerStarted?.call();
+    await _openSingleTimer(day, prog);
+  }
+
+  Future<void> _persistLog(String clientId, WorkoutLogEntry entry) {
+    final saveClient = widget.onSaveClientLog;
+    if (saveClient != null) return saveClient(clientId, entry);
+    return widget.onSave(entry);
+  }
+
+  Future<void> _openSharedTimer(List<ClientBoxingPlan> plans) async {
+    final initial = plans.first.day.boxing;
+    if (initial == null) return;
+    final chosen = await showSessionTimerSetup(context, initial: initial);
+    if (chosen == null || !mounted) return;
+    final result = await Navigator.of(context).push<SharedBoxingTimerResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => BoxingTimerScreen(day: day),
+        builder: (_) => SharedBoxingTimerScreen(program: chosen, plans: plans),
       ),
     );
     if (result == null || !mounted) return;
-    final entry = boxingSessionLog(
-      id: "boxing-${DateTime.now().microsecondsSinceEpoch}",
-      date: isoToday(),
-      programId: prog.id,
-      programName: prog.name,
-      day: day,
-      roundsCompleted: result.roundsCompleted,
-      loggedBy: widget.loggedBy,
-      loggedByName: widget.loggedByName,
-      loggedAt: DateTime.now().toUtc().toIso8601String(),
-    );
+    final saved = <_SavedClientLog>[];
     setState(() => _saving = true);
     try {
-      await widget.onSave(entry);
+      for (final plan in plans) {
+        final entry = boxingSessionLog(
+          id: boxingLogId(date: isoToday(), dayId: plan.day.id),
+          date: isoToday(),
+          programId: plan.programId,
+          programName: plan.programName,
+          day: plan.day,
+          roundsCompleted: roundsCompletedFor(plan, result.finishedRounds),
+          loggedBy: widget.loggedBy,
+          loggedByName: widget.loggedByName,
+          loggedAt: DateTime.now().toUtc().toIso8601String(),
+        );
+        await _persistLog(plan.clientId, entry);
+        saved.add(_SavedClientLog(plan.firstName, entry));
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -249,6 +317,47 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     if (!mounted) return;
     setState(() {
       _saving = false;
+      _sharedLogs = saved;
+      _finished = saved.isEmpty ? null : saved.first.entry;
+      _saved = true;
+      _sessionStarted = false;
+    });
+  }
+
+  Future<void> _openSingleTimer(ProgramDay day, SavedProgram prog) async {
+    final result = await Navigator.of(context).push<BoxingTimerResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => BoxingTimerScreen(day: day, clientFirstName: _timerFirstName()),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final entry = boxingSessionLog(
+      id: boxingLogId(date: isoToday(), dayId: day.id),
+      date: isoToday(),
+      programId: prog.id,
+      programName: prog.name,
+      day: day,
+      roundsCompleted: result.roundsCompleted,
+      loggedBy: widget.loggedBy,
+      loggedByName: widget.loggedByName,
+      loggedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    setState(() => _saving = true);
+    try {
+      await _persistLog(widget.client.id, entry);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Couldn't save the rounds — check your connection and try again."),
+      ));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _sharedLogs = const [];
       _finished = entry;
       _saved = true;
       _sessionStarted = false;
@@ -771,13 +880,25 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                 "Session logged!",
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.txt),
               ),
-              if (_finished != null) ...[
+              if (_sharedLogs.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                for (final saved in _sharedLogs) ...[
+                  _ClientRoundSummary(name: saved.name, entry: saved.entry),
+                  const SizedBox(height: 12),
+                ],
+              ] else if (_finished != null && workoutLogIsBoxing(_finished!)) ...[
+                const SizedBox(height: 16),
+                _ClientRoundSummary(name: _timerFirstName(), entry: _finished!),
+              ] else if (_finished != null) ...[
                 const SizedBox(height: 16),
                 _SummaryBlock(session: _finished!, earlier: widget.client.workoutLogs),
               ],
               const SizedBox(height: 20),
               BtnGold(
-                onPressed: () => setState(() => _saved = false),
+                onPressed: () => setState(() {
+                  _saved = false;
+                  _sharedLogs = const [];
+                }),
                 full: true,
                 child: const Text("Back to Days"),
               ),
@@ -1518,6 +1639,48 @@ class _SuggestedHeading extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _SavedClientLog {
+  const _SavedClientLog(this.name, this.entry);
+  final String name;
+  final WorkoutLogEntry entry;
+}
+
+class _ClientRoundSummary extends StatelessWidget {
+  const _ClientRoundSummary({required this.name, required this.entry});
+
+  final String name;
+  final WorkoutLogEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = boxingRoundLines(entry);
+    final cards = workoutHistory(ClientRecord(
+      id: "summary",
+      savedPrograms: const [],
+      workoutLogs: [entry],
+    ));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (name.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt)),
+          ),
+        for (final line in lines)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(line, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.txt)),
+          ),
+        const SizedBox(height: 8),
+        const SectionLabel("Logged sessions"),
+        const SizedBox(height: 8),
+        WorkoutHistoryList(cards: cards),
       ],
     );
   }

@@ -12,12 +12,16 @@ class BoxingSounds {
   BoxingSounds._();
   static final BoxingSounds instance = BoxingSounds._();
 
-  final AudioPlayer _player = AudioPlayer(playerId: "boxing_timer");
+  AudioPlayer? _player;
   bool _ready = false;
+
+  /// Tests turn this off so a missing speaker plugin cannot fail the run.
+  static bool enabled = true;
 
   Future<void> _prepare() async {
     if (_ready) return;
-    await _player.setAudioContext(
+    final player = _player ??= AudioPlayer(playerId: "boxing_timer");
+    await player.setAudioContext(
       AudioContext(
         android: const AudioContextAndroid(
           isSpeakerphoneOn: false,
@@ -32,11 +36,12 @@ class BoxingSounds {
         iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
       ),
     );
-    await _player.setReleaseMode(ReleaseMode.stop);
+    await player.setReleaseMode(ReleaseMode.stop);
     _ready = true;
   }
 
   Future<void> play(BoxingCue cue) async {
+    if (!enabled) return;
     final asset = switch (cue) {
       BoxingCue.tick => "sounds/boxing_tick.wav",
       BoxingCue.bell => "sounds/boxing_bell.wav",
@@ -44,8 +49,10 @@ class BoxingSounds {
     };
     try {
       await _prepare();
-      await _player.stop();
-      await _player.play(AssetSource(asset));
+      final player = _player;
+      if (player == null) return;
+      await player.stop();
+      await player.play(AssetSource(asset));
     } catch (e) {
       debugPrint("Boxing timer sound skipped: $e");
     }

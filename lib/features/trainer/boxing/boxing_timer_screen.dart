@@ -22,11 +22,15 @@ class BoxingTimerScreen extends StatefulWidget {
   const BoxingTimerScreen({
     super.key,
     required this.day,
+    this.clientFirstName,
     this.preview,
     this.timeUpHoldMs = 800,
   });
 
   final ProgramDay day;
+
+  /// Shown on a one-person timer so the coach can see who the round is for.
+  final String? clientFirstName;
 
   /// A frozen frame for screenshots and tests. The clock does not run.
   final BoxingTimerFrame? preview;
@@ -86,11 +90,12 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
     if (_closed) return;
     _closed = true;
     _clock?.cancel();
+    final completed = Map<String, int>.from(_run.completed);
     _run.end();
-    await ScreenAwake.release();
+    unawaited(ScreenAwake.release());
     if (!mounted) return;
     Navigator.of(context).pop(BoxingTimerResult(
-      roundsCompleted: Map<String, int>.from(_run.completed),
+      roundsCompleted: completed,
       endedEarly: endedEarly,
     ));
   }
@@ -132,6 +137,18 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> with SingleTicker
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
             child: Column(
               children: [
+                if (widget.clientFirstName != null && widget.clientFirstName!.trim().isNotEmpty) ...[
+                  Text(
+                    widget.clientFirstName!.trim(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 Text(
                   frame.phaseLabel,
                   textAlign: TextAlign.center,

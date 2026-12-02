@@ -127,6 +127,7 @@ List<double> liftTrend(List<WorkoutLogEntry> logs, String exerciseName, {int lim
 
 bool _didWork(WorkoutLogEntry log) {
   for (final exercise in log.exercises) {
+    if ((exercise.roundsCompleted ?? 0) > 0) return true;
     for (final set in exercise.sets) {
       if (set.completed || (set.completedReps ?? 0) > 0 || (set.completedWeight ?? 0) > 0) {
         return true;
