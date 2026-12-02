@@ -1,6 +1,7 @@
-// Estimates a plate from a photo, or protein, carbs, and fat from a food
-// name plus a calorie count (no photo).
-// Not live until this function is deployed again.
+// Estimates a plate from a photo, protein/carbs/fat from a food name plus
+// a calorie count, or calories and macros from a food name plus ounces.
+// Not live until this function is deployed again. The ounces path does
+// nothing on a copy that only accepts calories.
 //
 // The signed-in client (or the owner) can call it. Coaches are refused.
 // Gateway verify_jwt is true. The phone only ever sees "Estimate".
@@ -100,6 +101,55 @@ async function estimateNamedFood(body: Record<string, unknown>) {
   };
 }
 
+const AMOUNT_UNITS = new Set(["oz", "g", "whole", "cup", "tbsp", "tsp", "slice"]);
+
+async function estimateByAmount(body: Record<string, unknown>) {
+  const name = scrub(body.name, 80);
+  const unit = scrub(body.unit ?? (body.ounces != null ? "oz" : ""), 12).toLowerCase();
+  const quantity = Number(body.quantity ?? body.ounces);
+  if (!name || !AMOUNT_UNITS.has(unit) || !Number.isFinite(quantity) || quantity <= 0 || quantity > 5000) {
+    throw new Error("Type a food name, an amount, and a unit.");
+  }
+  const text = await askModel({
+    model: "claude-opus-5",
+    max_tokens: 240,
+    system:
+      "You estimate calories and macros for one ingredient at a given amount. Reply with JSON only: " +
+      "{\"calories\":0,\"protein\":0,\"carbs\":0,\"fats\":0,\"fiber\":0}. " +
+      "Numbers are for that amount and unit. calories is a whole number. " +
+      "protein, carbs, fats, and fiber are grams. " +
+      "4*protein + 4*carbs + 9*fats should be close to calories. " +
+      "fiber is dietary fiber and is not added on top of calories. " +
+      "If you are unsure, give a cautious middle estimate. No other words.",
+    messages: [{
+      role: "user",
+      content: `Food: ${name}\nAmount: ${quantity} ${unit}`,
+    }],
+  });
+  const parsed = parseModelJson(text);
+  const protein = clamp(parsed.protein, 2000);
+  const carbs = clamp(parsed.carbs, 2000);
+  const fats = clamp(parsed.fats, 2000);
+  const fiber = clamp(parsed.fiber, 200);
+  let calories = Math.round(clamp(parsed.calories, 20000));
+  const fromMacros = 4 * protein + 4 * carbs + 9 * fats;
+  if (calories <= 0 && fromMacros > 0) calories = Math.round(fromMacros);
+  const scaled = scaleMacrosToCalories(protein, carbs, fats, calories);
+  if (!scaled) throw new Error("Couldn't make an estimate. Try again.");
+  return {
+    ok: true,
+    name,
+    quantity,
+    unit,
+    calories,
+    protein: scaled.protein,
+    carbs: scaled.carbs,
+    fats: scaled.fats,
+    fiber,
+    label: "Estimate",
+  };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   try {
@@ -115,6 +165,10 @@ serve(async (req) => {
       }
       return json(await estimatePhoto(image));
     }
+    const hasAmount = (body.quantity != null && body.quantity !== "")
+      || (body.unit != null && body.unit !== "")
+      || (body.ounces != null && body.ounces !== "" && body.calories == null);
+    if (hasAmount) return json(await estimateByAmount(body));
     return json(await estimateNamedFood(body));
   } catch (e) {
     const message = e instanceof Error ? e.message : "Couldn't make an estimate. Try again.";

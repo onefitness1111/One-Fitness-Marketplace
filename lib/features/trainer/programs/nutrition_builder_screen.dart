@@ -8,6 +8,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/nutrition_helpers.dart";
+import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/nutrition_library_entry.dart";
 import "../../../data/models/nutrition_plan.dart";
@@ -572,11 +573,39 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
             const SizedBox(height: 20),
             SectionLabel("${cat.$2}${(int.tryParse(dayBudget[cat.$1] ?? "") ?? 0) > 0 ? " — ${dayBudget[cat.$1]} kcal target" : ""}"),
             if (_listFor(cat.$1).isEmpty) const HintBox(text: "None yet."),
-            ..._listFor(cat.$1).asMap().entries.map((entry) => ScaledMealCard(
+            ..._listFor(cat.$1).asMap().entries.map((entry) {
+              void remove() {
+                final list = [..._listFor(cat.$1)];
+                if (entry.key >= list.length || list[entry.key].id != entry.value.id) {
+                  final index = list.indexWhere((meal) => meal.id == entry.value.id);
+                  if (index < 0) return;
+                  final removed = list.removeAt(index);
+                  _setListFor(cat.$1, list);
+                  showDeleteUndo(context, label: removed.name, onUndo: () {
+                    final back = [..._listFor(cat.$1)];
+                    back.insert(index.clamp(0, back.length), removed);
+                    _setListFor(cat.$1, back);
+                  });
+                  return;
+                }
+                final removed = list.removeAt(entry.key);
+                _setListFor(cat.$1, list);
+                showDeleteUndo(context, label: removed.name, onUndo: () {
+                  final back = [..._listFor(cat.$1)];
+                  back.insert(entry.key.clamp(0, back.length), removed);
+                  _setListFor(cat.$1, back);
+                });
+              }
+
+              return SwipeToDelete(
+                onDelete: remove,
+                child: ScaledMealCard(
                   meal: entry.value,
-                  onRemove: () => _setListFor(cat.$1, [..._listFor(cat.$1)]..removeAt(entry.key)),
+                  onRemove: remove,
                   onUpdate: (m) => _setListFor(cat.$1, [for (final e in _listFor(cat.$1)) e.id == m.id ? m : e]),
-                )),
+                ),
+              );
+            }),
             BtnGold(full: true, onPressed: () => _addMeal(cat.$1), child: Text("+ Add ${cat.$2.toLowerCase()}")),
           ],
 

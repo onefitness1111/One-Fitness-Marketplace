@@ -9,13 +9,17 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "../../../core/platform/web_fallback.dart";
 import "../../../core/nutrition/food_log_view.dart";
+import "../../../core/nutrition/ingredient_log.dart";
 import "../../../core/nutrition/quick_add_macros.dart";
+import "add_ingredient_form.dart";
+import "meal_fold.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/food_catalog.dart";
 import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/utils/photo_picker_utils.dart";
+import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/food_log.dart";
@@ -43,6 +47,7 @@ class FoodLogSection extends ConsumerStatefulWidget {
     required this.dayType,
     this.part = FoodLogPart.all,
     this.compact = false,
+    this.estimateIngredient,
   });
 
   final DateTime day;
@@ -54,6 +59,9 @@ class FoodLogSection extends ConsumerStatefulWidget {
 
   /// Half of a shared row. The dial and the bars get smaller so they still read.
   final bool compact;
+
+  /// Quick Add calls this for a name, amount, and unit. Empty uses the server.
+  final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
 
   @override
   ConsumerState<FoodLogSection> createState() => _FoodLogSectionState();
@@ -109,9 +117,36 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     }
   }
 
-  Future<void> _add(String slot, FoodLogItem item) async {
+  Future<void> _removeLogged(String slot, String id) async {
     final log = ref.read(clientRecordProvider).foodLog;
-    await _save(log.add(_date, slot, item));
+    final inSlot = log.lines(_date, slot).indexWhere((line) => line.id == id);
+    final key = inSlot >= 0 ? slot : "smoothies";
+    final lines = log.lines(_date, key);
+    final index = lines.indexWhere((line) => line.id == id);
+    if (index < 0) return;
+    final item = lines[index];
+    await _save(log.remove(_date, key, id));
+    if (!mounted) return;
+    showDeleteUndo(
+      context,
+      label: item.name,
+      onUndo: () {
+        final current = ref.read(clientRecordProvider).foodLog;
+        _save(current.insertAt(_date, key, index, item));
+      },
+    );
+  }
+
+  Future<void> _add(String slot, LoggedSelection picked) async {
+    var log = ref.read(clientRecordProvider).foodLog.add(_date, slot, picked.item);
+    for (final line in picked.remember) {
+      log = log.rememberIngredient(line);
+    }
+    if (picked.remember.isEmpty && isCustomIngredientLog(picked.item)) {
+      log = log.rememberIngredient(picked.item);
+    }
+    if (picked.meal != null) log = log.rememberMeal(picked.meal!);
+    await _save(log);
   }
 
   /// Calories allotted to a meal row. Snacks and smoothies share one row, so
@@ -184,12 +219,14 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         _MacroBar(label: "Protein", grams: totals.protein, target: macros.$1, compact: widget.compact),
         _MacroBar(label: "Carbs", grams: totals.carbs, target: macros.$2, compact: widget.compact),
         _MacroBar(label: "Fat", grams: totals.fats, target: macros.$3, compact: widget.compact),
+        _MacroBar(label: "Fiber", grams: record.foodLog.fiberFor(_date), target: null, compact: widget.compact),
       ],
     );
   }
 
   Widget _mealRows(ClientRecord record, {required bool compact}) {
     final log = record.foodLog;
+    final userId = ref.read(clientInfoProvider).id;
     // The old Hide calories switch is gone. Numbers in a meal row stay
     // visible; the client hides the whole meal log instead.
     const showCalories = true;
@@ -206,6 +243,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         ])
           compact
               ? _CompactMealSlot(
+                  userId: userId,
                   slot: slot.$1,
                   label: slot.$2,
                   lines: [
@@ -217,13 +255,11 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
                       (slot.$1 == "snacks" ? log.totalsForSlot(_date, "smoothies").calories : 0),
                   budget: _slotCalories(record.nutrition, slot.$1),
                   onAdd: () => _openAdd(slot.$1, slot.$3),
-                  onRemove: (id) {
-                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
-                    final key = inSnacks ? slot.$1 : "smoothies";
-                    _save(log.remove(_date, key, id));
-                  },
+                  onRemove: (id) => _removeLogged(slot.$1, id),
                 )
               : _MealRow(
+                  userId: userId,
+                  slot: slot.$1,
                   label: slot.$2,
                   lines: [
                     ...log.lines(_date, slot.$1),
@@ -235,11 +271,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
                   budget: _slotCalories(record.nutrition, slot.$1),
                   showCalories: showCalories,
                   onAdd: () => _openAdd(slot.$1, slot.$3),
-                  onRemove: (id) {
-                    final inSnacks = log.lines(_date, slot.$1).any((line) => line.id == id);
-                    final key = inSnacks ? slot.$1 : "smoothies";
-                    _save(log.remove(_date, key, id));
-                  },
+                  onRemove: (id) => _removeLogged(slot.$1, id),
                 ),
       ],
     );
@@ -275,7 +307,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         ...record.myMeals["smoothies"] ?? const <NutritionMeal>[],
       ],
     ];
-    final item = await showModalBottomSheet<FoodLogItem>(
+    final item = await showModalBottomSheet<LoggedSelection>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.card,
@@ -286,7 +318,10 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         mealLabel: label,
         mealSlot: slot == "smoothies" ? "snacks" : slot,
         recents: record.foodLog.recents,
+        myFoods: record.foodLog.myFoods,
+        myMeals: record.foodLog.myMeals,
         savedMeals: saved,
+        estimateIngredient: widget.estimateIngredient,
         onSnap: () => _snap(ctx),
         onRestaurant: () => showRestaurantSheet(
           ctx,
@@ -736,6 +771,8 @@ class _MacroBar extends StatelessWidget {
 
 class _MealRow extends StatelessWidget {
   const _MealRow({
+    required this.userId,
+    required this.slot,
     required this.label,
     required this.lines,
     required this.calories,
@@ -744,6 +781,8 @@ class _MealRow extends StatelessWidget {
     required this.onAdd,
     required this.onRemove,
   });
+  final String userId;
+  final String slot;
   final String label;
   final List<FoodLogItem> lines;
   final int calories;
@@ -752,101 +791,70 @@ class _MealRow extends StatelessWidget {
   final VoidCallback onAdd;
   final ValueChanged<String> onRemove;
 
-  String get _summary {
-    final count = lines.length == 1 ? "1 item" : "${lines.length} items";
-    if (!showCalories) return count;
-    final kcal = budget != null
-        ? "$calories of $budget kcal"
-        : "$calories kcal";
-    return "$kcal · $count";
+  List<String> get _lines {
+    if (lines.isEmpty) {
+      return [
+        "Nothing logged",
+        if (showCalories && budget != null) "$budget kcal budget",
+      ];
+    }
+    if (lines.length == 1) {
+      final title = customIngredientTitle(lines.single);
+      if (!showCalories) return [title];
+      return ["$title · ${lines.single.calories} kcal"];
+    }
+    final count = "${lines.length} foods";
+    if (!showCalories) return [count];
+    if (budget != null) return ["$calories of $budget kcal · $count"];
+    return ["$calories kcal · $count"];
   }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.txt,
-                  ),
-                ),
-                if (lines.isEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      "Nothing logged",
-                      style: TextStyle(fontSize: 12, color: AppColors.mute),
-                    ),
-                  ),
-                  if (showCalories && budget != null)
-                    Text(
-                      "$budget kcal budget",
-                      style: TextStyle(fontSize: 12, color: AppColors.mute),
-                    ),
-                ] else ...[
-                  ...lines.map(
-                    (line) => Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _loggedLineLabel(line, showCalories: showCalories),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.txt,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => onRemove(line.id),
-                            icon: Icon(
-                              Icons.close,
-                              size: 16,
-                              color: AppColors.mute,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
+      padding: const EdgeInsets.only(top: 8),
+      child: MealFold(
+        storageKey: mealFoldStorageKey(userId: userId, surface: "log", slot: slot),
+        tapKey: Key("meal-fold-log-$slot"),
+        title: label,
+        titleStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt),
+        lines: _lines,
+        trailing: Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: InkWell(
+            key: Key("meal-log-add-$slot"),
+            onTap: onAdd,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.txt),
+              ),
+              child: Icon(Icons.add, size: 18, color: AppColors.txt),
+            ),
+          ),
+        ),
+        body: lines.isEmpty
+            ? const SizedBox.shrink()
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final line in lines)
+                    SwipeToDelete(
+                      onDelete: () => onRemove(line.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          _loggedLineLabel(line, showCalories: showCalories),
+                          style: TextStyle(fontSize: 13, color: AppColors.txt),
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    _summary,
-                    style: TextStyle(fontSize: 12, color: AppColors.mute),
-                  ),
                 ],
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: InkWell(
-              onTap: onAdd,
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.txt),
-                ),
-                child: Icon(Icons.add, size: 18, color: AppColors.txt),
               ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -855,8 +863,9 @@ class _MealRow extends StatelessWidget {
 /// One meal slot at half width. The name and the calories used sit on
 /// two short lines, with a small + that opens Add food. Tapping the row
 /// opens the logged items so each one can still be removed.
-class _CompactMealSlot extends StatefulWidget {
+class _CompactMealSlot extends StatelessWidget {
   const _CompactMealSlot({
+    required this.userId,
     required this.slot,
     required this.label,
     required this.lines,
@@ -866,6 +875,7 @@ class _CompactMealSlot extends StatefulWidget {
     required this.onRemove,
   });
 
+  final String userId;
   final String slot;
   final String label;
   final List<FoodLogItem> lines;
@@ -874,113 +884,75 @@ class _CompactMealSlot extends StatefulWidget {
   final VoidCallback onAdd;
   final ValueChanged<String> onRemove;
 
-  @override
-  State<_CompactMealSlot> createState() => _CompactMealSlotState();
-}
-
-class _CompactMealSlotState extends State<_CompactMealSlot> {
-  bool _open = false;
-
   String get _used {
-    final budget = widget.budget;
-    if (budget == null) return "${widget.calories} kcal";
-    return "${widget.calories}/$budget";
+    if (budget == null) return "$calories kcal";
+    return "$calories/$budget";
+  }
+
+  List<String> get _lines {
+    if (lines.isEmpty) return [_used];
+    if (lines.length == 1) {
+      return [_used, "${customIngredientTitle(lines.single)} · ${lines.single.calories} kcal"];
+    }
+    return [_used, "${lines.length} foods"];
   }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: InkWell(
-                  key: Key("meal-slot-${widget.slot}"),
-                  onTap: () => setState(() => _open = !_open),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, height: 1.15, fontWeight: FontWeight.w800, color: AppColors.txt),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(_used, style: TextStyle(fontSize: 11, height: 1.1, color: AppColors.mute)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              InkWell(
-                key: Key("meal-add-${widget.slot}"),
-                onTap: widget.onAdd,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.txt),
-                  ),
-                  child: Icon(Icons.add, size: 16, color: AppColors.txt),
-                ),
-              ),
-            ],
+      child: MealFold(
+        storageKey: mealFoldStorageKey(userId: userId, surface: "log", slot: slot),
+        tapKey: Key("meal-slot-$slot"),
+        title: label,
+        titleStyle: TextStyle(fontSize: 13, height: 1.15, fontWeight: FontWeight.w800, color: AppColors.txt),
+        lines: _lines,
+        trailing: InkWell(
+          key: Key("meal-add-$slot"),
+          onTap: onAdd,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.txt),
+            ),
+            child: Icon(Icons.add, size: 16, color: AppColors.txt),
           ),
-          if (_open) ...[
-            if (widget.lines.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text("Nothing logged", style: TextStyle(fontSize: 11, color: AppColors.mute)),
-              )
-            else
-              for (final line in widget.lines)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    children: [
-                      Expanded(
+        ),
+        body: lines.isEmpty
+            ? Text("Nothing logged", style: TextStyle(fontSize: 11, color: AppColors.mute))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final line in lines)
+                    SwipeToDelete(
+                      onDelete: () => onRemove(line.id),
+                      child: Padding(
+                        key: Key("meal-logged-${line.id}"),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(
-                          line.name,
+                          customIngredientTitle(line),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, height: 1.2, color: AppColors.txt),
                         ),
                       ),
-                      IconButton(
-                        key: Key("meal-delete-${line.id}"),
-                        onPressed: () => widget.onRemove(line.id),
-                        icon: Icon(Icons.close, size: 16, color: AppColors.mute),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                        tooltip: "Remove",
-                      ),
-                    ],
-                  ),
-                ),
-          ],
-        ],
+                    ),
+                ],
+              ),
       ),
     );
   }
 }
 
 String _loggedLineLabel(FoodLogItem line, {required bool showCalories}) {
+  final title = customIngredientTitle(line);
   final estimated = foodLogEntryIsEstimated(line) ? " · Estimated" : "";
-  if (!showCalories) return "${line.name}$estimated";
-  return "${line.name} · ${line.calories} kcal$estimated";
+  if (!showCalories) return "$title$estimated";
+  return "$title · ${line.calories} kcal$estimated";
 }
 
 String _relogId(FoodLogItem line) {
@@ -1008,10 +980,13 @@ class AddFoodSheet extends ConsumerStatefulWidget {
     required this.mealLabel,
     required this.mealSlot,
     required this.recents,
+    this.myFoods = const [],
+    this.myMeals = const [],
     required this.savedMeals,
     required this.onSnap,
     required this.onRestaurant,
     this.estimateMacros,
+    this.estimateIngredient,
   });
 
   final String mealLabel;
@@ -1020,6 +995,8 @@ class AddFoodSheet extends ConsumerStatefulWidget {
   /// saved. Search itself always opens on All.
   final String mealSlot;
   final List<FoodLogItem> recents;
+  final List<MyFood> myFoods;
+  final List<MyMeal> myMeals;
   final List<NutritionMeal> savedMeals;
   final Future<FoodLogItem?> Function() onSnap;
   final Future<FoodLogItem?> Function() onRestaurant;
@@ -1027,6 +1004,10 @@ class AddFoodSheet extends ConsumerStatefulWidget {
   /// Quick add calls this when the food is not on the search list.
   /// Empty means the signed-in estimate on the server.
   final Future<Map<String, dynamic>> Function(String name, int calories)? estimateMacros;
+
+  /// Add ingredient calls this for a name, amount, and unit.
+  /// Empty means the signed-in estimate on the server.
+  final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
 
   @override
   ConsumerState<AddFoodSheet> createState() => _AddFoodSheetState();
@@ -1043,7 +1024,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     "Search foods and meals. Filter by a diet, or by breakfast, lunch, dinner, or snacks.",
     "Take a picture of your plate. You can correct the estimate, and the log labels it Estimated.",
     "Look up a restaurant and log something from the menu. The numbers are an estimate.",
-    "Type a name and the calories. If you leave protein, carbs, or fat blank, those get estimated. Numbers you type stay as you entered them.",
+    "Type a name and the calories. If you leave protein, carbs, or fat blank, those get estimated. Numbers you type stay as you entered them. Add ingredient is one food by the ounce.",
   ];
 
   @override
@@ -1087,7 +1068,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
 
   Future<void> _finish(Future<FoodLogItem?> Function() load) async {
     final item = await load();
-    if (item != null && mounted) Navigator.pop(context, item);
+    if (item != null && mounted) Navigator.pop(context, LoggedSelection.only(item));
   }
 
   @override
@@ -1139,17 +1120,58 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     switch (_tab) {
       case 1:
         final meals = [...ref.watch(mealCatalogProvider), ...ref.watch(customMealsProvider)];
-        return _FoodSearchSheet(meals: meals);
+        return _FoodSearchSheet(meals: meals, myFoods: widget.myFoods);
       case 2:
         return _TakePicTab(onPressed: () => _finish(widget.onSnap));
       case 3:
         return _TakePicTab(label: "Find a restaurant", onPressed: () => _finish(widget.onRestaurant));
       case 4:
-        return _QuickAddSheet(estimateMacros: widget.estimateMacros);
+        return _QuickAddSheet(
+          estimateMacros: widget.estimateMacros,
+          estimateIngredient: widget.estimateIngredient,
+        );
       default:
         return ListView(
           padding: const EdgeInsets.all(18),
           children: [
+            if (widget.myFoods.isNotEmpty) ...[
+              Text("My foods", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+              ...widget.myFoods.map((food) => ListTile(
+                    key: Key("my-food-${food.name}"),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(food.name, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
+                    subtitle: Text("${food.calories.round()} kcal per oz", style: TextStyle(color: AppColors.mute)),
+                    onTap: () => Navigator.pop(
+                      context,
+                      LoggedSelection.only(FoodLogItem(
+                        id: "log-${DateTime.now().microsecondsSinceEpoch}",
+                        name: food.name,
+                        qty: 1,
+                        unit: food.unit,
+                        calories: food.calories.round(),
+                        protein: food.protein,
+                        carbs: food.carbs,
+                        fats: food.fats,
+                        fiber: food.fiber,
+                      )),
+                    ),
+                  )),
+              const SizedBox(height: 8),
+            ],
+            if (widget.myMeals.isNotEmpty) ...[
+              Text("My meals", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+              ...widget.myMeals.map((meal) => ListTile(
+                    key: Key("my-meal-${meal.name}"),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(meal.name, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
+                    subtitle: Text("${meal.calories} kcal · ${meal.lines.length} ingredients", style: TextStyle(color: AppColors.mute)),
+                    onTap: () => Navigator.pop(
+                      context,
+                      LoggedSelection.only(foodLogItemFromMeal(meal, idSuffix: "${DateTime.now().microsecondsSinceEpoch}")),
+                    ),
+                  )),
+              const SizedBox(height: 8),
+            ],
             Text("Recents", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
             if (widget.recents.isEmpty)
               Padding(
@@ -1161,7 +1183,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(line.name, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
                     subtitle: Text("${line.calories} kcal", style: TextStyle(color: AppColors.mute)),
-                    onTap: () => Navigator.pop(context, line.copyWith(id: _relogId(line))),
+                    onTap: () => Navigator.pop(context, LoggedSelection.only(line.copyWith(id: _relogId(line)))),
                   )),
             const SizedBox(height: 8),
             Text("Saved", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
@@ -1179,7 +1201,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                   subtitle: Text("${macros.calories} kcal", style: TextStyle(color: AppColors.mute)),
                   onTap: () => Navigator.pop(
                     context,
-                    FoodLogItem(
+                    LoggedSelection.only(FoodLogItem(
                       id: "log-${DateTime.now().microsecondsSinceEpoch}",
                       name: meal.name,
                       qty: 1,
@@ -1188,7 +1210,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                       protein: macros.protein,
                       carbs: macros.carbs,
                       fats: macros.fats,
-                    ),
+                    )),
                   ),
                 );
               }),
@@ -1248,9 +1270,10 @@ class _MiniButton extends StatelessWidget {
 }
 
 class _FoodSearchSheet extends StatefulWidget {
-  const _FoodSearchSheet({required this.meals});
+  const _FoodSearchSheet({required this.meals, this.myFoods = const []});
 
   final List<MealDef> meals;
+  final List<MyFood> myFoods;
 
   @override
   State<_FoodSearchSheet> createState() => _FoodSearchSheetState();
@@ -1279,6 +1302,18 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final hits = searchFoods(_search.text).where((food) => foodMatchesMeal(food, _meal) && foodMatchesDiet(food, _diet)).take(12).toList();
+    final myHits = [
+      for (final food in widget.myFoods)
+        if (foodNameMatchesQuery(food.name, _search.text))
+          FoodItem(
+            name: food.name,
+            unit: "oz",
+            calories: food.calories,
+            protein: food.protein,
+            carbs: food.carbs,
+            fats: food.fats,
+          ),
+    ].where((food) => foodMatchesDiet(food, _diet)).toList();
     final mealHits = widget.meals.where((meal) {
       final q = _search.text.trim().toLowerCase();
       if (q.isNotEmpty && !meal.name.toLowerCase().contains(q)) return false;
@@ -1346,11 +1381,27 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 Expanded(
                   child: ListView(
                     children: [
+                      if (myHits.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text("My foods", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
+                        ),
+                        ...myHits.map((food) => AppCard(
+                              key: Key("my-food-search-${food.name}"),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              borderColor: _picked == food ? AppColors.gold : null,
+                              onTap: () => setState(() => _picked = food),
+                              child: Text(
+                                "${food.name} · ${fmtQty(food.calories)} kcal per oz",
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            )),
+                      ],
                       ...mealHits.map((meal) => AppCard(
                             margin: const EdgeInsets.only(bottom: 8),
                             onTap: () => Navigator.pop(
                               context,
-                              FoodLogItem(
+                              LoggedSelection.only(FoodLogItem(
                                 id: "log-${DateTime.now().microsecondsSinceEpoch}",
                                 name: meal.name,
                                 qty: 1,
@@ -1359,7 +1410,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                                 protein: meal.protein,
                                 carbs: meal.carbs,
                                 fats: meal.fats,
-                              ),
+                              )),
                             ),
                             child: Text("${meal.name} · ${meal.calories} kcal", style: const TextStyle(fontWeight: FontWeight.w600)),
                           )),
@@ -1389,7 +1440,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                             ? null
                             : () => Navigator.pop(
                                   context,
-                                  FoodLogItem(
+                                  LoggedSelection.only(FoodLogItem(
                                     id: "log-${DateTime.now().microsecondsSinceEpoch}",
                                     name: _picked!.name,
                                     qty: qty,
@@ -1398,7 +1449,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                                     protein: _picked!.protein * qty,
                                     carbs: _picked!.carbs * qty,
                                     fats: _picked!.fats * qty,
-                                  ),
+                                  )),
                                 ),
                         child: const Text("Log"),
                       ),
@@ -1415,9 +1466,10 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
 }
 
 class _QuickAddSheet extends StatefulWidget {
-  const _QuickAddSheet({this.estimateMacros});
+  const _QuickAddSheet({this.estimateMacros, this.estimateIngredient});
 
   final Future<Map<String, dynamic>> Function(String name, int calories)? estimateMacros;
+  final Future<Map<String, dynamic>> Function(String name, double quantity, String unit)? estimateIngredient;
 
   @override
   State<_QuickAddSheet> createState() => _QuickAddSheetState();
@@ -1432,6 +1484,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
   bool _busy = false;
   bool _failed = false;
   bool _review = false;
+  bool _ingredient = true;
   String? _notice;
 
   @override
@@ -1450,12 +1503,12 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
     if (name.isEmpty || calories == null) return;
     Navigator.pop(
       context,
-      foodLogItemFromQuickAdd(
+      LoggedSelection.only(foodLogItemFromQuickAdd(
         name: name,
         calories: calories,
         macros: macros,
         idSuffix: "${DateTime.now().microsecondsSinceEpoch}",
-      ),
+      )),
     );
   }
 
@@ -1547,13 +1600,51 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
     ));
   }
 
+  Widget _modeChips() {
+    Widget chip(String label, bool selected, VoidCallback onTap) {
+      return ChoiceChip(
+        key: Key(label == "Add ingredient" ? "add-ingredient-mode" : "quick-add-mode"),
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onTap(),
+        selectedColor: AppColors.txt,
+        backgroundColor: AppColors.bg,
+        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.bg : AppColors.txt),
+        side: BorderSide(color: selected ? AppColors.txt : AppColors.line),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        chip("Quick add", !_ingredient, () => setState(() => _ingredient = false)),
+        chip("Add ingredient", _ingredient, () => setState(() => _ingredient = true)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_ingredient) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+            child: _modeChips(),
+          ),
+          Expanded(child: AddIngredientForm(estimateIngredient: widget.estimateIngredient)),
+        ],
+      );
+    }
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _modeChips(),
+          const SizedBox(height: 12),
           SectionLabel(_review ? "Estimate" : "Quick add"),
           if (_review) ...[
             Text(
@@ -1674,7 +1765,7 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
                 if (_name.text.trim().isEmpty || calories == null) return;
                 Navigator.pop(
                   context,
-                  FoodLogItem(
+                  LoggedSelection.only(FoodLogItem(
                     id: "snap-${DateTime.now().microsecondsSinceEpoch}",
                     name: _name.text.trim(),
                     qty: 1,
@@ -1683,7 +1774,7 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
                     protein: double.tryParse(_p.text.trim()) ?? 0,
                     carbs: double.tryParse(_c.text.trim()) ?? 0,
                     fats: double.tryParse(_f.text.trim()) ?? 0,
-                  ),
+                  )),
                 );
               },
               child: const Text("Log this estimate"),

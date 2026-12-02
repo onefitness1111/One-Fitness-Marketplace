@@ -3923,6 +3923,22 @@ class SupabaseService {
   }) =>
       _invokeFunction("estimate-plate", {"name": name, "calories": calories});
 
+  /// Calories and macros for one ingredient at a quantity and unit. Same
+  /// function as [estimatePlate]. The phone never sends a key. Calories are
+  /// derived from the macros. Until that function is deployed with this
+  /// path, the call fails and the client can still log what they typed.
+  static Future<Map<String, dynamic>> estimateIngredientMacros({
+    required String name,
+    required double quantity,
+    required String unit,
+  }) =>
+      _invokeFunction("estimate-plate", {
+        "name": name,
+        "quantity": quantity,
+        "unit": unit,
+        if (unit == "oz") "ounces": quantity,
+      });
+
   /// Restaurant name search and menu suggestions for one meal slot.
   static Future<Map<String, dynamic>> recommendRestaurant(Map<String, dynamic> body) =>
       _invokeFunction("recommend-restaurant", body);
