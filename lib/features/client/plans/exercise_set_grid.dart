@@ -50,6 +50,7 @@ class ExerciseSetGrid extends StatefulWidget {
     this.coachLed = false,
     this.onSwap,
     this.showsPr,
+    this.rationalePending = false,
   });
 
   /// Today's session only. The program is not rewritten.
@@ -82,6 +83,10 @@ class ExerciseSetGrid extends StatefulWidget {
 
   /// True when this set's entered weight is a personal record. Client only.
   final bool Function(int setNum)? showsPr;
+
+  /// A new sentence is being written for this movement. The coach's notes
+  /// still show. The line itself stays blank until the sentence arrives.
+  final bool rationalePending;
 
   @override
   State<ExerciseSetGrid> createState() => _ExerciseSetGridState();
@@ -310,6 +315,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           );
           final lines = [
             if (shown.rationale != null) shown.rationale!,
+            if (widget.rationalePending && shown.rationale == null) "Writing a line…",
             if (shown.coachNote != null) shown.coachNote!,
           ];
           if (lines.isEmpty) return const SizedBox.shrink();

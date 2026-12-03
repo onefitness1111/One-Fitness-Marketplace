@@ -110,6 +110,66 @@ void main() {
     expect(find.textContaining("Time:"), findsNothing);
     expect(find.textContaining("Quad volume"), findsNothing);
   });
+
+  testWidgets("stale line and the new line after a swap", (tester) async {
+    final inter = File("/usr/share/fonts/truetype/macos/Inter-Regular.ttf");
+    if (inter.existsSync()) await tester.runAsync(_loadInter);
+    final base = AppTheme.themeFor(ThemeMode.dark, Brightness.dark);
+    final theme = inter.existsSync()
+        ? base.copyWith(textTheme: base.textTheme.apply(fontFamily: "Inter"))
+        : base;
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const stale = ExercisePrescription(
+      id: "slot",
+      name: "EZ-bar curl",
+      exerciseId: "ex-ez-bar-curl",
+      group: "Biceps",
+      sets: 3,
+      reps: 12,
+      rest: "90s",
+      time: "",
+      distance: "",
+      rationale: _quad,
+      rationaleExerciseId: "ex-ez-bar-curl",
+      rationaleExerciseName: "EZ-bar curl",
+    );
+    await tester.pumpWidget(_phoneApp(theme, _grid(stale)));
+    await tester.pump();
+    if (Directory("/opt/cursor/artifacts").existsSync()) {
+      await _save(tester, "/opt/cursor/artifacts/logger-rationale-before.png");
+    }
+
+    final fresh = stale.copyWith(
+      setRationale: true,
+      rationale: "EZ-bar curl adds biceps work while the back is fresh.",
+      rationaleExerciseId: "ex-ez-bar-curl",
+      rationaleExerciseName: "EZ-bar curl",
+    );
+    await tester.pumpWidget(_phoneApp(theme, _grid(fresh)));
+    await tester.pump();
+    if (Directory("/opt/cursor/artifacts").existsSync()) {
+      await _save(tester, "/opt/cursor/artifacts/logger-rationale-after.png");
+    }
+
+    expect(find.text("EZ-bar curl"), findsOneWidget);
+    expect(find.textContaining("biceps work"), findsOneWidget);
+    expect(find.textContaining("Quad volume"), findsNothing);
+    expect(find.text("Rest: 90s"), findsOneWidget);
+  });
+}
+
+Widget _grid(ExercisePrescription exercise) {
+  return ExerciseSetGrid(
+    exercise: exercise,
+    client: const ClientRecord(id: "c"),
+    sessionData: const {},
+    onSetChange: (_, _, _, _) {},
+    dayId: "c",
+  );
 }
 
 Widget _phoneApp(ThemeData theme, Widget row) {
