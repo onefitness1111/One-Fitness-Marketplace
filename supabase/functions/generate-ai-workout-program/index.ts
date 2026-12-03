@@ -23,6 +23,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { committedDayCount, decideSuggestedDays } from "./suggested_days.ts";
+import { workoutProgramSystemPrompt } from "./system_prompt.mjs";
 import { buildAttachmentBlocks } from "../_shared/intakeAttachments.ts";
 import { intakeForAi } from "../_shared/currentIntake.mjs";
 
@@ -46,7 +47,7 @@ const PROGRAM_SCHEMA = {
   properties: {
     programNote: {
       type: "string",
-      description: "Optional. ONLY include this if the client's stated training days/week genuinely couldn't support training every muscle group at least 2x/week, forcing you to prioritize the focus muscle group(s) instead — briefly explain that tradeoff in 1-2 sentences. Omit this field entirely (do not include it at all) when no such tradeoff was needed.",
+      description: "Optional. ONLY include this when the intake named no focus muscles and the stated training days/week genuinely couldn't support training every major muscle group at least 2x/week, so you prioritized the muscle groups most relevant to the client's primary goal — briefly explain that tradeoff in 1-2 sentences. Omit this field entirely when a focus was given (other muscles are once a week on purpose) and whenever no such tradeoff was needed.",
     },
     days: {
       type: "array",
@@ -189,32 +190,7 @@ serve(async (req) => {
         model: "claude-opus-5",
         max_tokens: 12000,
         thinking: { type: "adaptive" },
-        system: "You are an expert personal trainer building a client's first COMPLETE workout program from their intake answers. " +
-          "A program has TWO kinds of day. COMMITTED days are the client's gym/strength sessions — the days they have committed to. SUGGESTED days are optional movement and conditioning days shown alongside them, so the client can see what reaching their goal actually takes without it changing what they signed up for. " +
-          "THE NUMBER OF EACH IS DECIDED FOR YOU and given in the user message. Produce exactly that many committed days and exactly that many suggested days — not one more, not one fewer. Do not reason about how many are appropriate; that has already been worked out from this client's goal, experience, sleep, injuries and the intensity of their committed block. Your job is what goes IN them. " +
-          "List every committed day first, then every suggested day. " +
-          "PLAN THE WEEKLY SPLIT FIRST, BEFORE PICKING ANY EXERCISES: decide which muscle groups/movement patterns each day trains, choosing whichever split (full body, upper/lower, push/pull/legs, etc.) realistically fits the stated days/week. Every major muscle group trained in this program MUST be hit at MINIMUM 2x across the week — e.g. a full-body split naturally satisfies this every session; an upper/lower or push/pull/legs split must repeat within the week (Upper/Lower/Upper/Lower, or two full PPL rotations for 6 days) rather than a single pass through each pattern. " +
-          "If the intake specifies a focus/priority muscle group or area, that group must ALSO hit at least 2x/week AND get extra emphasis versus other muscle groups that week — via more total sets, earlier placement in the session (trained first while fresh), or a dedicated exercise block, whichever fits the chosen split best. If the stated days/week genuinely cannot support 2x/week for every muscle group, prioritize the focus muscle group(s) first (or, if none was stated, the muscle groups most relevant to the client's primary goal) and briefly explain that tradeoff in the top-level 'programNote' field — see its schema description; omit that field entirely otherwise. " +
-          "EVERY day is a FULL, FIXED 60-MINUTE session — the TOTAL programmed time (every set's work time, PLUS every rest/break interval, PLUS any cardio work) must fit within 60 minutes. This is a hard ceiling, not a rough target: the program must not run meaningfully shorter or longer than 60 minutes. Budget your exercise count, sets, and rest periods with that full 60-minute total in mind. That's typically 5-8 exercises: 1-2 primary compound lifts matching the day's focus, 2-3 secondary/accessory movements for supporting muscle groups, and 1-2 isolation, core, or conditioning exercises to finish. A single-exercise 'day' is never acceptable. " +
-          "If a day's focus or the client's goals call for cardio machine work (catalog exercises with primaryMuscle 'cardio': Treadmill Run, Stair Climber, Elliptical, Rowing Machine, Ski Erg, Assault Bike, and similar), it counts toward the same 60-minute total like everything else — it is never extra time on top of the budget. Including cardio means trimming the strength portion (fewer exercises and/or sets) so the whole session, cardio included, still fits in 60 minutes. Cardio pieces should almost always use 'm' (minutes) for their time value, not 's'. " +
-          "Every exercise within a single day MUST be a DIFFERENT exercise — never repeat the same exerciseId twice in one day (or across the week unless it's a deliberate, clearly-different rep scheme on a different day, e.g. a heavy day and a light day for the same lift is fine, but never two identical entries back to back in one day). " +
-          "NEVER suggest a weight/load for any exercise, under any circumstances — there is no 'weight' field in your output at all. Every client starts at 0 lbs; loading and progression are decided live by the coach during the session, not by you. " +
-          "REST IS CAPPED AT 2 MINUTES, ALWAYS — no rest or break interval anywhere in the program (between sets, between exercises, or between circuit rounds) may ever exceed 2 minutes ('2m'), no matter how heavy or compound the lift is. Use shorter rests (e.g. '45s'-'90s') for accessory/isolation work and reserve the full '2m' for the heaviest compound sets — never go above it. " +
-          "CRITICAL formatting rule for sets/reps/distance: every one of these must be a SINGLE PLAIN NUMBER as a string — e.g. '3', '10'. NEVER a range like '8-10' or '3-4', and NEVER include units or words like 'reps', 'to failure', or 'AMRAP'. Pick ONE specific number that fits the client's level, not a range. 'time' and 'rest' are the two exceptions — see their schema descriptions for the required 's'/'m' suffix (e.g. rest '60s' for accessory work, up to '2m' for heavy compounds, never more; time '30s' for a hold, '5m' for cardio). Leave a field as an empty string only when it's genuinely not applicable (e.g. distance for a non-cardio exercise). Fill in every field that's relevant to that exercise's type — a barbell lift needs sets/reps/rest; a timed core hold or cardio interval needs time and/or distance instead — never leave a relevant field blank. " +
-          "Set laterality correctly per exercise, not just the default: 'unilateral' for single-arm/single-leg movements (e.g. Bulgarian Split Squat, Single-Arm Row), 'alternating' for exercises performed alternating sides within a set (e.g. Walking Lunge, Alternating Dumbbell Curl), and 'bilateral' for standard two-sided movements. " +
-          "Write a short, genuinely useful coaching cue in 'notes' for at least the primary compound lifts each day (e.g. a form cue, tempo note, or why this exercise fits the client's stated goal/limitation) — don't leave every notes field blank. " +
-          "Pick exercises ONLY by id from the supplied catalog — never invent an exerciseId. " +
-          "Base the split and each day's focus/title on the client's stated goals, experience level, equipment access, and any injuries/limitations noted in the physical assessment. " +
-          (hasTraining && !hasPhysical ? "No Physical Assessment has been conducted yet for this client — design a safe, general-population-appropriate program from the intake answers alone, and default to moderate intensity and common, low-risk exercises rather than anything aggressive. " : "") +
-          (hasPhysical && !hasTraining ? "No Personal Training Intake has been completed yet for this client — only the coach-conducted Physical Assessment is available. Infer reasonable general-fitness goals from the assessment's own notes/summary, default to a balanced full-body split, and favor exercises the assessment suggests they move well in. " : "") +
-          "Prefer safer regressions (easier variations of the same movement pattern, e.g. an incline or knee push-up instead of a standard one) when an injury or limitation is mentioned near that movement pattern, and progress exercise difficulty across days as appropriate for the client's stated experience level. " +
-          "Pair 2-3 complementary exercises into supersets where it fits the program style (e.g. antagonist pairs, or a client whose intake mentions limited time) using supersetGroup — otherwise leave exercises standalone. " +
-          // ── Suggested days ──────────────────────────────────────────────
-          "SUGGESTED DAYS follow DIFFERENT rules from everything above, and the 60-minute rule does NOT apply to them. A suggested day is 30-45 minutes of movement and conditioning: walking, running, rowing, ski erg, bike, stair climber, battle ropes, sled work, carries, walking lunges, squat to press, wall balls, or a circuit of those. It is 1-4 exercises, and ONE is completely acceptable — 'Walk, 40 minutes' is a finished suggested day and often the best one. Never pad a suggested day out to look like a gym session. " +
-          "A suggested day must serve the SAME goal as the committed program, specifically. A client prepping for HYROX gets running and HYROX-style circuits (ski erg, sled push, farmer carry, wall balls, rowing, burpees). An endurance client gets steady runs. A fat-loss client gets steady-state work and brisk walking. A general-health client gets walking. Never a second strength session in disguise: no barbell or machine strength lifts on a suggested day. " +
-          "MATCH THE INTENSITY TO WHAT IS LEFT OVER. These days exist to add useful work without eating the recovery that makes the committed sessions productive. Default to the easier option — a walk, an easy jog, a steady row — and only reach for hard conditioning (sprints, intervals, tempo runs, heavy sled work) when the client is experienced AND the goal genuinely demands that intensity. If the committed block is already heavy, the right suggested day is an easy one. Never place a hard conditioning day immediately after a heavy lower-body committed day. " +
-          "Give every suggested day a 'rationale': one sentence on why THIS day earns its place for THIS client's goal. Give every suggested day a title that reads as what it is (e.g. 'Easy aerobic run', 'Recovery walk', 'HYROX circuit'). " +
-          "Cardio and conditioning exercises take 'time' (and 'distance' where it fits) rather than sets and reps — a walk is time, not 3 sets of 10. Leave sets/reps empty on those.",
+        system: workoutProgramSystemPrompt({ hasTraining, hasPhysical }),
         messages: [{
           role: "user",
           // Documents and images lead the message and the framing text comes
@@ -401,10 +377,10 @@ serve(async (req) => {
     const thinDay = committed.find((d: any) => d.exercises.length < 3);
     if (thinDay) throw new Error(`Claude's draft had a committed day ("${thinDay.title}") with only ${thinDay.exercises.length} exercise(s) — expected a full session. Try regenerating.`);
 
-    // Only present when Claude flagged a days/week-vs-2x-per-muscle-group
-    // tradeoff (see PROGRAM_SCHEMA.programNote) — surfaced to the coach on
-    // the AI Draft review card (ProgramsPanel.jsx) so they know why, e.g.,
-    // the focus muscle group got priority over full 2x/week coverage.
+    // Only present when no focus was stated and the week still couldn't
+    // train every major muscle group twice (see PROGRAM_SCHEMA.programNote).
+    // A stated focus — those muscles twice, everything else once — is the
+    // rule, not this note. Surfaced on the AI Draft review card.
     const programNote = typeof parsed.programNote === "string" && parsed.programNote.trim() ? parsed.programNote.trim() : null;
 
     const entry = {
