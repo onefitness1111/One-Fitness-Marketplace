@@ -1,3 +1,4 @@
+import "../../../core/programs/exercise_rationale.dart";
 import "../../../core/widgets/tap_highlight.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -292,32 +293,37 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
             ],
           ),
         ),
-        if (exercise.weight != null || exercise.time != null || exercise.distance != null || exercise.rest != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 2),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
+        _PrescriptionFacts(exercise: exercise, onPlates: (pounds) => _showPlates(context, pounds)),
+        Consumer(builder: (context, ref, _) {
+          final catalog = ref.watch(exerciseCatalogProvider);
+          final shown = shownExerciseNote(
+            exercise: exercise,
+            peers: [
+              for (final program in widget.client.savedPrograms)
+                for (final day in program.programDays) ...day.exercises,
+              for (final day in widget.client.programDays) ...day.exercises,
+            ],
+            catalog: [
+              for (final item in catalog)
+                ExerciseLabel(id: item.id, name: item.name, muscle: item.primaryMuscle),
+            ],
+          );
+          final lines = [
+            if (shown.rationale != null) shown.rationale!,
+            if (shown.coachNote != null) shown.coachNote!,
+          ];
+          if (lines.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (exercise.weight != null)
-                  TapHighlight(
-                    onTap: () => _showPlates(context, parseTargetWeight(exercise.weight)),
-                    child: Text("@ ${exercise.weight} $_unit", style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600)),
-                  ),
-                if (exercise.time != null)
-                  Text("Time: ${exercise.time}", style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600)),
-                if (exercise.distance != null)
-                  Text("Distance: ${exercise.distance}", style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600)),
-                if (exercise.rest != null)
-                  Text("Rest: ${exercise.rest}", style: TextStyle(fontSize: 12, color: AppColors.mute, fontWeight: FontWeight.w600)),
+                for (final line in lines)
+                  Text(line, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
               ],
             ),
-          ),
-        if (exercise.notes != null && exercise.notes!.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(exercise.notes!, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
-          ),
+          );
+        }),
         // The catalogue's coaching cues are for the client — how to do the
         // movement. Its coachNotes are deliberately not read here: those are
         // the coach's private notes about the exercise and never reach the
@@ -707,6 +713,44 @@ class _EquipmentPicture extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Icon(LucideIcons.dumbbell, size: 18, color: AppColors.mute),
               ),
+      ),
+    );
+  }
+}
+
+class _PrescriptionFacts extends StatelessWidget {
+  const _PrescriptionFacts({required this.exercise, required this.onPlates});
+
+  final ExercisePrescription exercise;
+  final void Function(double? pounds) onPlates;
+
+  @override
+  Widget build(BuildContext context) {
+    final weight = filledText(exercise.weight);
+    final time = filledText(exercise.time);
+    final distance = filledText(exercise.distance);
+    final rest = filledText(exercise.rest);
+    if (weight == null && time == null && distance == null && rest == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          if (weight != null)
+            TapHighlight(
+              onTap: () => onPlates(parseTargetWeight(weight)),
+              child: Text("@ $weight lbs", style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600)),
+            ),
+          if (time != null)
+            Text("Time: $time", style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600)),
+          if (distance != null)
+            Text("Distance: $distance", style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600)),
+          if (rest != null)
+            Text("Rest: $rest", style: TextStyle(fontSize: 12, color: AppColors.mute, fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }

@@ -14,6 +14,12 @@ class ExercisePrescription {
     this.distance,
     this.rest,
     this.notes,
+    this.notesByCoach = false,
+    this.notesExerciseId,
+    this.notesExerciseName,
+    this.rationale,
+    this.rationaleExerciseId,
+    this.rationaleExerciseName,
     this.laterality = "bilateral",
     this.supersetId,
     this.clientNoteText,
@@ -32,7 +38,27 @@ class ExercisePrescription {
   final String? time;
   final String? distance;
   final String? rest;
-  final String? notes; // coach's own cue/notes — distinct from the client's clientNoteText
+
+  /// Coach's own cue. Distinct from [rationale] and from the client's
+  /// [clientNoteText]. A generated line must never be written here.
+  final String? notes;
+
+  /// True once a coach typed [notes] themselves. Those words stay when the
+  /// movement changes; a generated sentence does not.
+  final bool notesByCoach;
+
+  /// The exercise [notes] were written for, when a coach has claimed them.
+  final String? notesExerciseId;
+  final String? notesExerciseName;
+
+  /// Short AI reason this movement is in the day. Travels on this object.
+  /// Cleared when the movement is replaced or renamed. Hidden when
+  /// [rationaleExerciseId] or [rationaleExerciseName] names a different
+  /// exercise than the one this row currently is.
+  final String? rationale;
+  final String? rationaleExerciseId;
+  final String? rationaleExerciseName;
+
   final String laterality; // "bilateral" | "unilateral"
   final String? supersetId; // shared id links consecutive exercises into a superset
   final String? clientNoteText;
@@ -49,13 +75,28 @@ class ExercisePrescription {
     String? name,
     String? exerciseId,
     bool setExerciseId = false,
+    String? group,
+    bool setGroup = false,
     int? sets,
     int? reps,
     String? weight,
+    bool setWeight = false,
     String? time,
     String? distance,
     String? rest,
+    bool setRest = false,
     String? notes,
+    bool setNotes = false,
+    bool clearNotes = false,
+    bool? notesByCoach,
+    String? notesExerciseId,
+    String? notesExerciseName,
+    bool setNotesSource = false,
+    String? rationale,
+    String? rationaleExerciseId,
+    String? rationaleExerciseName,
+    bool setRationale = false,
+    bool clearRationale = false,
     String? laterality,
     String? supersetId,
     bool clearSupersetId = false,
@@ -64,24 +105,64 @@ class ExercisePrescription {
     bool clearClientNote = false,
     int? rounds,
     bool? boxingDrill,
-  }) =>
-      ExercisePrescription(
-        id: id,
-        name: name ?? this.name,
-        exerciseId: setExerciseId ? exerciseId : this.exerciseId,
-        group: group,
-        sets: sets ?? this.sets,
-        reps: reps ?? this.reps,
-        weight: weight ?? this.weight,
-        time: time ?? this.time,
-        distance: distance ?? this.distance,
-        rest: rest ?? this.rest,
-        notes: notes ?? this.notes,
-        laterality: laterality ?? this.laterality,
-        supersetId: clearSupersetId ? null : (supersetId ?? this.supersetId),
-        clientNoteText: clearClientNote ? null : (clientNoteText ?? this.clientNoteText),
-        clientNoteAt: clearClientNote ? null : (clientNoteAt ?? this.clientNoteAt),
-        rounds: rounds ?? this.rounds,
-        boxingDrill: boxingDrill ?? this.boxingDrill,
-      );
+  }) {
+    final nextName = name ?? this.name;
+    final nextExerciseId = setExerciseId ? exerciseId : this.exerciseId;
+    final identityChanged = _norm(nextName) != _norm(this.name) ||
+        (setExerciseId && nextExerciseId != this.exerciseId);
+    // A generated sentence belongs to the movement it was written for.
+    // Replacing or renaming the row drops it unless the caller is storing
+    // a new one for the movement it just became.
+    final dropRationale = clearRationale || (identityChanged && !setRationale);
+    // Notes the coach did not write were the generated line stored in the
+    // same field. They leave with the old movement. The coach's own cue stays.
+    final dropLegacyNotes = clearNotes || (identityChanged && !this.notesByCoach && !setNotes);
+    final nextNotesByCoach = dropLegacyNotes ? false : (notesByCoach ?? this.notesByCoach);
+    final String? nextNotes = dropLegacyNotes
+        ? null
+        : (setNotes ? notes : (notes ?? this.notes));
+    final String? nextNotesId;
+    final String? nextNotesName;
+    if (!nextNotesByCoach || nextNotes == null) {
+      nextNotesId = null;
+      nextNotesName = null;
+    } else if (setNotesSource) {
+      nextNotesId = notesExerciseId;
+      nextNotesName = notesExerciseName;
+    } else if (identityChanged) {
+      nextNotesId = nextExerciseId ?? id;
+      nextNotesName = nextName;
+    } else {
+      nextNotesId = this.notesExerciseId;
+      nextNotesName = this.notesExerciseName;
+    }
+
+    return ExercisePrescription(
+      id: id,
+      name: nextName,
+      exerciseId: nextExerciseId,
+      group: setGroup ? group : this.group,
+      sets: sets ?? this.sets,
+      reps: reps ?? this.reps,
+      weight: setWeight ? weight : (weight ?? this.weight),
+      time: time ?? this.time,
+      distance: distance ?? this.distance,
+      rest: setRest ? rest : (rest ?? this.rest),
+      notes: nextNotes,
+      notesByCoach: nextNotesByCoach && nextNotes != null,
+      notesExerciseId: nextNotesId,
+      notesExerciseName: nextNotesName,
+      rationale: dropRationale ? null : (setRationale ? rationale : this.rationale),
+      rationaleExerciseId: dropRationale ? null : (setRationale ? rationaleExerciseId : this.rationaleExerciseId),
+      rationaleExerciseName: dropRationale ? null : (setRationale ? rationaleExerciseName : this.rationaleExerciseName),
+      laterality: laterality ?? this.laterality,
+      supersetId: clearSupersetId ? null : (supersetId ?? this.supersetId),
+      clientNoteText: clearClientNote ? null : (clientNoteText ?? this.clientNoteText),
+      clientNoteAt: clearClientNote ? null : (clientNoteAt ?? this.clientNoteAt),
+      rounds: rounds ?? this.rounds,
+      boxingDrill: boxingDrill ?? this.boxingDrill,
+    );
+  }
 }
+
+String _norm(String value) => value.trim().toLowerCase();

@@ -16,6 +16,7 @@ import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/programs/exchange_exercise.dart";
+import "../../../core/programs/exercise_rationale.dart";
 import "../../../core/widgets/swipe_reveal.dart";
 import "boxing_setup_sheet.dart";
 import "exercise_picker_sheet.dart";
@@ -245,6 +246,34 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
           .map((d) => d.id == day.id ? d.copyWith(boxing: result.program, exercises: result.items) : d)
           .toList(),
     );
+  }
+
+  ShownExerciseNote _shownNote(ExercisePrescription ex) {
+    final record = widget.clientId == null
+        ? null
+        : ref.watch(trainerClientRecordsProvider)[widget.clientId!];
+    return shownExerciseNote(
+      exercise: ex,
+      peers: [
+        for (final day in _days) ...day.exercises,
+        if (record != null)
+          for (final program in record.savedPrograms)
+            for (final day in program.programDays) ...day.exercises,
+      ],
+      catalog: [
+        for (final item in ref.watch(exerciseCatalogProvider))
+          ExerciseLabel(id: item.id, name: item.name, muscle: item.primaryMuscle),
+      ],
+    );
+  }
+
+  /// The notes box is the coach's cue. A generated sentence stays out of it,
+  /// and a sentence left behind by the previous movement shows as empty.
+  String _notesFieldText(ExercisePrescription ex) {
+    final shown = _shownNote(ex);
+    if (ex.notesByCoach) return shown.coachNote ?? "";
+    if (filledText(ex.rationale) != null) return "";
+    return shown.rationale ?? "";
   }
 
   void _updateItem(
@@ -847,6 +876,19 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                   fontSize: 15,
                                 ),
                               ),
+                              if (filledText(ex.rationale) != null && _shownNote(ex).rationale != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    _shownNote(ex).rationale!,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.mute,
+                                      fontStyle: FontStyle.italic,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ),
                               if (ex.group != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
@@ -965,10 +1007,23 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                     ),
                     const SizedBox(height: 6),
                     AppField(
-                      controller: TextEditingController(text: ex.notes ?? ""),
+                      key: ValueKey("notes-${ex.id}-${ex.exerciseId ?? ""}-${ex.name}"),
+                      controller: TextEditingController(text: _notesFieldText(ex)),
                       placeholder: "Exercise notes / form cues (optional)",
-                      onChanged: (v) =>
-                          _updateItem(ex.id, (e) => e.copyWith(notes: v)),
+                      onChanged: (v) {
+                        final text = v.trim();
+                        _updateItem(
+                          ex.id,
+                          (e) => e.copyWith(
+                            setNotes: true,
+                            notes: text.isEmpty ? null : v,
+                            notesByCoach: text.isNotEmpty,
+                            setNotesSource: true,
+                            notesExerciseId: e.exerciseId ?? e.id,
+                            notesExerciseName: e.name,
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 8),
                     Wrap(
