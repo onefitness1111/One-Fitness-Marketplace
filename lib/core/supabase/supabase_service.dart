@@ -4063,6 +4063,36 @@ class SupabaseService {
     "forceRegenerate": forceRegenerate,
   });
 
+  /// One sentence for an exercise a coach just swapped, renamed, or added.
+  /// The function writes nothing. A missing deploy or any failure returns
+  /// null so the row shows no line and the save still goes through.
+  static Future<String?> exerciseRationale({
+    String? clientId,
+    String? dayId,
+    required String dayTitle,
+    String? exerciseId,
+    required String exerciseName,
+    String? muscle,
+    List<String> neighbors = const [],
+  }) async {
+    try {
+      final res = await _invokeFunction("exercise-rationale", {
+        if (clientId != null && clientId.trim().isNotEmpty) "clientId": clientId.trim(),
+        if (dayId != null && dayId.trim().isNotEmpty) "dayId": dayId.trim(),
+        "dayTitle": dayTitle,
+        if (exerciseId != null && exerciseId.trim().isNotEmpty) "exerciseId": exerciseId.trim(),
+        "exerciseName": exerciseName,
+        if (muscle != null && muscle.trim().isNotEmpty) "muscle": muscle.trim(),
+        "neighbors": [for (final name in neighbors) if (name.trim().isNotEmpty) name.trim()],
+      });
+      final sentence = (res["sentence"] as String?)?.trim();
+      if (sentence == null || sentence.isEmpty) return null;
+      return sentence;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Inserts and returns the server-assigned row (real id, defaults applied)
   /// — mirrors insertBooking in supabaseData.js. `location` only ever
   /// round-trips a bare name here since that's all `Booking.locationName`

@@ -17,6 +17,7 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/exercise_rationale.dart";
+import "../../../core/programs/rationale_queue.dart";
 import "../../../core/widgets/swipe_reveal.dart";
 import "boxing_setup_sheet.dart";
 import "exercise_picker_sheet.dart";
@@ -66,6 +67,24 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   bool _confirmDeleteDay = false;
   String? _confirmDeleteDayId;
   String? _roundError;
+  final Set<String> _rationalePending = {};
+  late final RationaleQueue _rationales = RationaleQueue(
+    ask: (request) => SupabaseService.exerciseRationale(
+      clientId: request.clientId,
+      dayId: request.dayId,
+      dayTitle: request.dayTitle,
+      exerciseId: request.exerciseId,
+      exerciseName: request.exerciseName,
+      muscle: request.muscle,
+      neighbors: request.neighbors,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _rationales.dispose();
+    super.dispose();
+  }
 
   ProgramDay? get _activeDay {
     final id = _activeDayId;
@@ -149,9 +168,74 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
     _saveDays(next);
     final replaced = next.expand((day) => day.exercises).where((exercise) => exercise.id == current.id);
     if (replaced.isEmpty || !mounted) return;
-    final edited = await showExercisePrescriptionEditor(context, replaced.first);
+    final swapped = replaced.first;
+    final day = next.where((item) => item.id == dayId);
+    if (day.isNotEmpty) _askRationale(day.first, swapped);
+    final edited = await showExercisePrescriptionEditor(context, swapped);
     if (edited == null || !mounted) return;
-    _updateItem(current.id, (_) => edited);
+    _updateItem(current.id, (existing) => _keepArrivedRationale(existing, edited));
+  }
+
+  /// The editor was opened before the sentence came back. Saving it must
+  /// not wipe a line that has since been stored, and must not touch notes
+  /// the coach just typed.
+  ExercisePrescription _keepArrivedRationale(ExercisePrescription existing, ExercisePrescription edited) {
+    final arrived = filledText(existing.rationale);
+    final editedLine = filledText(edited.rationale);
+    if (arrived == null || editedLine != null) return edited;
+    if (existing.exerciseId != edited.exerciseId || existing.name != edited.name) return edited;
+    return edited.copyWith(
+      setRationale: true,
+      rationale: existing.rationale,
+      rationaleExerciseId: existing.rationaleExerciseId,
+      rationaleExerciseName: existing.rationaleExerciseName,
+    );
+  }
+
+  void _askRationale(ProgramDay day, ExercisePrescription exercise) {
+    if (exercise.boxingDrill) return;
+    final dayId = day.id;
+    final catalogId = exercise.exerciseId;
+    final name = exercise.name;
+    _rationales.schedule(
+      key: exercise.id,
+      request: RationaleAsk(
+        clientId: widget.clientId,
+        dayId: day.id,
+        dayTitle: day.title,
+        exerciseId: exercise.exerciseId,
+        exerciseName: exercise.name,
+        muscle: exercise.group,
+        neighbors: [
+          for (final other in day.exercises)
+            if (other.id != exercise.id) other.name,
+        ],
+      ),
+      onPending: () {
+        if (!mounted) return;
+        setState(() => _rationalePending.add(exercise.id));
+      },
+      onSentence: (sentence) {
+        if (!mounted) return;
+        setState(() => _rationalePending.remove(exercise.id));
+        if (sentence == null) return;
+        _saveDays([
+          for (final current in _days)
+            if (current.id != dayId)
+              current
+            else
+              current.copyWith(
+                exercises: [
+                  for (final row in current.exercises)
+                    if (row.id != exercise.id || row.exerciseId != catalogId || row.name != name)
+                      row
+                    else
+                      withGeneratedRationale(row, sentence),
+                ],
+              ),
+        ]);
+      },
+    );
   }
 
   Future<void> _addExercise() async {
@@ -174,17 +258,16 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       }
     }
     setState(() => _roundError = null);
-    _updateExercises([
-      ...day.exercises,
-      ExercisePrescription(
-        id: _uid(),
-        exerciseId: picked.id,
-        name: picked.name,
-        group: picked.primaryMuscle,
-        rounds: day.boxing == null ? null : 1,
-        boxingDrill: picked.isBoxingDrill,
-      ),
-    ]);
+    final added = ExercisePrescription(
+      id: _uid(),
+      exerciseId: picked.id,
+      name: picked.name,
+      group: picked.primaryMuscle,
+      rounds: day.boxing == null ? null : 1,
+      boxingDrill: picked.isBoxingDrill,
+    );
+    _updateExercises([...day.exercises, added]);
+    _askRationale(day, added);
   }
 
   void _setRounds(ExercisePrescription item, int next) {
@@ -876,7 +959,19 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                   fontSize: 15,
                                 ),
                               ),
-                              if (filledText(ex.rationale) != null && _shownNote(ex).rationale != null)
+                              if (_rationalePending.contains(ex.id))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    "Writing a line…",
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.mute,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                )
+                              else if (filledText(ex.rationale) != null && _shownNote(ex).rationale != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
                                   child: Text(
