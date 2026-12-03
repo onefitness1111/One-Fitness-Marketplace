@@ -1704,6 +1704,22 @@ class SupabaseService {
     distance: j["distance"]?.toString(),
     rest: j["rest"]?.toString(),
     notes: j["notes"] as String?,
+    notesByCoach: j["notesByCoach"] == true,
+    notesExerciseId: j["notesExerciseId"]?.toString(),
+    notesExerciseName: j["notesExerciseName"] as String?,
+    rationale: _firstFilled(j, const ["rationale", "why", "aiNote", "purpose"]),
+    rationaleExerciseId: _firstFilled(j, const [
+      "rationaleExerciseId",
+      "whyExerciseId",
+      "aiNoteExerciseId",
+      "purposeExerciseId",
+    ]),
+    rationaleExerciseName: _firstFilled(j, const [
+      "rationaleExerciseName",
+      "whyExerciseName",
+      "aiNoteExerciseName",
+      "purposeExerciseName",
+    ]),
     laterality: j["laterality"] as String? ?? "bilateral",
     supersetId: j["supersetId"] as String?,
     clientNoteText: j["clientFlag"] is Map
@@ -6012,6 +6028,19 @@ class SupabaseService {
     if (d.boxing != null) "boxing": d.boxing!.toJson(),
   };
 
+  /// Round-trip shape for one exercise row. Tests use this to prove a
+  /// rationale stays on the exercise it was written for.
+  static Map<String, dynamic> exercisePrescriptionJson(ExercisePrescription e) =>
+      _exercisePrescriptionToJson(e);
+
+  static String? _firstFilled(Map<String, dynamic> j, List<String> keys) {
+    for (final key in keys) {
+      final value = j[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
   static Map<String, dynamic> _exercisePrescriptionToJson(
     ExercisePrescription e,
   ) => {
@@ -6026,6 +6055,12 @@ class SupabaseService {
     "distance": e.distance,
     "rest": e.rest,
     "notes": e.notes,
+    if (e.notesByCoach) "notesByCoach": true,
+    if (e.notesExerciseId != null) "notesExerciseId": e.notesExerciseId,
+    if (e.notesExerciseName != null) "notesExerciseName": e.notesExerciseName,
+    if (e.rationale != null && e.rationale!.trim().isNotEmpty) "rationale": e.rationale,
+    if (e.rationaleExerciseId != null) "rationaleExerciseId": e.rationaleExerciseId,
+    if (e.rationaleExerciseName != null) "rationaleExerciseName": e.rationaleExerciseName,
     "laterality": e.laterality,
     "supersetId": e.supersetId,
     "clientFlag": e.clientNoteText != null

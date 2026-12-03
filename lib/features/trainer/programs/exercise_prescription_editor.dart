@@ -64,7 +64,7 @@ class _EditorState extends State<_Editor> {
         children: [
           Text(widget.exercise.name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt)),
           const SizedBox(height: 4),
-          Text("Sets, reps, weight, rest, and notes carried over. Change anything that shouldn't stay.", style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4)),
+          Text("Sets, reps, weight, and rest carried over. Your own notes stay. A generated line does not.", style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4)),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -86,24 +86,22 @@ class _EditorState extends State<_Editor> {
           const SizedBox(height: 14),
           BtnGold(
             onPressed: () {
+              final note = _notes.text.trim();
               Navigator.pop(
                 context,
-                ExercisePrescription(
-                  id: widget.exercise.id,
-                  name: widget.exercise.name,
-                  exerciseId: widget.exercise.exerciseId,
-                  group: widget.exercise.group,
+                widget.exercise.copyWith(
                   sets: int.tryParse(_sets.text.trim()) ?? widget.exercise.sets,
                   reps: int.tryParse(_reps.text.trim()) ?? widget.exercise.reps,
+                  setWeight: true,
                   weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
-                  time: widget.exercise.time,
-                  distance: widget.exercise.distance,
+                  setRest: true,
                   rest: _rest.text.trim().isEmpty ? null : _rest.text.trim(),
-                  notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-                  laterality: widget.exercise.laterality,
-                  supersetId: widget.exercise.supersetId,
-                  clientNoteText: widget.exercise.clientNoteText,
-                  clientNoteAt: widget.exercise.clientNoteAt,
+                  setNotes: true,
+                  notes: note.isEmpty ? null : note,
+                  notesByCoach: note.isNotEmpty,
+                  setNotesSource: true,
+                  notesExerciseId: widget.exercise.exerciseId ?? widget.exercise.id,
+                  notesExerciseName: widget.exercise.name,
                 ),
               );
             },

@@ -767,7 +767,13 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   ExercisePrescription _shown(ExercisePrescription ex) {
     final swap = _swaps[ex.id];
     if (swap == null) return ex;
-    return ex.copyWith(name: swap.name, exerciseId: swap.id, setExerciseId: true);
+    return ex.copyWith(
+      name: swap.name,
+      exerciseId: swap.id,
+      setExerciseId: true,
+      group: swap.primaryMuscle,
+      setGroup: true,
+    );
   }
 
   Future<void> _saveSession(SavedProgram prog, ProgramDay day) async {
