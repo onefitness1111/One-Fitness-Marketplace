@@ -35,9 +35,11 @@ class SavedProgram {
   final String? assignedClientId;
   final String? assignedClientName;
 
-  /// On an AI draft, why the split had to prioritise one muscle group over
-  /// full 2x/week coverage. Written by generate-ai-workout-program only when
-  /// that tradeoff was actually forced; null otherwise.
+  /// On an AI draft, why a program with no stated focus muscle could not
+  /// train every major muscle group twice. Written by
+  /// generate-ai-workout-program only when that tradeoff was forced; null
+  /// otherwise. A stated focus (those muscles twice, everything else once)
+  /// does not produce this note.
   final String? programNote;
 
   /// On an AI draft, why this client got the number of suggested days they
