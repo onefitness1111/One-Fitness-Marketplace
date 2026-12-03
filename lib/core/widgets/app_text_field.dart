@@ -143,6 +143,7 @@ class AppField extends StatelessWidget {
     this.autocorrect,
     this.textInputAction,
     this.onSubmitted,
+    this.focusNode,
   });
 
   final TextEditingController? controller;
@@ -175,6 +176,10 @@ class AppField extends StatelessWidget {
   /// Runs on the keyboard's action key, after the keyboard closes.
   final ValueChanged<String>? onSubmitted;
 
+  /// When the caller needs to know focus (for example, to avoid rewriting
+  /// the text while someone is still typing). Other fields leave this null.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
     final multiline = (maxLines ?? 1) != 1 || minLines != null;
@@ -200,6 +205,7 @@ class AppField extends StatelessWidget {
 
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       obscureText: obscureText,
       keyboardType: keyboardType ?? keyboardForKind(effectiveKind),
       textCapitalization: textCapitalization ?? assists.capitalization,

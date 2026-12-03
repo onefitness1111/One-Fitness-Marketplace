@@ -1555,6 +1555,133 @@ class _ExtraLocationsEditor extends StatelessWidget {
   }
 }
 
+/// Dollar entry for one single-session price.
+///
+/// The old field pushed every keystroke through [onCommit], which stored
+/// cents and immediately handed back a two-decimal string ("45.00"). The
+/// shared text field then copied that string into the controller, so
+/// Backspace, Delete, and clearing the box were undone and the cursor jumped.
+///
+/// This field keeps whatever the owner is typing while it has focus. It
+/// writes the price, and reformats to two decimals, only when focus leaves
+/// or Done/Enter is pressed. An empty or invalid value snaps back to the
+/// last saved price.
+class SingleSessionPriceField extends StatefulWidget {
+  const SingleSessionPriceField({super.key, required this.cents, required this.onCommit});
+
+  /// Last saved price, in cents.
+  final int cents;
+
+  /// Called with a valid price once editing finishes.
+  final ValueChanged<int> onCommit;
+
+  /// Numeric, >= 0, at most two decimals. Null when the text isn't a price.
+  static int? parseCents(String raw) {
+    final t = raw.trim().replaceAll(r"$", "");
+    if (!RegExp(r"^\d+(\.\d{0,2})?$").hasMatch(t)) return null;
+    return (double.parse(t) * 100).round();
+  }
+
+  static String formatDollars(int cents) => (cents / 100).toStringAsFixed(2);
+
+  @override
+  State<SingleSessionPriceField> createState() => _SingleSessionPriceFieldState();
+}
+
+class _SingleSessionPriceFieldState extends State<SingleSessionPriceField> {
+  late final TextEditingController _controller;
+  late final FocusNode _focus;
+  bool _showHint = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: SingleSessionPriceField.formatDollars(widget.cents));
+    _focus = FocusNode();
+    _focus.addListener(_onFocus);
+  }
+
+  @override
+  void didUpdateWidget(covariant SingleSessionPriceField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A parent rebuild (the Allowed switch, another row) must not put the
+    // formatted price back while this box is the one being edited.
+    if (_focus.hasFocus) return;
+    final next = SingleSessionPriceField.formatDollars(widget.cents);
+    if (next == _controller.text) return;
+    _controller.text = next;
+    _showHint = false;
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocus);
+    _focus.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (!mounted) return;
+    if (_focus.hasFocus) {
+      if (_showHint) setState(() => _showHint = false);
+      _selectAll();
+      return;
+    }
+    _commit();
+  }
+
+  void _selectAll() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focus.hasFocus) return;
+      _controller.selection = TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
+    });
+  }
+
+  void _commit() {
+    final parsed = SingleSessionPriceField.parseCents(_controller.text);
+    if (parsed == null) {
+      _controller.text = SingleSessionPriceField.formatDollars(widget.cents);
+      if (mounted) setState(() => _showHint = true);
+      return;
+    }
+    final formatted = SingleSessionPriceField.formatDollars(parsed);
+    if (_controller.text != formatted) _controller.text = formatted;
+    if (_showHint && mounted) setState(() => _showHint = false);
+    if (parsed != widget.cents) widget.onCommit(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text("\$", style: TextStyle(color: AppColors.mute, fontSize: 13)),
+            const SizedBox(width: 4),
+            SizedBox(
+              width: 74,
+              child: AppField(
+                controller: _controller,
+                focusNode: _focus,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ],
+        ),
+        if (_showHint)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text("Enter a price", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+          ),
+      ],
+    );
+  }
+}
+
 /// How many clients fit in each session type — the number the booking screen
 /// counts down ("3 of 4 open") and the database enforces on every booking.
 /// One-on-one and the assessments are fixed at one by definition.
@@ -1574,15 +1701,6 @@ class _SingleSessionEditor extends StatelessWidget {
   final Map<String, int> prices;
   final Map<String, bool> allowed;
   final void Function(Map<String, int> prices, Map<String, bool> allowed) onChange;
-
-  static String _fmt(int cents) => (cents / 100).toStringAsFixed(2);
-
-  /// Numeric, >= 0, at most two decimals. Null when the text isn't valid.
-  static int? parseCents(String raw) {
-    final t = raw.trim().replaceAll(r"$", "");
-    if (!RegExp(r"^\d+(\.\d{0,2})?$").hasMatch(t)) return null;
-    return (double.parse(t) * 100).round();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1606,19 +1724,9 @@ class _SingleSessionEditor extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(child: Text(sessionTypeLabel(t), style: const TextStyle(fontSize: 13))),
-                  Text("\$", style: TextStyle(color: AppColors.mute, fontSize: 13)),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 74,
-                    child: _StableTextField(
-                      value: _fmt(prices[t] ?? 0),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      onChanged: (v) {
-                        final c = parseCents(v);
-                        if (c == null) return; // ignore invalid text; the last valid price stays
-                        onChange({...prices, t: c}, allowed);
-                      },
-                    ),
+                  SingleSessionPriceField(
+                    cents: prices[t] ?? 0,
+                    onCommit: (c) => onChange({...prices, t: c}, allowed),
                   ),
                   const SizedBox(width: 6),
                   Switch(
