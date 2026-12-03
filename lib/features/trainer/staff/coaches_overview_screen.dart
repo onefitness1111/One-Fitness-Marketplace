@@ -17,11 +17,14 @@ import "../../../core/utils/quiet_nudge.dart";
 import "../../../core/utils/report_utils.dart";
 import "../../../core/widgets/password_actions.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/client_info.dart";
 import "../../../data/models/trainer.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/dashboard_extras.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../dashboard/attention_group_section.dart";
+import "../shell/trainer_shell_state.dart";
 import "coach_permission_switches.dart";
 import "staff_card_details.dart";
 
@@ -76,6 +79,29 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
   void dispose() {
     _daysValid.dispose();
     super.dispose();
+  }
+
+  /// The same Needs Attention groups the coach and the owner see on the
+  /// dashboard, collapsed until the header is tapped. Which clients land in
+  /// each group is unchanged.
+  List<Widget> _coachAttention(String coachId, List<AttentionItem> flags, List<ClientInfo> roster) {
+    final grouped = <String, List<AttentionItem>>{};
+    for (final flag in flags) {
+      grouped.putIfAbsent(flag.label, () => []).add(flag);
+    }
+    return [
+      const SizedBox(height: 10),
+      const Text("Needs attention on their roster:", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      for (final entry in grouped.entries)
+        AttentionGroupSection(
+          key: ValueKey("$coachId-${entry.key}"),
+          label: entry.key,
+          items: entry.value,
+          roster: roster,
+          onOpen: (_, client) => ref.read(trainerModeProvider.notifier).openClient(client.id),
+        ),
+    ];
   }
 
   Future<void> _load() async {
@@ -513,14 +539,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                             ),
                           )).toList(),
                     ),
-                    if (flags.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      const Text("Needs attention on their roster:", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      ...flags.map((f) => Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text("• ${f.label}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
-                          )),
-                    ],
+                    if (flags.isNotEmpty) ..._coachAttention(t.id, flags, roster),
                     const SizedBox(height: 12),
                     Center(
                       child: TextButton(
@@ -532,13 +551,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                         ),
                       ),
                     ),
-                  ] else if (flags.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    ...flags.take(4).map((f) => Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text("• ${f.label}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
-                        )),
-                  ],
+                  ] else if (flags.isNotEmpty) ..._coachAttention(t.id, flags, roster),
                 ],
               ),
             );

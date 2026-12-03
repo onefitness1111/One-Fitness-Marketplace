@@ -156,6 +156,36 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
 
   static String _price(int cents) => cents % 100 == 0 ? "\$${cents ~/ 100}" : "\$${(cents / 100).toStringAsFixed(2)}";
 
+  /// Cents this client would pay to take one session, when that is how the
+  /// slot tap would book it. Null for staff, for a plan or credit that
+  /// already covers the session, and for refusals a single session can't fix.
+  int? _singlePayCents(BookingCheck check, String sessionType) {
+    if (ref.read(clientInfoProvider).isStaff || !_singleCanHelp(check)) return null;
+    if (_usableCredit(sessionType, _date) != null) return null;
+    return ref.read(platformSettingsProvider).singleSessionPriceFor(sessionType);
+  }
+
+  /// "$45 single session" under a bookable slot, or null when the client
+  /// books it the ordinary way. Uses the same check as the tap.
+  String? _singleSessionPriceLabel(String sessionType, int slot) {
+    if (_freeAssessment || _rescheduling != null) return null;
+    final info = ref.read(clientInfoProvider);
+    final settings = ref.read(platformSettingsProvider);
+    final check = canBookOffering(
+      info,
+      sessionType,
+      ref.read(clientBookingsProvider),
+      _date,
+      slot,
+      heldAccessPlans(info, ref.read(membershipPlansProvider)),
+      minBookingLeadHours: settings.minBookingLeadHours,
+      maxBookingHorizonDays: settings.maxBookingHorizonDays,
+    );
+    final cents = _singlePayCents(check, sessionType);
+    if (cents == null) return null;
+    return "${_price(cents)} single session";
+  }
+
   /// "Pay for this session" or "View Memberships & Packages".
   Future<void> _askSingle(Trainer t, String sessionType, String discipline, int slot, int priceCents) async {
     var account = 0;
@@ -650,22 +680,19 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         maxBookingHorizonDays: settings.maxBookingHorizonDays,
       );
       if (!check.ok) {
-        if (!info.isStaff && _singleCanHelp(check)) {
-          // Nothing the client holds covers this session. A paid-for single
-          // session they already own is used first; otherwise they're offered
-          // paying for just this one (when the owner allows it for this type).
-          final credit = _usableCredit(sessionType, _date);
-          final price = settings.singleSessionPriceFor(sessionType);
-          if (credit != null) {
-            chargePlanId = "single:${credit.id}";
-          } else if (price != null) {
+        // Nothing the client holds covers this session. A paid-for single
+        // session they already own is used first; otherwise they're offered
+        // paying for just this one (when the owner allows it for this type).
+        // Same decision as the price line on the slot.
+        final credit = (!info.isStaff && _singleCanHelp(check)) ? _usableCredit(sessionType, _date) : null;
+        if (credit != null) {
+          chargePlanId = "single:${credit.id}";
+        } else {
+          final price = _singlePayCents(check, sessionType);
+          if (price != null) {
             _askSingle(t, sessionType, discipline, slot, price);
             return;
-          } else {
-            setState(() => _denied = check);
-            return;
           }
-        } else {
           setState(() => _denied = check);
           return;
         }
@@ -1297,6 +1324,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                           _chosenDisc = null;
                         }),
                         onSlotTap: _onSlotTap,
+                        singleSessionPriceLabel: (slot) => _singleSessionPriceLabel(chosenType, slot),
                         onJoinWaitlist: _joinWaitlist,
                         onLeaveWaitlist: _leaveWaitlist,
                         waitlistBusyKeys: _waitlistBusyKeys,
@@ -1804,6 +1832,7 @@ class _StepThree extends StatefulWidget {
     this.showDiscipline = true,
     required this.onChangeDisc,
     required this.onSlotTap,
+    required this.singleSessionPriceLabel,
     required this.onJoinWaitlist,
     required this.onLeaveWaitlist,
     required this.waitlistBusyKeys,
@@ -1860,6 +1889,10 @@ class _StepThree extends StatefulWidget {
   final bool showDiscipline;
   final VoidCallback onChangeDisc;
   final void Function(Trainer, String, String, int, bool, bool) onSlotTap;
+
+  /// "$45 single session" when paying for one session is how this slot
+  /// would book, otherwise null. Computed with the same inputs as the tap.
+  final String? Function(int slot) singleSessionPriceLabel;
   final void Function(Trainer, String, String, int) onJoinWaitlist;
   final void Function(WaitlistEntry) onLeaveWaitlist;
   final Set<String> waitlistBusyKeys;
@@ -2058,6 +2091,9 @@ class _StepThreeState extends State<_StepThree> {
                   const SizedBox(height: 8),
                   ...avail.map((a) {
                     final isFull = a.open <= 0 && !a.mine;
+                    // Only a slot the client can tap to book. Full and
+                    // already-booked rows keep their own labels.
+                    final priceLabel = (!a.mine && a.open > 0) ? widget.singleSessionPriceLabel(slot) : null;
                     final onWaitlistMatches = waitlist.where(
                       (w) => w.clientId == info.id && w.trainerId == a.trainer.id && w.date == date && w.slot == slot && w.status == "waiting",
                     );
@@ -2089,7 +2125,10 @@ class _StepThreeState extends State<_StepThree> {
                                   ),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Row(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                  Row(
                                   children: [
                                     TapHighlight(
                                       onTap: () => CoachProfileScreen.open(
@@ -2215,6 +2254,17 @@ class _StepThreeState extends State<_StepThree> {
                                       )
                                     else
                                       Text("Full", style: TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                                if (priceLabel != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      priceLabel,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.15),
+                                    ),
+                                  ),
                                   ],
                                 ),
                               ),

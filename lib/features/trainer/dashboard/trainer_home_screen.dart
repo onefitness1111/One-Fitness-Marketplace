@@ -40,6 +40,7 @@ import "../../../data/providers/dashboard_extras.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../client/booking/date_strip.dart";
 import "../../shared/session_logger_view.dart";
+import "attention_group_section.dart";
 import "live_workouts_card.dart";
 import "../beep/coach_beep_alerts.dart";
 import "../../../core/widgets/session_timer.dart";
@@ -47,7 +48,7 @@ import "../shell/trainer_shell_state.dart";
 import "../../../core/utils/chat_channels.dart";
 
 /// Mirrors TrainerHome.jsx — the coach/owner dashboard: greeting header,
-/// owner-only stat row, "Needs Attention" list, a collapsible day calendar,
+/// owner-only stat row, collapsible "Needs Attention" groups, a collapsible day calendar,
 /// and that day's sessions grouped by time with inline attendance actions.
 /// "Start Session" runs the same SessionLoggerView a client uses to log
 /// their own session (see workout_tab.dart) — picking a client first if
@@ -746,90 +747,37 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           else if (needsAttention.isEmpty)
             const HintBox(text: "Nothing needs your attention right now ✓", bordered: false)
           else
-            _AttentionColumns(
-              wide: wide,
-              children: grouped.entries.map(
-              (entry) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "${entry.key.toUpperCase()} (${entry.value.length})",
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.warning,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    ...entry.value.map((n) {
-                      final matches = roster.where((c) => c.id == n.clientId);
-                      if (matches.isEmpty) return const SizedBox.shrink();
-                      final c = matches.first;
-                      return AppCard(
-                        onTap: () {
-                          if (n.bookingId != null) {
-                            setState(() {
-                              _viewDate = n.date!;
-                              _calendarOpen = true;
-                            });
-                          } else {
-                            if (n.key == "coach-code-used") {
-                              ref
-                                  .read(trainerRosterProvider.notifier)
-                                  .update(
-                                    c.id,
-                                    (info) =>
-                                        info.copyWith(coachCodeAlertSeen: true),
-                                  );
-                              SupabaseService.markCoachCodeAlertSeen(
-                                c.id,
-                              ).catchError((Object _) {});
-                            }
-                            openClient(c.id);
+            KeyedSubtree(
+              key: const Key("needs-attention-groups"),
+              child: _AttentionColumns(
+                wide: wide,
+                children: [
+                  for (final entry in grouped.entries)
+                    AttentionGroupSection(
+                      key: ValueKey(entry.key),
+                      label: entry.key,
+                      items: entry.value,
+                      roster: roster,
+                      onOpen: (item, client) {
+                        if (item.bookingId != null) {
+                          setState(() {
+                            _viewDate = item.date!;
+                            _calendarOpen = true;
+                          });
+                        } else {
+                          if (item.key == "coach-code-used") {
+                            ref.read(trainerRosterProvider.notifier).update(
+                                  client.id,
+                                  (info) => info.copyWith(coachCodeAlertSeen: true),
+                                );
+                            SupabaseService.markCoachCodeAlertSeen(client.id).catchError((Object _) {});
                           }
-                        },
-                        child: Row(
-                          children: [
-                            Avatar(src: c.photo, name: c.name, size: 30),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    c.name,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (n.bookingId != null)
-                                    Text(
-                                      "${dayLabel(n.date!)}${n.date == isoToday() ? ' · Today' : ''} · ${fmtSlot(n.slot!)}",
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.mute,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              LucideIcons.chevronRight,
-                              size: 15,
-                              color: AppColors.mute,
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
+                          openClient(client.id);
+                        }
+                      },
+                    ),
+                ],
               ),
-            ).toList(),
             ),
           TapHighlight(
             onTap: () => setState(() => _calendarOpen = !_calendarOpen),
