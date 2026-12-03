@@ -1,5 +1,6 @@
 import "../../data/models/booking.dart";
 import "../../data/models/trainer.dart";
+import "domain_labels.dart";
 import "membership_utils.dart";
 import "offered_catalog.dart";
 
@@ -19,17 +20,18 @@ int capFor(String sessionType, {int semiPrivateCap = 4}) {
   if (own != null && own > 0) return own;
   switch (sessionType) {
     case "one-on-one":
+    case "intake":
+      // Intake is one client unless the owner set a class size above.
       return 1;
     case "semi-private":
       return semiPrivateCap;
     case "large-group":
       return 15;
-    case "assessment-call":
-    case "assessment-in-person":
-      return 1;
     default:
+      if (isRetiredSessionType(sessionType)) return 1;
       // A type the owner added with no limit set: treat it as a group class
-      // rather than silently capping it at one client.
+      // rather than silently capping it at one client. Intake is the
+      // exception, handled above.
       return LiveCatalog.sessionTypes?.contains(sessionType) == true ? semiPrivateCap : 1;
   }
 }

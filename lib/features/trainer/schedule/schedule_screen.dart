@@ -320,7 +320,7 @@ class _AdvancedSettingsState extends ConsumerState<_AdvancedSettings> {
               const SizedBox(height: 12),
               Text("CLASS SIZE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
               const SizedBox(height: 6),
-              for (final t in settings.offeredSessionTypes)
+              for (final t in settings.activeSessionTypes)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Row(

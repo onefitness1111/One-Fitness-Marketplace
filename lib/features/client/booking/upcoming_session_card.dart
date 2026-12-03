@@ -103,7 +103,8 @@ class _UpcomingSessionCardState extends ConsumerState<UpcomingSessionCard> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(disciplineLabel(b.discipline), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: AppColors.mute)),
+                            if (!isBlankDiscipline(b.discipline))
+                              Text(disciplineLabel(b.discipline), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: AppColors.mute)),
                             if (b.locationName != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 5),

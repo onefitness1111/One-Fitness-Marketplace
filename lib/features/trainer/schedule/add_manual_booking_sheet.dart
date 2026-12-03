@@ -144,8 +144,13 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
 
     final isOwner = ref.read(trainerAuthProvider) == "owner";
     final bookings = ref.read(allBookingsProvider);
-    final isAssessment = _sessionType.startsWith("assessment");
-    final effectiveDiscipline = isAssessment ? "assessment" : _discipline;
+    // Only the retired assessment session types skip a plan and file under
+    // the "assessment" discipline. Intake is a normal one-client session
+    // with no discipline.
+    final legacyAssessment = isRetiredSessionType(_sessionType);
+    final effectiveDiscipline = legacyAssessment
+        ? "assessment"
+        : (sessionTypeUsesDiscipline(_sessionType) ? _discipline : "");
     final coachName = _coachTitle(trainerId);
 
     final conflict = findTrainerConflict(
@@ -215,7 +220,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
       _error = null;
     });
 
-    final planForClient = isAssessment
+    final planForClient = legacyAssessment
         ? null
         : planToChargeFor(
             _client!,
@@ -233,7 +238,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
         slot: slot,
         sessionType: _sessionType,
         discipline: effectiveDiscipline,
-        isPhysicalAssessment: isAssessment,
+        isPhysicalAssessment: legacyAssessment,
         durationMin: _durationMin,
         // Charged to the client's own plan, same as a self-booking. An
         // assessment never costs a session, so it's left unattributed.
@@ -249,7 +254,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
     // No plan covers this: charge a single session or book it free (the
     // client needs a card on file either way). An override skips that and
     // inserts with the stamp, which is what the trigger accepts.
-    if (!isAssessment &&
+    if (!legacyAssessment &&
         planForClient == null &&
         !_client!.isStaff &&
         overrideReason == null) {
@@ -425,7 +430,8 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
     final ownCalendarOnly = !isOwner && !ref.watch(coachCanProvider(CoachPermission.manageOtherSchedules));
     final trainers = ownCalendarOnly ? allTrainers.where((t) => t.id == trainerAuth).toList() : allTrainers;
     _trainerId ??= isOwner ? (trainers.isNotEmpty ? trainers.first.id : null) : trainerAuth;
-    final isAssessment = _sessionType.startsWith("assessment");
+    final legacyAssessment = isRetiredSessionType(_sessionType);
+    final usesDiscipline = !legacyAssessment && sessionTypeUsesDiscipline(_sessionType);
 
     if (_picking) {
       return Padding(
@@ -444,10 +450,11 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
       );
     }
 
-    // Customize Platform → Services narrows the menu. Assessments are staff
-    // tools rather than a sold service, so they're never hidden.
+    // Customize Platform → Services narrows the menu. Retired assessment
+    // session types are not offered. A row already on one of those types
+    // still books, using the type it already has.
     final settings = ref.watch(platformSettingsProvider);
-    final types = [...settings.offeredSessionTypes, "assessment-call"];
+    final types = settings.activeSessionTypes;
     final disciplines = settings.offeredDisciplines;
 
     if (_pickingCoach) {
@@ -528,8 +535,15 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
             const SizedBox(height: 12),
           Text("SESSION TYPE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
           const SizedBox(height: 6),
-          _ChoiceRow<String>(value: _sessionType, options: types.map((t) => (t, sessionTypeLabel(t))).toList(), onChanged: (v) => setState(() => _sessionType = v ?? _sessionType)),
-          if (!isAssessment) ...[
+          _ChoiceRow<String>(
+            value: _sessionType,
+            options: types.map((t) => (t, sessionTypeLabel(t))).toList(),
+            onChanged: (v) => setState(() {
+              _sessionType = v ?? _sessionType;
+              if (v != null && !sessionTypeUsesDiscipline(v)) _discipline = "";
+            }),
+          ),
+          if (usesDiscipline) ...[
             const SizedBox(height: 12),
             Text("DISCIPLINE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
             const SizedBox(height: 6),

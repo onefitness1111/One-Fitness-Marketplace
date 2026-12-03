@@ -20,11 +20,6 @@ const _largeGroupDisciplines = {"hike", "outdoor-hiit"};
 
 bool _isRegularDiscipline(String d) => !_largeGroupDisciplines.contains(d);
 
-/// Assessments are a staff tool, not something a coach offers — they're
-/// never selectable here, and any left on an older record is filtered out.
-bool _isAssessmentType(String st) =>
-    st == "assessment-call" || st == "assessment-in-person";
-
 bool _disciplineAllowedForType(String d, String st) {
   if (d == "stretch") return st == "one-on-one";
   if (_largeGroupDisciplines.contains(d)) return st == "large-group";
@@ -159,7 +154,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
         _disciplines.add(d);
       }
       final hasRegular = _disciplines.any(_isRegularDiscipline);
-      _sessionTypes.removeWhere((st) => _isAssessmentType(st) || !hasRegular);
+      _sessionTypes.removeWhere((st) => isRetiredSessionType(st) || !hasRegular);
       _error = null;
     });
   }
@@ -188,7 +183,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
       return setState(() => _error = "Choose at least one discipline.");
     final hasRegular = _disciplines.any(_isRegularDiscipline);
     final regularTypesChosen = _sessionTypes
-        .where((st) => !_isAssessmentType(st))
+        .where((st) => !isRetiredSessionType(st))
         .toList();
     if (hasRegular && regularTypesChosen.isEmpty) {
       return setState(() => _error = "Choose at least one session type.");
@@ -273,7 +268,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
         .where(_largeGroupDisciplines.contains)
         .toList();
     final regularSessionTypesChosen = _sessionTypes
-        .where((st) => !_isAssessmentType(st))
+        .where((st) => !isRetiredSessionType(st))
         .toList();
 
     return SingleChildScrollView(
@@ -455,7 +450,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
                 runSpacing: 6,
                 // Every offered type except Large Group, whose availability is
                 // set separately below — including types the owner added.
-                children: settings.offeredSessionTypes
+                children: settings.activeSessionTypes
                     .where((t) => t != "large-group")
                     .map(
                       (st) => _Chip(
@@ -483,7 +478,8 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
           ],
           ], // end profile tab (identity/offering fields)
           if (_tab == "availability") ...[
-          if (hasRegularDiscipline) ...[
+          if (hasRegularDiscipline ||
+              regularSessionTypesChosen.any((st) => !sessionTypeUsesDiscipline(st))) ...[
             const SizedBox(height: 16),
             Text(
               "AVAILABILITY SCHEDULE",
@@ -506,21 +502,27 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
               )
             else
               ...regularSessionTypesChosen.map((st) {
-                final disciplineOptions = _disciplines
-                    .where(
-                      (d) =>
-                          _isRegularDiscipline(d) &&
-                          _disciplineAllowedForType(d, st),
-                    )
-                    .toList();
-                if (disciplineOptions.isEmpty) return const SizedBox.shrink();
+                final usesDiscipline = sessionTypeUsesDiscipline(st);
+                final disciplineOptions = usesDiscipline
+                    ? _disciplines
+                        .where(
+                          (d) =>
+                              _isRegularDiscipline(d) &&
+                              _disciplineAllowedForType(d, st),
+                        )
+                        .toList()
+                    : const <String>[];
+                if (usesDiscipline && disciplineOptions.isEmpty) return const SizedBox.shrink();
                 final entries = <MapEntry<int, AvailabilityBlock>>[];
                 for (var i = 0; i < _availability.length; i++) {
                   final b = _availability[i];
-                  if (b.sessionType == st &&
-                      !_largeGroupDisciplines.contains(b.discipline) &&
-                      _disciplineAllowedForType(b.discipline, st))
-                    entries.add(MapEntry(i, b));
+                  if (b.sessionType != st) continue;
+                  if (usesDiscipline &&
+                      (_largeGroupDisciplines.contains(b.discipline) ||
+                          !_disciplineAllowedForType(b.discipline, st))) {
+                    continue;
+                  }
+                  entries.add(MapEntry(i, b));
                 }
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 14),
@@ -552,7 +554,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
                       ...entries.map(
                         (entry) => _BlockRow(
                           block: entry.value,
-                          showDisciplineTag: disciplineOptions.length > 1,
+                          showDisciplineTag: usesDiscipline && disciplineOptions.length > 1 && !isBlankDiscipline(entry.value.discipline),
                           onEdit: () => setState(
                             () => _editingBlock = _BlockEditRequest(
                               sessionType: st,
@@ -584,7 +586,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
                         ),
                         icon: const Icon(LucideIcons.plus, size: 13),
                         label: Text(
-                          "Add ${disciplineOptions.length > 1 ? 'discipline/' : ''}days for ${sessionTypeLabel(st)}",
+                          "Add ${usesDiscipline && disciplineOptions.length > 1 ? 'discipline/' : ''}days for ${sessionTypeLabel(st)}",
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

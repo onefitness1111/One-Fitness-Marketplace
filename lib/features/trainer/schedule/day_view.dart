@@ -457,7 +457,7 @@ class _SessionCard extends ConsumerWidget {
                       children: [
                         Text(sessionTypeLabel(first.sessionType), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 2),
-                        Text("${disciplineLabel(first.discipline)} · $trainerName", style: TextStyle(fontSize: 12, color: AppColors.txt)),
+                        Text(disciplineCoachLine(first.discipline, trainerName), style: TextStyle(fontSize: 12, color: AppColors.txt)),
                         const SizedBox(height: 2),
                         Text(
                           "${dayLabel(date)} · ${fmtSlot(slot)} – ${fmtSlot(slot + first.durationMin)}",
@@ -579,7 +579,7 @@ class _OpenSessionCard extends ConsumerWidget {
                   children: [
                     Text(sessionTypeLabel(offering.sessionType), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
-                    Text("${disciplineLabel(offering.discipline)} · $trainerName", style: TextStyle(fontSize: 12, color: AppColors.txt)),
+                    Text(disciplineCoachLine(offering.discipline, trainerName), style: TextStyle(fontSize: 12, color: AppColors.txt)),
                     const SizedBox(height: 2),
                     Text(
                       "${dayLabel(date)} · ${fmtSlot(offering.slot)} – ${fmtSlot(offering.slot + offering.durationMin)}",

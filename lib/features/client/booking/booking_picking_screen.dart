@@ -72,7 +72,7 @@ class BookingPickingScreen extends StatelessWidget {
                       children: [
                         Text(t.displayTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
                         Text(
-                          "${disciplineLabel(pick.discipline)} · ${sessionTypeLabel(pick.sessionType)}",
+                          typeDisciplineLine(pick.sessionType, pick.discipline),
                           style: TextStyle(fontSize: 12, color: AppColors.mute),
                         ),
                       ],

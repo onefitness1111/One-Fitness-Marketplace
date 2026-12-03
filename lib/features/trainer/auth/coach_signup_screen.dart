@@ -257,7 +257,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
     // Only gate on this when the gym actually offers any — otherwise it'd be
     // an impossible requirement on a brand-new, unconfigured platform.
     if (_sessionTypes.isEmpty &&
-        ref.read(platformSettingsProvider).offeredSessionTypes.isNotEmpty) {
+        ref.read(platformSettingsProvider).activeSessionTypes.isNotEmpty) {
       setState(() => _error = "Choose at least one session type.");
       return;
     }
@@ -629,7 +629,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                 label: "Session types (choose one or more)",
                 child: Builder(builder: (context) {
                   final offered =
-                      ref.watch(platformSettingsProvider).offeredSessionTypes;
+                      ref.watch(platformSettingsProvider).activeSessionTypes;
                   if (offered.isEmpty) {
                     return Text(
                       "ONE Fitness hasn't set up any session types yet — you "
@@ -726,7 +726,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        "${sessionTypeLabel(b.sessionType)} · ${disciplineLabel(b.discipline)}",
+                                        typeDisciplineLine(b.sessionType, b.discipline),
                                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                                       ),
                                       const SizedBox(height: 1),

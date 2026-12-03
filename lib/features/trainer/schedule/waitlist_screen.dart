@@ -248,7 +248,7 @@ class _WaitlistScreenState extends ConsumerState<WaitlistScreen> {
                                 children: [
                                   Text("${w.date} · ${fmtSlot(w.slot)}", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                                   Text(
-                                    "${sessionTypeLabel(w.sessionType)} · ${w.discipline != null ? disciplineLabel(w.discipline!) : ""}",
+                                    typeDisciplineLine(w.sessionType, w.discipline),
                                     style: TextStyle(fontSize: 11, color: AppColors.mute),
                                   ),
                                 ],

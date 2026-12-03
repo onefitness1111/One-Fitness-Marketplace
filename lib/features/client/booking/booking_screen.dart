@@ -1197,7 +1197,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
           // skipped and Booking opens straight on step 2, Choose a Discipline.
           // The free first session is bookable as Semi-Private or One-on-One,
           // whatever the client holds — that's the point of it.
-          final offered = ref.watch(platformSettingsProvider).offeredSessionTypes;
+          final offered = ref.watch(platformSettingsProvider).activeSessionTypes;
           final types = _freeAssessment
               ? ["semi-private", "one-on-one"].where(offered.contains).toList()
               : _bookableTypes(
@@ -1220,7 +1220,11 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
               trainers.any((t) => t.offeredAvailability
                   .any((b) => b.sessionType == _defaultType && b.discipline == _defaultDisc));
           final chosenType = _chosenType ?? (defaultsFit ? _defaultType : onlyType);
-          final chosenDisc = _chosenDisc ?? (defaultsFit ? _defaultDisc : null);
+          final pickedDisc = _chosenDisc ?? (defaultsFit ? _defaultDisc : null);
+          // Intake has no discipline, so step 2 is skipped and the times
+          // open with an empty discipline.
+          final discFree = chosenType != null && !sessionTypeUsesDiscipline(chosenType);
+          final chosenDisc = pickedDisc ?? (discFree ? "" : null);
           final changeType = onlyType == null
               ? () => setState(() {
                     _useDefaults = false;
@@ -1229,13 +1233,17 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                   })
               : null;
           return LocalBackScope(
-            // With step 1 skipped, step 2 is the start — nothing to go back to.
-            isOpen: _chosenDisc != null || (_chosenType != null && onlyType == null),
+            // With step 1 skipped, the next step is the start — nothing to go back to.
+            isOpen: discFree
+                ? onlyType == null && _chosenType != null
+                : (_chosenDisc != null || (_chosenType != null && onlyType == null)),
             onBack: () => setState(() {
-              if (_chosenDisc != null) {
+              _useDefaults = false;
+              if (discFree || _chosenDisc == null) {
+                _chosenType = null;
                 _chosenDisc = null;
               } else {
-                _chosenType = null;
+                _chosenDisc = null;
               }
             }),
             child: chosenType == null
@@ -1243,7 +1251,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                     plans: held,
                     isStaff: info.isStaff,
                     trainers: trainers,
-                    offeredTypes: ref.watch(platformSettingsProvider).offeredSessionTypes,
+                    offeredTypes: ref.watch(platformSettingsProvider).activeSessionTypes,
                     singleTypes: _singleTypes(ref.watch(platformSettingsProvider)),
                     // The free first session is Semi-Private or One-on-One even
                     // with no plan. The parent already worked that list out.
@@ -1282,6 +1290,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                         onChangeType: changeType,
                         // Keeps the type (default or picked) and asks only
                         // for the discipline.
+                        showDiscipline: !discFree,
                         onChangeDisc: () => setState(() {
                           _useDefaults = false;
                           _chosenType = chosenType;
@@ -1440,7 +1449,7 @@ List<String> _bookableTypes({
 
 /// Session types a client can buy one-off, per the owner's settings.
 Set<String> _singleTypes(PlatformSettings s) => {
-      for (final t in s.offeredSessionTypes)
+      for (final t in s.activeSessionTypes)
         if (s.singleSessionPriceFor(t) != null) t,
     };
 
@@ -1736,7 +1745,7 @@ class _StepTwo extends StatelessWidget {
                         children: [
                           Text(disciplineLabel(d), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                           const SizedBox(height: 2),
-                          Text("${sessionTypeLabel(chosenType)} · ${disciplineLabel(d)}", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                          Text(typeDisciplineLine(chosenType, d), style: TextStyle(fontSize: 12, color: AppColors.mute)),
                         ],
                       ),
                     ),
@@ -1792,6 +1801,7 @@ class _StepThree extends StatefulWidget {
     required this.waitlist,
     required this.onDateChange,
     this.onChangeType,
+    this.showDiscipline = true,
     required this.onChangeDisc,
     required this.onSlotTap,
     required this.onJoinWaitlist,
@@ -1845,6 +1855,9 @@ class _StepThree extends StatefulWidget {
   final ValueChanged<String> onDateChange;
   /// Null when the client can only book one session type — nothing to change to.
   final VoidCallback? onChangeType;
+
+  /// False for Intake, which has no discipline to change.
+  final bool showDiscipline;
   final VoidCallback onChangeDisc;
   final void Function(Trainer, String, String, int, bool, bool) onSlotTap;
   final void Function(Trainer, String, String, int) onJoinWaitlist;
@@ -1949,17 +1962,20 @@ class _StepThreeState extends State<_StepThree> {
           runSpacing: 6,
           children: [
             Text(sessionTypeLabel(chosenType), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.gold)),
-            Text("›", style: TextStyle(fontSize: 13, color: AppColors.mute)),
-            Text(disciplineLabel(chosenDisc), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.gold)),
+            if (widget.showDiscipline) ...[
+              Text("›", style: TextStyle(fontSize: 13, color: AppColors.mute)),
+              Text(disciplineLabel(chosenDisc), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.gold)),
+            ],
             if (onChangeType != null)
               TapHighlight(
                 onTap: onChangeType,
                 child: Text("Change type", style: TextStyle(fontSize: 12, color: AppColors.txt, decoration: TextDecoration.underline)),
               ),
-            TapHighlight(
-              onTap: onChangeDisc,
-              child: Text("Change discipline", style: TextStyle(fontSize: 12, color: AppColors.txt, decoration: TextDecoration.underline)),
-            ),
+            if (widget.showDiscipline)
+              TapHighlight(
+                onTap: onChangeDisc,
+                child: Text("Change discipline", style: TextStyle(fontSize: 12, color: AppColors.txt, decoration: TextDecoration.underline)),
+              ),
           ],
         ),
         const SizedBox(height: 4),
@@ -2021,7 +2037,9 @@ class _StepThreeState extends State<_StepThree> {
         else if (trainers.isEmpty)
           const HintBox(text: "No trainers set up yet.")
         else if (slots.isEmpty && fullyOff.isEmpty)
-          HintBox(text: "No ${sessionTypeLabel(chosenType).toLowerCase()} ${disciplineLabel(chosenDisc)} sessions available on this day yet.")
+          HintBox(text: widget.showDiscipline
+              ? "No ${sessionTypeLabel(chosenType).toLowerCase()} ${disciplineLabel(chosenDisc)} sessions available on this day yet."
+              : "No ${sessionTypeLabel(chosenType).toLowerCase()} sessions available on this day yet.")
         else ...[
           if (fullyOff.isNotEmpty)
             ...fullyOff.map((t) => _UnavailableCoachCard(trainer: t, date: date)),
@@ -2096,7 +2114,7 @@ class _StepThreeState extends State<_StepThree> {
                                           // otherwise opens with the same coach
                                           // name repeated down the list.
                                           Text(
-                                            "${sessionTypeLabel(chosenType)} · ${disciplineLabel(chosenDisc)}",
+                                            typeDisciplineLine(chosenType, chosenDisc),
                                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                                           ),
                                           Padding(
