@@ -4,7 +4,7 @@ import "package:onefitness/data/models/exercise_prescription.dart";
 import "package:onefitness/data/models/program_day.dart";
 
 void main() {
-  test("exchange replaces one row on that day and keeps the old prescription", () {
+  test("exchange replaces one row and keeps the numbers, not a generated line", () {
     final days = [
       ProgramDay(
         id: "push",
@@ -41,7 +41,10 @@ void main() {
     expect(swapped.reps, 8);
     expect(swapped.weight, "135");
     expect(swapped.rest, "90s");
-    expect(swapped.notes, "Pause at the bottom");
+    // That sentence was a generated line stored on the row, not a note the
+    // coach wrote, so it does not follow the slot onto the new movement.
+    expect(swapped.notes, isNull);
+    expect(swapped.rationale, isNull);
     expect(next.first.exercises[1].name, "Fly");
     expect(next[1].exercises.single.name, "Bench Press");
     expect(next[1].exercises.single.exerciseId, "bench");
