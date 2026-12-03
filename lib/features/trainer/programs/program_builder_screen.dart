@@ -8,6 +8,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/boxing_program.dart";
+import "../../../data/models/client_record.dart";
 import "../../../data/models/exercise_prescription.dart";
 import "../../../data/models/program_day.dart";
 import "../../../data/models/saved_program.dart";
@@ -17,7 +18,9 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/exercise_rationale.dart";
+import "../../../core/programs/program_edit.dart";
 import "../../../core/widgets/swipe_reveal.dart";
+import "../../../data/providers/program_edit_focus.dart";
 import "boxing_setup_sheet.dart";
 import "exercise_picker_sheet.dart";
 import "exercise_prescription_editor.dart";
@@ -28,11 +31,12 @@ String _exerciseNumber(int i) => (i + 1).toString().padLeft(2, "0");
 
 /// Mirrors ProgramBuilder.jsx — day list + a per-day scrolling exercise
 /// editor (sets/reps/weight/rest/notes, superset coupling, laterality).
-/// When [clientId] is set this edits that client's *live* split
-/// (client_records.data.programDays), auto-saving on every change, same as
-/// persist() being called on every edit on the web; when null (drawer
-/// "Build Workout Program") it's a template-only builder that only writes
-/// anywhere once "Save program" is used.
+/// When [clientId] is set this edits that client's live split
+/// (client_records.data.programDays) and the current saved program, keeping
+/// the same id. A new program is created only by Save as new, or by the
+/// first Save when the client has none. When [clientId] is null (drawer
+/// "Build Workout Program") it's a template-only builder that writes once
+/// "Save program" is used.
 class ProgramBuilderScreen extends ConsumerStatefulWidget {
   const ProgramBuilderScreen({super.key, this.clientId, this.libraryEntry, this.onSaved});
 
@@ -67,6 +71,20 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   String? _confirmDeleteDayId;
   String? _roundError;
 
+  /// Saved program this builder is editing. Set from Review & Edit / Assign,
+  /// or from the program the last edit updated.
+  String? _programId;
+
+  @override
+  void initState() {
+    super.initState();
+    _programId = widget.libraryEntry?.id;
+    final clientId = widget.clientId;
+    if (clientId == null || _programId != null) return;
+    final focus = ref.read(programEditFocusProvider);
+    if (focus != null && focus.clientId == clientId) _programId = focus.programId;
+  }
+
   ProgramDay? get _activeDay {
     final id = _activeDayId;
     if (id == null) return null;
@@ -74,22 +92,73 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
     return matches.isNotEmpty ? matches.first : null;
   }
 
-  /// Mirrors ProgramBuilder.jsx's `saveDays`/`persist` — every edit updates
-  /// local state immediately (so it feels instant) and fires the real write
-  /// in the background when this is a real client's split; a template
-  /// build (no clientId) only lives locally until "Save program".
-  void _saveDays(List<ProgramDay> next) {
-    setState(() => _days = next);
+  /// Every edit updates the days on screen immediately. For a client, the
+  /// same list is written onto the current program (same id) and, when that
+  /// program has a library row, onto that row. An empty list is not written
+  /// over a split that already has days unless [explicitClear] is set.
+  void _saveDays(List<ProgramDay> next, {bool explicitClear = false}) {
     final clientId = widget.clientId;
-    if (clientId != null) {
-      SupabaseService.updateClientProgramDays(
-        clientId,
-        next,
-      ).catchError((Object _) {});
-      ref
-          .read(trainerClientRecordsProvider.notifier)
-          .update(clientId, (r) => r.copyWith(programDays: next));
+    if (clientId == null) {
+      setState(() => _days = next);
+      return;
     }
+    final record = ref.read(trainerClientRecordsProvider)[clientId];
+    if (record == null) {
+      setState(() => _days = next);
+      return;
+    }
+    final edit = applyProgramEdit(
+      programs: record.savedPrograms,
+      library: ref.read(programsLibraryProvider),
+      previousDays: _liveDays(record),
+      nextDays: next,
+      preferredId: _programId,
+      explicitClear: explicitClear,
+      modifiedAt: stamp(),
+    );
+    if (edit.updated != null) _programId = edit.updated!.id;
+    setState(() => _days = edit.days);
+    _persistEdit(clientId, edit, allowEmpty: explicitClear);
+  }
+
+  List<ProgramDay> _liveDays(ClientRecord? record) {
+    final stored = record?.programDays ?? const <ProgramDay>[];
+    if (stored.isNotEmpty) return stored;
+    return _days;
+  }
+
+  String? _editingName() {
+    if (widget.libraryEntry != null) return widget.libraryEntry!.name;
+    final clientId = widget.clientId;
+    if (clientId == null) return null;
+    final record = ref.read(trainerClientRecordsProvider)[clientId];
+    return currentProgram(
+      programs: record?.savedPrograms ?? const [],
+      liveDays: _days,
+      preferredId: _programId,
+    )?.name;
+  }
+
+  void _persistEdit(String clientId, ProgramWrite edit, {required bool allowEmpty}) {
+    if (!edit.persistDays && !edit.persistPrograms && edit.libraryUpdate == null) return;
+    if (edit.persistDays || edit.persistPrograms) {
+      SupabaseService.updateClientWorkoutProgram(
+        clientId,
+        programDays: edit.persistDays ? edit.days : null,
+        savedPrograms: edit.persistPrograms ? edit.programs : null,
+        allowEmptyDays: allowEmpty,
+      ).catchError((Object _) {});
+      ref.read(trainerClientRecordsProvider.notifier).update(clientId, (record) {
+        return record.copyWith(
+          programDays: edit.persistDays ? edit.days : record.programDays,
+          savedPrograms: edit.persistPrograms ? edit.programs : record.savedPrograms,
+        );
+      });
+    }
+    final libraryUpdate = edit.libraryUpdate;
+    if (libraryUpdate == null) return;
+    SupabaseService.upsertProgramLibraryEntry(libraryUpdate).catchError((Object _) {});
+    ref.read(programsLibraryProvider.notifier).upsert(libraryUpdate);
   }
 
   void _addDay() {
@@ -520,7 +589,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                     Expanded(
                                       child: OutlinedButton(
                                         onPressed: () {
-                                          _saveDays([]);
+                                          _saveDays(const [], explicitClear: true);
                                           setState(() {
                                             _activeDayId = null;
                                             _confirmClear = false;
@@ -606,17 +675,18 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               clientId: widget.clientId,
               days: _days,
               libraryEntry: widget.libraryEntry,
+              programId: _programId,
+              initialName: _editingName(),
               onDone: () => setState(() => _saving = false),
+              onProgramId: (id) => _programId = id,
               onSaveComplete: () {
                 if (widget.onSaved != null) {
                   // A library page opened this builder — hand control back
-                  // to its list rather than wiping the canvas for another.
+                  // to its list. The days stay; Close does not wipe them.
                   widget.onSaved!();
                   return;
                 }
-                _saveDays([]);
                 setState(() {
-                  _activeDayId = null;
                   _confirmDeleteDay = false;
                   _saving = false;
                 });
@@ -1279,24 +1349,35 @@ class _SaveProgramSheet extends ConsumerStatefulWidget {
     required this.days,
     required this.onDone,
     required this.onSaveComplete,
+    required this.onProgramId,
     this.libraryEntry,
+    this.programId,
+    this.initialName,
   });
 
   final String? clientId;
   final List<ProgramDay> days;
   final SavedProgram? libraryEntry;
+
+  /// The program Review & Edit or a previous save is editing.
+  final String? programId;
+  final String? initialName;
   final VoidCallback onDone;
   final VoidCallback onSaveComplete;
+  final ValueChanged<String> onProgramId;
 
   @override
   ConsumerState<_SaveProgramSheet> createState() => _SaveProgramSheetState();
 }
 
 class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
-  late final _name = TextEditingController(text: widget.libraryEntry?.name ?? "");
+  late final _name = TextEditingController(text: widget.initialName ?? widget.libraryEntry?.name ?? "");
   String? _err;
   bool _saved = false;
   bool _busy = false;
+
+  /// The next save mints a new program. Save program itself does not.
+  bool _asNew = false;
 
   @override
   void dispose() {
@@ -1331,43 +1412,82 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
         : null;
 
     final editing = widget.libraryEntry;
-    final entry = SavedProgram(
-      // Same id when editing a library program, so the upsert replaces it.
-      id: editing?.id ?? _uid(),
-      name: name,
-      status: "active",
-      coachName: editing?.coachName ?? coachName,
-      createdAt: editing?.createdAt ?? stamp(),
-      modifiedAt: stamp(),
-      assignedClientId: clientId,
-      assignedClientName: clientName,
-      programDays: widget.days,
-    );
-
+    final now = stamp();
     try {
-      if (clientId != null) {
+      if (clientId == null) {
+        // Template library. The open row keeps its id; Save as new is the
+        // only path that adds another.
+        final entry = SavedProgram(
+          id: (_asNew || editing == null) ? _uid() : editing.id,
+          name: name,
+          status: "active",
+          coachName: _asNew ? coachName : (editing?.coachName ?? coachName),
+          createdAt: (_asNew || editing == null) ? now : (editing.createdAt ?? now),
+          modifiedAt: now,
+          programDays: widget.days,
+          source: _asNew ? null : editing?.source,
+          programNote: _asNew ? null : editing?.programNote,
+          suggestedNote: _asNew ? null : editing?.suggestedNote,
+        );
+        await SupabaseService.upsertProgramLibraryEntry(entry);
+        ref.read(programsLibraryProvider.notifier).upsert(entry);
+        widget.onProgramId(entry.id);
+      } else {
         final record = ref.read(trainerClientRecordsProvider)[clientId];
-        final nextSaved = <SavedProgram>[
-          ...(record?.savedPrograms ?? const []),
-          entry,
-        ];
-        await SupabaseService.updateClientSavedPrograms(clientId, nextSaved);
-        ref
-            .read(trainerClientRecordsProvider.notifier)
-            .update(clientId, (r) => r.copyWith(savedPrograms: nextSaved));
+        final edit = applyProgramEdit(
+          programs: record?.savedPrograms ?? const [],
+          library: ref.read(programsLibraryProvider),
+          previousDays: (record?.programDays.isNotEmpty ?? false) ? record!.programDays : widget.days,
+          nextDays: widget.days,
+          preferredId: _asNew ? null : (widget.programId ?? editing?.id),
+          createNew: _asNew,
+          createIfMissing: true,
+          publishLibrary: true,
+          name: name,
+          coachName: coachName,
+          clientId: clientId,
+          clientName: clientName,
+          newId: _uid(),
+          modifiedAt: now,
+          createdAt: now,
+        );
+        if (edit.persistDays || edit.persistPrograms) {
+          await SupabaseService.updateClientWorkoutProgram(
+            clientId,
+            programDays: edit.persistDays ? edit.days : null,
+            savedPrograms: edit.persistPrograms ? edit.programs : null,
+          );
+          ref.read(trainerClientRecordsProvider.notifier).update(clientId, (r) {
+            return r.copyWith(
+              programDays: edit.persistDays ? edit.days : r.programDays,
+              savedPrograms: edit.persistPrograms ? edit.programs : r.savedPrograms,
+            );
+          });
+        }
+        final libraryUpdate = edit.libraryUpdate;
+        if (libraryUpdate != null) {
+          await SupabaseService.upsertProgramLibraryEntry(libraryUpdate);
+          ref.read(programsLibraryProvider.notifier).upsert(libraryUpdate);
+        }
+        final saved = edit.updated;
+        if (saved != null) widget.onProgramId(saved.id);
       }
-      await SupabaseService.upsertProgramLibraryEntry(entry);
-      ref.read(programsLibraryProvider.notifier).upsert(entry);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _err = "Couldn't save — check your connection and try again.",
         );
+      }
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _saved = true);
+    if (mounted) {
+      setState(() {
+        _saved = true;
+        _asNew = false;
+      });
+    }
   }
 
   void _doReset() => widget.onSaveComplete();
@@ -1545,7 +1665,10 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
             const SizedBox(width: 10),
             Expanded(
               child: OutlinedButton(
-                onPressed: () => setState(() => _saved = false),
+                onPressed: () => setState(() {
+                  _asNew = true;
+                  _saved = false;
+                }),
                 style: OutlinedButton.styleFrom(
                   backgroundColor: const Color(0x1FD9D9D9),
                   foregroundColor: AppColors.gold,
@@ -1553,8 +1676,9 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
                   padding: const EdgeInsets.symmetric(vertical: 11),
                 ),
                 child: const Text(
-                  "Save another version",
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  "Save as new program",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
               ),
             ),

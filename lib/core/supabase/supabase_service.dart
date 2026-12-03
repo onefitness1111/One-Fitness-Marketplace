@@ -14,6 +14,7 @@ import "../utils/coach_merit_badge_utils.dart";
 import "../utils/image_shrink.dart";
 import "../coach/coach_public_stats.dart";
 import "../coach/review_prompt.dart";
+import "../programs/program_edit.dart";
 import "../utils/date_utils.dart";
 import "../../data/models/activity_entry.dart";
 import "../../data/models/availability_block.dart";
@@ -1672,6 +1673,7 @@ class SupabaseService {
         assignedClientName: j["assignedClientName"] as String?,
         programNote: j["programNote"] as String?,
         suggestedNote: j["suggestedNote"] as String?,
+        sourceLibraryId: j["sourceLibraryId"] as String?,
       );
 
   static ProgramDay _programDayFromJson(Map<String, dynamic> j) => ProgramDay(
@@ -3421,15 +3423,58 @@ class SupabaseService {
     "savedPrograms": programs.map(_savedProgramToJson).toList(),
   });
 
-  /// The client's live, currently-being-built workout split
-  /// (client.programDays) — mirrors ProgramBuilder.jsx's `persist`, called
-  /// on every single day/exercise edit, not just an explicit "Save".
+  /// The client's live workout split (client.programDays). Called on every
+  /// day and exercise edit, not only on Save.
+  ///
+  /// An empty [days] list is not written over a split that already has days
+  /// unless [allowEmpty] is set. Clear (after the coach confirms) and
+  /// deleting the program pass that. Close after Save does not.
   static Future<void> updateClientProgramDays(
     String profileId,
-    List<ProgramDay> days,
-  ) => upsertClientRecordPatch(profileId, {
-    "programDays": days.map(_programDayToJson).toList(),
-  });
+    List<ProgramDay> days, {
+    bool allowEmpty = false,
+  }) =>
+      updateClientWorkoutProgram(
+        profileId,
+        programDays: days,
+        allowEmptyDays: allowEmpty,
+      );
+
+  /// Writes the live split and the client's saved programs in one patch, so
+  /// the two cannot land as different programs. See [shouldWriteProgramDays].
+  static Future<void> updateClientWorkoutProgram(
+    String profileId, {
+    List<ProgramDay>? programDays,
+    List<SavedProgram>? savedPrograms,
+    bool allowEmptyDays = false,
+  }) async {
+    final patch = <String, dynamic>{};
+    if (savedPrograms != null) {
+      patch["savedPrograms"] = savedPrograms.map(_savedProgramToJson).toList();
+    }
+    if (programDays != null) {
+      var writeDays = true;
+      if (programDays.isEmpty && !allowEmptyDays) {
+        writeDays = shouldWriteProgramDays(
+          existingNonEmpty: await _clientProgramDaysNonEmpty(profileId),
+          next: programDays,
+          allowEmpty: false,
+        );
+      }
+      if (writeDays) {
+        patch["programDays"] = programDays.map(_programDayToJson).toList();
+      }
+    }
+    if (patch.isEmpty) return;
+    await upsertClientRecordPatch(profileId, patch);
+  }
+
+  static Future<bool> _clientProgramDaysNonEmpty(String profileId) async {
+    final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
+    final data = row?["data"];
+    final days = data is Map ? data["programDays"] : null;
+    return days is List && days.isNotEmpty;
+  }
 
   /// `client_records.data.workoutLogs` — a completed logged session, either
   /// self-logged by the client (SessionLoggerView via workout_tab.dart) or
@@ -5968,6 +6013,7 @@ class SupabaseService {
     // draft doesn't strip the explanation of how it was built.
     if (p.programNote != null) "programNote": p.programNote,
     if (p.suggestedNote != null) "suggestedNote": p.suggestedNote,
+    if (p.sourceLibraryId != null) "sourceLibraryId": p.sourceLibraryId,
   };
 
   static Map<String, dynamic> _programDayToJson(ProgramDay d) => {

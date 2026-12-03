@@ -90,10 +90,9 @@ class ClientRecord {
   /// below (the live split currently being built/edited).
   final List<SavedProgram> savedPrograms;
 
-  /// The client's live, currently-being-built workout split
-  /// (client.programDays) — what the Training sub-tab's builder actually
-  /// edits, auto-saved on every change. "Save program" snapshots this into
-  /// [savedPrograms] (+ the shared library) under a name and clears it.
+  /// The client's live workout split (client.programDays) — what the
+  /// Training sub-tab shows. Edits update the current saved program in
+  /// place. Saving does not clear this list.
   final List<ProgramDay> programDays;
 
   /// Completed logged sessions (client.workoutLogs) — drives "Last Wt"
