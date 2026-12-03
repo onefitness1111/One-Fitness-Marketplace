@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/programs/program_edit.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/ai_visibility.dart";
@@ -14,6 +15,7 @@ import "../../../data/models/nutrition_plan.dart";
 import "../../../data/models/saved_program.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/program_draft_request.dart";
+import "../../../data/providers/program_edit_focus.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../dashboard/live_workouts_card.dart";
 import "../programs/nutrition_builder_screen.dart";
@@ -326,7 +328,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   Future<void> _clearLiveSplitIfItMirrors(SavedProgram p) async {
     if (!_liveSplitMirrors(p)) return;
     try {
-      await SupabaseService.updateClientProgramDays(widget.clientId, const []);
+      await SupabaseService.updateClientProgramDays(widget.clientId, const [], allowEmpty: true);
       ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) => r.copyWith(programDays: const []));
     } catch (_) {
       if (mounted) setState(() => _error = "Deleted, but the working copy in the Training tab couldn't be cleared — check your connection and try again.");
@@ -342,6 +344,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   Future<void> _editWorkout(SavedProgram p) async {
     setState(() => _busy = true);
+    ref.read(programEditFocusProvider.notifier).set(widget.clientId, p.id);
     await _loadIntoLiveSplit(p);
     if (mounted) setState(() => _busy = false);
     widget.onEditWorkout();
@@ -541,15 +544,14 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     setState(() => _busy = true);
     try {
       final targetRecord = await SupabaseService.loadClientRecord(target.id);
-      final copy = SavedProgram(
-        id: "${DateTime.now().microsecondsSinceEpoch}",
-        name: p.name,
-        status: "active",
-        coachName: p.coachName,
-        programDays: p.programDays,
-        createdAt: stamp(),
+      final assigned = assignLibraryProgram(
+        programs: targetRecord.savedPrograms,
+        template: p,
+        modifiedAt: stamp(),
+        clientId: target.id,
+        clientName: target.name,
       );
-      await SupabaseService.updateClientSavedPrograms(target.id, [...targetRecord.savedPrograms, copy]);
+      await SupabaseService.updateClientSavedPrograms(target.id, assigned.programs);
       notifyPlanAssigned(toEmail: target.email ?? "", toName: target.name, kind: "workout", profileId: target.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Assigned to ${target.name}.")));
@@ -936,17 +938,19 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                   name: p.name,
                   onAssign: () async {
                     if (!await _confirmReplaceLiveSplit()) return;
-                    final assigned = SavedProgram(
-                      id: "${DateTime.now().microsecondsSinceEpoch}",
-                      name: p.name,
-                      status: "active",
-                      programDays: p.programDays,
-                      createdAt: stamp(),
+                    final clientName = ref.read(trainerRosterProvider).where((c) => c.id == widget.clientId).map((c) => c.name).firstOrNull;
+                    final assigned = assignLibraryProgram(
+                      programs: _record.savedPrograms,
+                      template: p,
+                      modifiedAt: stamp(),
+                      clientId: widget.clientId,
+                      clientName: clientName,
                     );
-                    await _writeSavedPrograms([..._record.savedPrograms, assigned]);
-                    // Same as approving a draft: the Training tab is the
-                    // coach's view of what this client is doing now.
-                    await _loadIntoLiveSplit(assigned);
+                    await _writeSavedPrograms(assigned.programs);
+                    // The Training tab shows this program, and a later save
+                    // writes back to it instead of adding another.
+                    ref.read(programEditFocusProvider.notifier).set(widget.clientId, assigned.program.id);
+                    await _loadIntoLiveSplit(assigned.program);
                     _notifyClientPlanAssigned("workout");
                   },
                   onDuplicate: () async {

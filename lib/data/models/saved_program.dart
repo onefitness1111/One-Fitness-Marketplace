@@ -15,6 +15,7 @@ class SavedProgram {
     this.assignedClientName,
     this.programNote,
     this.suggestedNote,
+    this.sourceLibraryId,
   });
 
   final String id;
@@ -46,7 +47,18 @@ class SavedProgram {
   /// than assume the generator forgot.
   final String? suggestedNote;
 
-  SavedProgram copyWith({String? name, String? status, List<ProgramDay>? programDays}) => SavedProgram(
+  /// Programs-library row this program was assigned from, when that row's id
+  /// is not [id]. Edits update that row in place instead of inserting another.
+  final String? sourceLibraryId;
+
+  SavedProgram copyWith({
+    String? name,
+    String? status,
+    List<ProgramDay>? programDays,
+    String? modifiedAt,
+    String? sourceLibraryId,
+  }) =>
+      SavedProgram(
         id: id,
         name: name ?? this.name,
         status: status ?? this.status,
@@ -54,10 +66,11 @@ class SavedProgram {
         coachName: coachName,
         programDays: programDays ?? this.programDays,
         createdAt: createdAt,
-        modifiedAt: modifiedAt,
+        modifiedAt: modifiedAt ?? this.modifiedAt,
         assignedClientId: assignedClientId,
         assignedClientName: assignedClientName,
         programNote: programNote,
         suggestedNote: suggestedNote,
+        sourceLibraryId: sourceLibraryId ?? this.sourceLibraryId,
       );
 }
