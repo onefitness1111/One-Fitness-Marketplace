@@ -1238,7 +1238,7 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
               runSpacing: 6,
               // The gym's own list, so a plan can cover a session type the
               // owner added (Customize Platform → Services).
-              children: ref.watch(platformSettingsProvider).offeredSessionTypes.map((t) {
+              children: ref.watch(platformSettingsProvider).activeSessionTypes.map((t) {
                 final selected = _allowedTypes.contains(t);
                 return TapHighlight(
                   onTap: () => setState(

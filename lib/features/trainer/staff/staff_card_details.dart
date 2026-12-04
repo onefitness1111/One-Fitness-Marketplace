@@ -54,7 +54,7 @@ class StaffAvailSummary extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "${sessionTypeLabel(b.sessionType)} · ${disciplineLabel(b.discipline)}",
+                      typeDisciplineLine(b.sessionType, b.discipline),
                       style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w700),
                     ),
                     ...working.map((e) {

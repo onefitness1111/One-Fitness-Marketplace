@@ -1018,7 +1018,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                         ),
                                         Text(
                                           [
-                                            disciplineLabel(b.discipline),
+                                            if (!isBlankDiscipline(b.discipline)) disciplineLabel(b.discipline),
                                             if (isOwner && t.isNotEmpty)
                                               t.first.displayTitle,
                                           ].join(" · "),

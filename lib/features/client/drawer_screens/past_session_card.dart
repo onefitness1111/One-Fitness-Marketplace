@@ -39,7 +39,7 @@ class PastSessionCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "${sessionTypeLabel(b.sessionType)} · ${disciplineLabel(b.discipline)}",
+                    typeDisciplineLine(b.sessionType, b.discipline),
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                   ),
                   const SizedBox(height: 3),

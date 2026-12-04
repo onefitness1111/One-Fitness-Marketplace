@@ -102,19 +102,20 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
     for (final t in _times) {
       byDuration.putIfAbsent(t.durationMin, () => []).add(t.start);
     }
+    final discipline = sessionTypeUsesDiscipline(_sessionType) ? _discipline : "";
     byDuration.forEach((duration, starts) {
       // Location is part of what makes a block distinct — the same class at
       // two sites is two sessions, and each keeps its own location.
       final i = blocks.indexWhere((b) =>
           b.sessionType == _sessionType &&
-          b.discipline == _discipline &&
+          b.discipline == discipline &&
           b.durationMin == duration &&
           b.locationName == _locationName);
       final base = i >= 0
           ? blocks[i]
           : AvailabilityBlock(
               sessionType: _sessionType,
-              discipline: _discipline,
+              discipline: discipline,
               byDay: const {},
               durationMin: duration,
               locationName: _locationName,
@@ -190,8 +191,9 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
     final settings = ref.watch(platformSettingsProvider);
     // Straight from the gym's own lists, so anything the owner added there
     // can be scheduled here too.
-    final types = settings.offeredSessionTypes;
+    final types = settings.activeSessionTypes;
     final disciplines = settings.offeredDisciplines;
+    final usesDiscipline = sessionTypeUsesDiscipline(_sessionType);
 
     if (_pickingCoach) {
       return PopScope(
@@ -245,11 +247,24 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
           const SizedBox(height: 14),
           Text("SESSION TYPE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
           const SizedBox(height: 6),
-          _Chips(value: _sessionType, options: types.map((t) => (t, sessionTypeLabel(t))).toList(), onChanged: (v) => setState(() => _sessionType = v)),
-          const SizedBox(height: 12),
-          Text("DISCIPLINE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
-          const SizedBox(height: 6),
-          _Chips(value: _discipline, options: disciplines.map((d) => (d, disciplineLabel(d))).toList(), onChanged: (v) => setState(() => _discipline = v)),
+          _Chips(
+            value: _sessionType,
+            options: types.map((t) => (t, sessionTypeLabel(t))).toList(),
+            onChanged: (v) => setState(() {
+              _sessionType = v;
+              if (!sessionTypeUsesDiscipline(v)) {
+                _discipline = "";
+              } else if (isBlankDiscipline(_discipline) && disciplines.isNotEmpty) {
+                _discipline = disciplines.first;
+              }
+            }),
+          ),
+          if (usesDiscipline) ...[
+            const SizedBox(height: 12),
+            Text("DISCIPLINE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
+            const SizedBox(height: 6),
+            _Chips(value: _discipline, options: disciplines.map((d) => (d, disciplineLabel(d))).toList(), onChanged: (v) => setState(() => _discipline = v)),
+          ],
           const SizedBox(height: 12),
           Text("COACH", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
           const SizedBox(height: 6),

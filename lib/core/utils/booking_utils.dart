@@ -8,6 +8,7 @@ import "../../data/models/trainer.dart";
 import "../../data/models/waiver_doc.dart";
 import "../theme/app_colors.dart";
 import "date_utils.dart";
+import "domain_labels.dart";
 import "membership_utils.dart";
 import "unavailability.dart";
 import "merge_token_utils.dart";
@@ -133,7 +134,13 @@ bool fallsInBlockedTime(List<BlockedTime> blockedTimes, String trainerId, String
 /// `platformSettingsProvider` value from any real UI call site — see this
 /// file's own header comment on why the const isn't the source of truth.
 int capFor(String sessionType, {int semiPrivateCap = kSemiPrivateCap}) {
-  if (sessionType == "one-on-one" || sessionType == "assessment-call" || sessionType == "assessment-in-person") return 1;
+  // The owner's class-size limit wins, including for a type they added.
+  // The coach schedule already did this; client booking uses this copy.
+  final own = LiveCatalog.caps[sessionType];
+  if (own != null && own > 0) return own;
+  // Intake is one client unless that class-size setting says otherwise.
+  // Retired assessment types stay at one so old rows don't look like a group.
+  if (sessionType == "one-on-one" || sessionType == "intake" || isRetiredSessionType(sessionType)) return 1;
   if (sessionType == "large-group") return 15;
   return semiPrivateCap;
 }
@@ -428,8 +435,9 @@ String startOfWeek(String iso) => isoDate(DateTime.parse(iso).subtract(Duration(
 
 String addDaysIso(String iso, int n) => isoDate(DateTime.parse(iso).add(Duration(days: n)));
 
-/// Mirrors constants/domain.js `isAssessmentType`.
-bool isAssessmentType(String sessionType) => sessionType == "assessment-call" || sessionType == "assessment-in-person";
+/// True only for the retired assessment session types. New Intake is a
+/// normal session type and is not one of these.
+bool isAssessmentType(String sessionType) => isRetiredSessionType(sessionType);
 
 /// Mirrors lib/format.js `cityFromAddress` — best-effort city extraction
 /// from a "Street, City, State ZIP" address string.

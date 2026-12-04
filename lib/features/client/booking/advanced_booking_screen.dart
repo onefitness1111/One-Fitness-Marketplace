@@ -514,21 +514,28 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
             ? allowedSet.toList()
             : const ["semi-private", "one-on-one"];
         final settings = ref.watch(platformSettingsProvider);
-        final options = kSessionTypeLabels.entries
-            .where((e) => allowed.contains(e.key) && settings.offersSessionType(e.key))
-            .toList();
+        final options = settings.activeSessionTypes.where((k) => allowed.contains(k)).toList();
         return _StepScaffold(
           breadcrumb: _breadcrumb(_back),
           title: "Recurring Booking — session type",
           hint: "Set a weekly pattern and book multiple sessions at once.",
           children: options
               .map(
-                (e) => _OptionCard(
-                  label: e.value,
+                (key) => _OptionCard(
+                  label: sessionTypeLabel(key),
                   onTap: () => setState(() {
-                    _sessionType = e.key;
-                    _discipline = null;
-                    _step = "discipline";
+                    _sessionType = key;
+                    if (!sessionTypeUsesDiscipline(key)) {
+                      _discipline = "";
+                      _eligibleTrainers = _matchCoaches(trainers, info.city);
+                      _brackets
+                        ..clear()
+                        ..add(_Bracket());
+                      _step = "pattern";
+                    } else {
+                      _discipline = null;
+                      _step = "discipline";
+                    }
                   }),
                 ),
               )
@@ -544,9 +551,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
             }
           }
         }
-        final options = kDisciplineLabels.entries
-            .where((e) => offered.contains(e.key))
-            .toList();
+        final options = offered.where((d) => !isBlankDiscipline(d)).toList()..sort();
         void backToType() => setState(() => _step = "type");
         return LocalBackScope(
           isOpen: true,
@@ -563,10 +568,10 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
                   ]
                 : options
                       .map(
-                        (e) => _OptionCard(
-                          label: e.value,
+                        (key) => _OptionCard(
+                          label: disciplineLabel(key),
                           onTap: () => setState(() {
-                            _discipline = e.key;
+                            _discipline = key;
                             _eligibleTrainers = _matchCoaches(
                               trainers,
                               info.city,
@@ -583,7 +588,14 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
         );
 
       case "pattern":
-        void backToDiscipline() => setState(() => _step = "discipline");
+        void backToDiscipline() => setState(() {
+              if (!sessionTypeUsesDiscipline(_sessionType ?? "")) {
+                _discipline = null;
+                _step = "type";
+              } else {
+                _step = "discipline";
+              }
+            });
         if (_eligibleTrainers.isEmpty) {
           return LocalBackScope(
             isOpen: true,
@@ -597,7 +609,9 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
                   const SizedBox(height: 10),
                   HintBox(
                     text:
-                        "No coach currently offers ${disciplineLabel(_discipline!)}.",
+                        isBlankDiscipline(_discipline)
+                            ? "No coach currently offers ${sessionTypeLabel(_sessionType!)}."
+                            : "No coach currently offers ${disciplineLabel(_discipline!)}.",
                   ),
                 ],
               ),
@@ -616,7 +630,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
                 const SizedBox(height: 10),
                 const SectionLabel("Set your weekly pattern"),
                 Text(
-                  "${sessionTypeLabel(_sessionType!)} · ${disciplineLabel(_discipline!)} · ${info.city?.trim().isNotEmpty == true ? info.city : "Any location"}",
+                  "${typeDisciplineLine(_sessionType!, _discipline)} · ${info.city?.trim().isNotEmpty == true ? info.city : "Any location"}",
                   style: TextStyle(fontSize: 12, color: AppColors.mute),
                 ),
                 const SizedBox(height: 16),
@@ -727,7 +741,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
                 "Review — ${_occurrences.length} session${_occurrences.length != 1 ? "s" : ""} in range",
               ),
               Text(
-                "${sessionTypeLabel(_sessionType!)} · ${disciplineLabel(_discipline!)}",
+                typeDisciplineLine(_sessionType!, _discipline),
                 style: TextStyle(fontSize: 12, color: AppColors.mute),
               ),
               const SizedBox(height: 14),

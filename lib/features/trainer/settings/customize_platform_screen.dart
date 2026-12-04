@@ -361,7 +361,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   // Class size for every session type the gym offers, in the
                   // one place the rest of scheduling is set.
                   _ClassSizeEditor(
-                    types: s.offeredSessionTypes,
+                    types: s.activeSessionTypes,
                     caps: s.sessionTypeCaps,
                     semiPrivateCap: s.semiPrivateCap,
                     onChange: (v) => _set((d) => d.copyWith(
@@ -401,7 +401,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   _CatalogEditor(
                     label: "Session types offered",
                     noun: "session type",
-                    value: s.offeredSessionTypes,
+                    value: s.activeSessionTypes,
                     options: _sessionTypeOptions,
                     labelFor: sessionTypeLabel,
                     onChange: (v) => _set((d) => d.copyWith(offeredSessionTypes: v)),
@@ -417,7 +417,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   ),
                   const SizedBox(height: 10),
                   _SingleSessionEditor(
-                    types: s.offeredSessionTypes,
+                    types: s.activeSessionTypes,
                     prices: s.singleSessionPriceCents,
                     allowed: s.singleSessionAllowed,
                     onChange: (prices, allowed) =>
@@ -427,7 +427,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   Text(
                     "Anything added here shows up for coaches (on their profile and availability), on the schedule when creating a session, "
                     "and for clients when booking. How many clients each type takes is set under Scheduling → Class size limit. "
-                    "Assessments are always available to staff regardless of these settings.",
+                    "Intake has no discipline — coaches set its hours without picking one.",
                     style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.4),
                   ),
                 ],
@@ -1682,9 +1682,6 @@ class _SingleSessionPriceFieldState extends State<SingleSessionPriceField> {
   }
 }
 
-/// How many clients fit in each session type — the number the booking screen
-/// counts down ("3 of 4 open") and the database enforces on every booking.
-/// One-on-one and the assessments are fixed at one by definition.
 /// One-off ("single") session pricing, per session type. Every session type the
 /// gym offers is listed — including ones the owner adds later — with a price and
 /// an Allowed switch. Off means that type needs a membership or package. Prices
@@ -1704,7 +1701,7 @@ class _SingleSessionEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = types.where((t) => !t.startsWith("assessment")).toList();
+    final list = types.where((t) => !isRetiredSessionType(t)).toList();
     if (list.isEmpty) return const SizedBox.shrink();
     return AppCard(
       child: Column(
@@ -1755,10 +1752,18 @@ class _ClassSizeEditor extends StatelessWidget {
   final int semiPrivateCap;
   final ValueChanged<Map<String, int>> onChange;
 
-  static const _fixedAtOne = {"one-on-one", "assessment-call", "assessment-in-person"};
+  static const _fixedAtOne = {"one-on-one"};
 
-  int _current(String type) =>
-      caps[type] ?? (type == "large-group" ? 15 : (type == "semi-private" ? semiPrivateCap : semiPrivateCap));
+  /// What the field shows before the owner types a number. Intake starts at
+  /// one client. Other owner-added types start at the semi-private size.
+  /// A saved class size always wins.
+  int _current(String type) {
+    final saved = caps[type];
+    if (saved != null && saved > 0) return saved;
+    if (type == "large-group") return 15;
+    if (type == "intake") return 1;
+    return semiPrivateCap;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1799,7 +1804,7 @@ class _ClassSizeEditor extends StatelessWidget {
               ),
             ),
           Text(
-            "One-on-One and assessments are always one client.",
+            "One-on-One is always one client. Intake starts at one — change the number above if that session should take more. Other session types you add start at the semi-private size until you set one.",
             style: TextStyle(fontSize: 11, color: AppColors.mute),
           ),
         ],

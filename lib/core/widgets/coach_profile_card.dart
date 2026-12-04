@@ -43,7 +43,7 @@ class CoachProfileCard extends ConsumerWidget {
     final disciplines = trainer.offeredAvailability
         .map((b) => b.discipline)
         .toSet()
-        .where((d) => d != "assessment" && d != "programmer")
+        .where((d) => d != "assessment" && d != "programmer" && !isBlankDiscipline(d))
         .toList();
     final frames = trainer.beforeAfters
         .where((f) => (f.left != null && f.left!.isNotEmpty) || (f.right != null && f.right!.isNotEmpty))

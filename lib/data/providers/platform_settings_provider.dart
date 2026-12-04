@@ -1,4 +1,5 @@
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../core/utils/domain_labels.dart";
 import "../../core/utils/offered_catalog.dart";
 import "../../core/utils/package_renewal.dart";
 
@@ -226,7 +227,12 @@ class PlatformSettings {
     return (singleSessionAllowed[type] ?? false) && p > 0 ? p : null;
   }
 
-  bool get anySingleSessionOffered => offeredSessionTypes.any((t) => singleSessionPriceFor(t) != null);
+  /// Offered types with the retired assessment session types removed, so
+  /// they cannot be picked even if an older settings row still lists them.
+  List<String> get activeSessionTypes =>
+      [for (final t in offeredSessionTypes) if (!isRetiredSessionType(t)) t];
+
+  bool get anySingleSessionOffered => activeSessionTypes.any((t) => singleSessionPriceFor(t) != null);
 
   /// Every location the gym runs sessions at. Empty means the single
   /// location in [locationName]/[locationAddress]/[locationHint] above.
@@ -460,7 +466,7 @@ class PlatformSettingsNotifier extends Notifier<PlatformSettings> {
 
   void update(PlatformSettings Function(PlatformSettings) f) {
     state = f(state);
-    LiveCatalog.sessionTypes = state.offeredSessionTypes.toSet();
+    LiveCatalog.sessionTypes = state.activeSessionTypes.toSet();
     LiveCatalog.disciplines = state.offeredDisciplines.toSet();
     LiveCatalog.caps = state.sessionTypeCaps;
   }
@@ -472,10 +478,12 @@ final platformSettingsProvider = NotifierProvider<PlatformSettingsNotifier, Plat
 /// discipline the owner deleted there is gone from every picker, booking
 /// step and coach profile in the app. These are the one check they all use.
 extension OfferedCatalog on PlatformSettings {
-  /// "assessment" is what an intake booking is filed under rather than a
-  /// service clients pick, so it's never removed by the catalogue.
-  bool offersDiscipline(String key) => key == "assessment" || offeredDisciplines.contains(key);
+  /// A blank discipline is Intake (no discipline). "assessment" is only how
+  /// older assessment bookings were filed, so those rows still match.
+  bool offersDiscipline(String key) =>
+      isBlankDiscipline(key) || key == "assessment" || offeredDisciplines.contains(key);
 
-  /// Intake/assessment sessions are always available to staff.
-  bool offersSessionType(String key) => key.startsWith("assessment") || offeredSessionTypes.contains(key);
+  /// Retired assessment session types are never offered, even if a saved
+  /// settings row still lists them.
+  bool offersSessionType(String key) => !isRetiredSessionType(key) && offeredSessionTypes.contains(key);
 }

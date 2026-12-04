@@ -203,7 +203,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
     if (planId == null &&
         !client.isStaff &&
         overrideReason == null &&
-        !session.sessionType.startsWith("assessment")) {
+        !isRetiredSessionType(session.sessionType)) {
       final out = await bookClientWithoutPlan(
         context: context,
         clientName: client.name,
@@ -423,7 +423,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
             ],
           ),
           const SizedBox(height: 2),
-          Text("${disciplineLabel(first.discipline)} · $trainerName", style: TextStyle(fontSize: 13, color: AppColors.txt)),
+          Text(disciplineCoachLine(first.discipline, trainerName), style: TextStyle(fontSize: 13, color: AppColors.txt)),
           const SizedBox(height: 2),
           Text("${dayLabel(widget.date)} · ${fmtSlot(widget.slot)} – ${fmtSlot(widget.slot + first.durationMin)}", style: TextStyle(fontSize: 12, color: AppColors.mute)),
           const SizedBox(height: 14),

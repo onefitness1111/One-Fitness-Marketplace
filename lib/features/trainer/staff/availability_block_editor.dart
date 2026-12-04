@@ -9,18 +9,25 @@ import "../../../data/models/availability_block.dart";
 // Mirrors schedulingHelpers.js SESSION_WINDOWS/SESSION_LEN/slotsForType —
 // each session type's bookable windows (minutes from midnight), walked in
 // 30-min steps and filtered down to on-the-hour or on-the-half-hour slots.
+//
+// A type with no entry — anything the owner added, including Intake — uses
+// the full day, 6:00 AM through 10:00 PM, same as one-on-one.
+const _fullDayWindow = <List<int>>[
+  [360, 1320],
+];
 const _sessionWindows = {
-  "semi-private": [[360, 780], [900, 1200]],
-  "one-on-one": [[360, 1320]],
-  "large-group": [[360, 1320]],
-  "assessment-call": [[360, 1320]],
-  "assessment-in-person": [[360, 1320]],
+  "semi-private": [
+    [360, 780],
+    [900, 1200],
+  ],
+  "one-on-one": _fullDayWindow,
+  "large-group": _fullDayWindow,
 };
 const _sessionLen = 60;
 
-List<int> _slotsForType(String sessionType, String interval) {
+List<int> slotsForSessionType(String sessionType, String interval) {
   final out = <int>[];
-  for (final window in _sessionWindows[sessionType] ?? const <List<int>>[]) {
+  for (final window in _sessionWindows[sessionType] ?? _fullDayWindow) {
     final s = window[0], e = window[1];
     for (var t = s; t + _sessionLen <= e; t += 30) {
       final onHour = t % 60 == 0;
@@ -63,7 +70,16 @@ class AvailabilityBlockEditor extends StatefulWidget {
 }
 
 class _AvailabilityBlockEditorState extends State<AvailabilityBlockEditor> {
-  late String? _discipline = widget.initial?.discipline ?? (widget.disciplineOptions.length == 1 ? widget.disciplineOptions.first : null);
+  /// Intake never asks. Any other type asks only when the caller actually
+  /// has disciplines that apply to it.
+  bool get _askForDiscipline =>
+      sessionTypeUsesDiscipline(widget.sessionType) && widget.disciplineOptions.isNotEmpty;
+
+  late String? _discipline = _askForDiscipline
+      ? (widget.initial != null && !isBlankDiscipline(widget.initial!.discipline)
+          ? widget.initial!.discipline
+          : (widget.disciplineOptions.length == 1 ? widget.disciplineOptions.first : null))
+      : "";
   late final Map<int, List<int>> _byDay = {for (final e in (widget.initial?.byDay ?? const {}).entries) e.key: [...e.value]};
   final Set<int> _selectedDays = {};
   String _interval = "hour";
@@ -108,7 +124,7 @@ class _AvailabilityBlockEditorState extends State<AvailabilityBlockEditor> {
       });
 
   void _save() {
-    if (_discipline == null) {
+    if (_askForDiscipline && isBlankDiscipline(_discipline)) {
       setState(() => _err = "Choose a discipline for this block.");
       return;
     }
@@ -116,12 +132,18 @@ class _AvailabilityBlockEditorState extends State<AvailabilityBlockEditor> {
       for (final e in _byDay.entries)
         if (e.value.isNotEmpty) e.key: (e.value..sort()),
     };
-    widget.onSave(AvailabilityBlock(sessionType: widget.sessionType, discipline: _discipline!, byDay: byDay));
+    widget.onSave(AvailabilityBlock(
+      sessionType: widget.sessionType,
+      discipline: _askForDiscipline ? _discipline! : "",
+      byDay: byDay,
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
-    final slots = _discipline != null ? _slotsForType(widget.sessionType, _interval) : const <int>[];
+    final slots = _askForDiscipline && isBlankDiscipline(_discipline)
+        ? const <int>[]
+        : slotsForSessionType(widget.sessionType, _interval);
     final amSlots = slots.where((s) => s < 720).toList();
     final pmSlots = slots.where((s) => s >= 720).toList();
 
@@ -132,33 +154,35 @@ class _AvailabilityBlockEditorState extends State<AvailabilityBlockEditor> {
         children: [
           BackBar(onBack: widget.onCancel, title: "${sessionTypeLabel(widget.sessionType)} — Availability"),
           const SizedBox(height: 12),
-          FieldLabeled(
-            label: "Discipline *",
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: widget.disciplineOptions.map((d) {
-                final on = _discipline == d;
-                return TapHighlight(
-                  onTap: () => setState(() {
-                    _discipline = d;
-                    _err = null;
-                  }),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: on ? AppColors.gold : AppColors.line),
-                      color: on ? AppColors.gold : AppColors.bg,
+          if (_askForDiscipline) ...[
+            FieldLabeled(
+              label: "Discipline *",
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: widget.disciplineOptions.map((d) {
+                  final on = _discipline == d;
+                  return TapHighlight(
+                    onTap: () => setState(() {
+                      _discipline = d;
+                      _err = null;
+                    }),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: on ? AppColors.gold : AppColors.line),
+                        color: on ? AppColors.gold : AppColors.bg,
+                      ),
+                      child: Text(disciplineLabel(d), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? AppColors.onGold : AppColors.mute)),
                     ),
-                    child: Text(disciplineLabel(d), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? AppColors.onGold : AppColors.mute)),
-                  ),
-                );
-              }).toList(),
+                  );
+                }).toList(),
+              ),
             ),
-          ),
-          if (_discipline != null) ...[
+          ],
+          if (!_askForDiscipline || !isBlankDiscipline(_discipline)) ...[
             const SizedBox(height: 14),
             Text("1. Select the days that share a schedule (e.g. Mon, Wed, Fri together)", style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
