@@ -10,6 +10,8 @@ import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/habit_utils.dart";
 import "../../../core/utils/intake_entitlements.dart";
 import "../../../core/utils/onboarding_utils.dart";
+import "../../../core/utils/pr_increases.dart";
+import "../log_progress/pr_share_card.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/web/portal_layout.dart";
@@ -131,6 +133,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
     final detailsReady = ref.watch(homeDetailsReadyProvider);
     final rawName = info.name.trim();
     final firstName = rawName.isEmpty ? "" : rawName.split(" ").first;
+    final coachPrs = newestCoachPr(client.workoutLogs);
     final habits = getClientHabits(client);
     final todayLog = getHabitLog(client, isoToday());
     final done = habits.where((h) => todayLog.checked[h.id] == true).length;
@@ -340,6 +343,11 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
             ),
           )),
 
+          if (detailsReady && coachPrs != null)
+            stag(PrShareBanner(
+              lifts: coachPrs.lifts,
+              clientFirstName: firstName.isEmpty ? null : firstName,
+            )),
           stag(AppCard(
             onTap: widget.onLogWorkout,
             child: Row(

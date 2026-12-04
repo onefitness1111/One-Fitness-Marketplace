@@ -8,6 +8,10 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_utils.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/domain_labels.dart";
+import "../../../core/utils/pr_increases.dart";
+import "../../../core/utils/session_share.dart";
+import "../log_progress/pr_share_card.dart";
+import "../log_progress/session_share_card.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/booking.dart";
 import "../../../data/providers/client_providers.dart";
@@ -176,6 +180,12 @@ class _DayDetailScreenState extends ConsumerState<DayDetailScreen> {
                   );
                 }).toList(),
               ),
+            ),
+            const SizedBox(height: 10),
+            SessionShareButton(log: log, padded: false),
+            PrShareBanner(
+              lifts: visibleCoachPrs(log, client.workoutLogs),
+              clientFirstName: shareFirstName(info.name),
             ),
             if (log.coachComment != null && log.coachComment!.isNotEmpty)
               Padding(

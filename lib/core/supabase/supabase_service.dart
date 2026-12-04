@@ -1749,6 +1749,7 @@ class SupabaseService {
         loggedByName: j["loggedByName"] as String?,
         coachComment: j["coachComment"] as String?,
         coachCommentAt: j["coachCommentAt"] as String?,
+        durationMin: _asInt(j["durationMin"]),
         swaps: _safeMap(
           ((j["swaps"] as List?) ?? const []).whereType<Map>(),
           (m) => LoggedSwap(
@@ -6150,6 +6151,7 @@ class SupabaseService {
     if (w.loggedByName != null) "loggedByName": w.loggedByName,
     "coachComment": w.coachComment,
     "coachCommentAt": w.coachCommentAt,
+    if (w.durationMin != null && w.durationMin! > 0) "durationMin": w.durationMin,
     if (w.swaps.isNotEmpty)
       "swaps": [
         for (final swap in w.swaps) {"from": swap.fromName, "to": swap.toName, "muscle": swap.muscle},

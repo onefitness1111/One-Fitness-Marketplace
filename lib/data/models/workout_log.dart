@@ -46,10 +46,11 @@ class WorkoutLogEntry {
     this.loggedAt,
     this.loggedBy = "client",
     this.loggedByName,
-  this.coachComment,
-  this.coachCommentAt,
-  this.swaps = const [],
-});
+    this.coachComment,
+    this.coachCommentAt,
+    this.swaps = const [],
+    this.durationMin,
+  });
 
   final String id;
   final String date; // ISO yyyy-MM-dd
@@ -76,6 +77,10 @@ class WorkoutLogEntry {
   /// Equipment swaps for this session only. The program itself is unchanged.
   final List<LoggedSwap> swaps;
 
+  /// How long the session ran, in minutes, when the logger recorded a start.
+  /// Null on older logs and on a save that finished in under a minute.
+  final int? durationMin;
+
   WorkoutLogEntry copyWith({String? coachComment, String? coachCommentAt, List<LoggedSwap>? swaps}) => WorkoutLogEntry(
         id: id,
         date: date,
@@ -90,6 +95,7 @@ class WorkoutLogEntry {
         coachComment: coachComment ?? this.coachComment,
         coachCommentAt: coachCommentAt ?? this.coachCommentAt,
         swaps: swaps ?? this.swaps,
+        durationMin: durationMin,
       );
 }
 
