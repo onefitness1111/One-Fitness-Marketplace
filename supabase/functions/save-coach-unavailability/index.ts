@@ -68,7 +68,12 @@ serve(async (req) => {
           : `${coachName} cancelled ${sessions} sessions.${note ? ` ${note}` : ""}`;
         const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", client.id);
         const tokens = (rows || []).map((r: { token: string }) => r.token).filter(Boolean);
-        await sendPush(tokens, title, text, { kind: "coach_unavailable" });
+        await sendPush(tokens, title, text, {
+          kind: "coach_unavailable",
+          type: "coach-unavailable",
+          ...(client.date ? { date: String(client.date) } : {}),
+          ...(client.slot != null ? { slot: String(client.slot) } : {}),
+        });
         try {
           await smsClientIfOptedIn(admin, client.id, `${title}. ${text}`);
         } catch (e) {

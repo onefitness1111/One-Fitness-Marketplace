@@ -63,7 +63,10 @@ serve(async (req) => {
       });
       if (error) continue; // already told this hour
       const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", owner.id);
-      await sendPush((rows || []).map((r: { token: string }) => r.token), alert.title, alert.body);
+      await sendPush((rows || []).map((r: { token: string }) => r.token), alert.title, alert.body, {
+        type: "moderation",
+        kind,
+      });
       if (owner.email) await sendEmail(owner.email, alert.title, `${alert.body}\n\nOpen the app to review it.\n\n${EMAIL_SIGNOFF}`);
       alerted++;
     }

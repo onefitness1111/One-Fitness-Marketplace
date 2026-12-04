@@ -48,6 +48,7 @@ class _HabitTrackerScreenState extends ConsumerState<HabitTrackerScreen> {
         profileId: clientId,
         title: "Nice work",
         body: "You checked off a habit. Keep the streak going.",
+        data: notificationFields("habit", {"client_id": clientId}),
       );
     }
   }

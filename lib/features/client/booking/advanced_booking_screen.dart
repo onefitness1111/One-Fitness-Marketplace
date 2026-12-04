@@ -425,6 +425,9 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
       if (missing.isNotEmpty) {
         SupabaseService.clientNotify("intake-gap", {
           "trainerId": first.trainerId,
+          "clientId": info.id,
+          "bookingId": first.id,
+          "date": first.date,
           "missingTitles": missing,
           "sessionDate": niceDate(first.date),
         });

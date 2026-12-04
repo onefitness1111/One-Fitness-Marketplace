@@ -89,6 +89,7 @@ serve(async (req) => {
           "Your membership freeze has started",
           `Your freeze is now in effect until ${shortDay(to)}. You can book sessions starting that day.`,
           true,
+          { type: "membership-freeze", client_id: clientId },
         );
         if (row.coachId) {
           await notifyProfile(
@@ -97,6 +98,7 @@ serve(async (req) => {
             "A freeze you requested has started",
             `The freeze is now in effect until ${shortDay(to)}.`,
             false,
+            { type: "membership-freeze", client_id: clientId },
           );
         }
         applied += 1;

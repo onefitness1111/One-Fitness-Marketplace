@@ -47,8 +47,8 @@ serve(async (req) => {
     const { data: tokenRows } = await admin.from("device_tokens").select("token").eq("profile_id", user.id);
     const myTokens = (tokenRows || []).map((r: { token: string }) => r.token);
 
-    async function pushSelf(title: string, text: string, sms: boolean) {
-      await sendPush(myTokens, title, text);
+    async function pushSelf(title: string, text: string, sms: boolean, data?: Record<string, string>) {
+      await sendPush(myTokens, title, text, data);
       if (sms) {
         try {
           await smsClientIfOptedIn(admin, user.id, `${title}. ${text}`);
@@ -65,7 +65,12 @@ serve(async (req) => {
       const text = kind === "rescheduled"
         ? `Your session is now ${when}.`
         : `You're booked for ${when}.`;
-      await pushSelf(title, text, true);
+      await pushSelf(title, text, true, {
+        type: kind,
+        ...(body.bookingId ? { booking_id: String(body.bookingId) } : {}),
+        ...(body.date ? { date: String(body.date) } : {}),
+        ...(body.slot != null ? { slot: String(body.slot) } : {}),
+      });
       return json({ ok: true });
     }
 
@@ -73,7 +78,7 @@ serve(async (req) => {
       const remaining = Number(body.remaining);
       if (remaining !== 1 && remaining !== 2) throw new Error("Nothing to send.");
       const text = `You have ${remaining} session${remaining === 1 ? "" : "s"} left this period.`;
-      await pushSelf("Low session balance", text, true);
+      await pushSelf("Low session balance", text, true, { type: "low-sessions" });
       return json({ ok: true });
     }
 
@@ -82,6 +87,7 @@ serve(async (req) => {
         "Welcome to ONE Fitness",
         "Your account is set up. You'll get booking confirmations, reminders and waitlist offers here. Reply STOP to opt out.",
         true,
+        { type: "welcome" },
       );
       return json({ ok: true });
     }
@@ -89,7 +95,7 @@ serve(async (req) => {
     if (kind === "goal-reached") {
       const title = "Goal reached!";
       const text = "Your latest measurement shows you've reached your goal weight. Amazing work!";
-      await pushSelf(title, text, false);
+      await pushSelf(title, text, false, { type: "goal-reached" });
       if (me.email) {
         try {
           await sendEmailOrThrow(
@@ -120,7 +126,12 @@ serve(async (req) => {
         tokens,
         "Incomplete intake",
         `${me.name || "A client"} booked ${sessionDate} and hasn't finished ${what}.`,
-        { type: "incomplete-intake" },
+        {
+          type: "incomplete-intake",
+          client_id: user.id,
+          ...(body.bookingId ? { booking_id: String(body.bookingId) } : {}),
+          ...(body.date ? { date: String(body.date) } : {}),
+        },
       );
       return json({ ok: true });
     }
@@ -146,6 +157,7 @@ serve(async (req) => {
         const outcome = await pushStaffForClientMessage(admin, {
           messageId,
           staffId: profileId,
+          clientId: user.id,
           clientName: me.name,
           body: text,
         });
@@ -155,7 +167,11 @@ serve(async (req) => {
       const copy = staffPushCopy(me.name, text);
       const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", profileId);
       const tokens = (rows || []).map((r: { token: string }) => r.token);
-      await sendPush(tokens, copy.title, copy.body);
+      await sendPush(tokens, copy.title, copy.body, {
+        type: "chat",
+        client_id: user.id,
+        ...(messageId ? { message_id: messageId } : {}),
+      });
       return json({ ok: true });
     }
 

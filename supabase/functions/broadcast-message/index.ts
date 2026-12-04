@@ -237,7 +237,7 @@ async function notify(admin: any, profileId: string, from: string, text: string)
   try {
     const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", profileId);
     const tokens = (rows ?? []).map((row: { token?: string }) => String(row.token ?? "")).filter(Boolean);
-    await sendPush(tokens, `New message from ${from}`, text, { kind: "broadcast" });
+    await sendPush(tokens, `New message from ${from}`, text, { kind: "broadcast", type: "broadcast" });
   } catch {
     // The chat row is already saved. A missed phone alert is not a failed send.
   }

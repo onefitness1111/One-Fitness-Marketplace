@@ -91,7 +91,11 @@ serve(async (req) => {
         .eq("profile_id", user.id);
       const list = (tokens || []).map((t: { token: string }) => t.token);
       if (list.length > 0) {
-        await sendPush(list, title, body);
+        await sendPush(list, title, body, {
+          type: "waitlist-joined",
+          date: String(date),
+          slot: String(slot),
+        });
         sent.push("push");
       }
     } catch (e) {

@@ -5,7 +5,7 @@ import "package:supabase_flutter/supabase_flutter.dart";
 import "../../core/auth/web_launch.dart";
 import "../../core/images/prefetch_images.dart";
 import "../../core/live_log/live_log_sync.dart";
-import "../../core/legal/sms_opt_in_prompt.dart";
+import "../../core/notifications/notification_handoff.dart";
 import "../../core/notifications/push_service.dart";
 import "../../core/session/login_prompts.dart";
 import "../../core/session/prompt_data.dart";
@@ -1278,16 +1278,13 @@ String? _restoreSession(
 
 bool _pushPrompted = false;
 
-void _armPush(_Hold hold, {required bool prompt}) {
+void _armPush(_Hold _, {required bool prompt}) {
   unawaited(PushService.attachHandlers());
   if (prompt && !_pushPrompted) {
     _pushPrompted = true;
     unawaited(PushService.registerForCurrentUser());
   }
-  PushService.onOpenRoute = (data) {
-    if (data["type"] == "beep") hold.mode.go("dashboard");
-    if (smsOptInPushOpensPrompt(data)) SmsOptInPromptBus.open();
-  };
+  PushService.onOpenRoute = NotificationHandoff.receive;
 }
 
 void _clearSamples(_Hold hold) {

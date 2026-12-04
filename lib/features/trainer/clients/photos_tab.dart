@@ -85,8 +85,13 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
         profileId: widget.clientId,
         title: "New progress photo",
         body: "${photo.addedBy} added a progress photo to your gallery.",
+        data: notificationFields("photo", {"client_id": widget.clientId}),
       );
-      notifyOwnerInternal(title: "Progress photo", body: "A progress photo was added for a client.");
+      notifyOwnerInternal(
+        title: "Progress photo",
+        body: "A progress photo was added for a client.",
+        data: notificationFields("photo", {"client_id": widget.clientId}),
+      );
       if (mounted) setState(() => _adding = false);
     } catch (e) {
       if (mounted) {

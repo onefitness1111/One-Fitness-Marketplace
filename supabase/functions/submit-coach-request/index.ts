@@ -42,7 +42,11 @@ serve(async (req) => {
     const { data: client } = await admin.from("profiles").select("name").eq("id", body.clientId).maybeSingle();
     const label = KIND_LABEL[String(body.kind)] ?? "a change";
     const who = client?.name ? ` for ${client.name}` : "";
-    await pushOwners(admin, "A coach request is waiting", `A coach asked to ${label}${who}. Open Requests to approve or deny it.`);
+    await pushOwners(admin, "A coach request is waiting", `A coach asked to ${label}${who}. Open Requests to approve or deny it.`, {
+      type: "coach-request",
+      ...(body.clientId ? { client_id: String(body.clientId) } : {}),
+      ...(data?.id ? { request_id: String(data.id) } : {}),
+    });
 
     return json({ ok: true, id: data?.id });
   } catch (e) {

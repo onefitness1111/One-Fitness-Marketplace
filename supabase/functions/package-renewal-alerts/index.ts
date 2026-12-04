@@ -187,7 +187,11 @@ serve(async (req) => {
             continue;
           }
           if (!insertErr) {
-            await notifyProfile(admin, clientId, title, body, false);
+            await notifyProfile(admin, clientId, title, body, false, {
+              type: kind,
+              plan_id: String(held.planId),
+              client_id: clientId,
+            });
             sent += 1;
           }
         }

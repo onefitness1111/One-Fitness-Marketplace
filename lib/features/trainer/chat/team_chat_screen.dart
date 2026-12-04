@@ -206,7 +206,12 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
               if (_person(key) != null) _person(key)!,
             ];
       for (final t in targets) {
-        notifyPush(profileId: t["id"] as String, title: "Message from $myName", body: body);
+        notifyPush(
+          profileId: t["id"] as String,
+          title: "Message from $myName",
+          body: body,
+          data: notificationFields("team-chat", {"thread_id": key}),
+        );
         if (chosen.contains(ChatChannel.email)) {
           SupabaseService.sendEmail(
             profileId: t["id"] as String,

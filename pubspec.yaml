@@ -64,6 +64,9 @@ dependencies:
   health: 13.3.1
   firebase_core: ^4.14.0
   firebase_messaging: ^16.6.0
+  # Foreground FCM messages are not shown by the OS. This posts the banner
+  # the person taps to open the matching screen.
+  flutter_local_notifications: ^19.5.0
   # Nearest-location distances on the booking screen: geolocator reads the
   # device position, geocoding turns a saved address into coordinates once
   # so the distance can be worked out offline afterwards.

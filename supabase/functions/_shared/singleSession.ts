@@ -293,10 +293,16 @@ export async function notifyFilledRefund(admin: Admin, opts: {
   staffId?: string | null;
   staffBody?: string | null;
 }) {
-  await notifyProfile(admin, opts.clientId, "Session filled", opts.body, false);
+  await notifyProfile(admin, opts.clientId, "Session filled", opts.body, false, {
+    type: "session-filled",
+    client_id: opts.clientId,
+  });
   await writeRefundNotice(admin, opts.clientId, opts.creditId, opts.body);
   if (opts.staffId && opts.staffId !== opts.clientId && opts.staffBody) {
-    await notifyProfile(admin, opts.staffId, "Session filled", opts.staffBody, false);
+    await notifyProfile(admin, opts.staffId, "Session filled", opts.staffBody, false, {
+      type: "session-filled",
+      client_id: opts.clientId,
+    });
     await writeRefundNotice(admin, opts.staffId, opts.creditId, opts.staffBody);
   }
 }

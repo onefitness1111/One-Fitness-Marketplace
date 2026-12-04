@@ -15,5 +15,6 @@ export async function notifyBadgeEarned(admin: Admin, clientId: string, badgeKey
     "Merit Badge earned!",
     `You earned the ${name} badge. Open the app to see it.`,
     true,
+    { type: "merit-badge", badge_key: badgeKey, client_id: clientId },
   );
 }

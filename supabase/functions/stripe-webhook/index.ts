@@ -43,9 +43,9 @@ const THIRTY_DAYS_MS = 1000 * 60 * 60 * 24 * 30;
 // Shared by every server-side trigger below — looks up every registered
 // device for [profileId] and sends to all of them. Best-effort: sendPush
 // itself already swallows its own errors, so this never throws.
-async function pushToProfile(profileId: string, title: string, body: string) {
+async function pushToProfile(profileId: string, title: string, body: string, data?: Record<string, string>) {
   const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", profileId);
-  await sendPush((rows || []).map((r) => r.token as string), title, body);
+  await sendPush((rows || []).map((r) => r.token as string), title, body, data);
 }
 
 // Best-effort notification only — referral credit happens here, unattended,
@@ -564,7 +564,10 @@ serve(async (req) => {
             console.error("stripe-webhook: payment receipt email failed:", emailErr instanceof Error ? emailErr.message : String(emailErr));
           }
           try {
-            await pushToProfile(profileId, isSubscription ? "Payment received" : "Package purchased", `$${(subtotalCents / 100).toFixed(2)} for ${plan?.name || "your plan"}.`);
+            await pushToProfile(profileId, isSubscription ? "Payment received" : "Package purchased", `$${(subtotalCents / 100).toFixed(2)} for ${plan?.name || "your plan"}.`, {
+              type: isSubscription ? "payment-received" : "package-purchased",
+              ...(planId ? { plan_id: String(planId) } : {}),
+            });
           } catch (pushErr) {
             console.error("stripe-webhook: payment receipt push failed:", pushErr instanceof Error ? pushErr.message : String(pushErr));
           }
@@ -881,7 +884,10 @@ serve(async (req) => {
           if (renewingClient?.profile_id) {
             await applyRollover(admin, renewingClient, subscriptionId);
             try {
-              await pushToProfile(renewingClient.profile_id, "Membership renewed", `Your membership just renewed — $${((invoice.amount_paid ?? 0) / 100).toFixed(2)} charged.`);
+              await pushToProfile(renewingClient.profile_id, "Membership renewed", `Your membership just renewed — $${((invoice.amount_paid ?? 0) / 100).toFixed(2)} charged.`, {
+                type: "membership-renewed",
+                ...(renewingClient.membership_plan_id ? { plan_id: String(renewingClient.membership_plan_id) } : {}),
+              });
             } catch (pushErr) {
               console.error("stripe-webhook: renewal push failed:", pushErr instanceof Error ? pushErr.message : String(pushErr));
             }

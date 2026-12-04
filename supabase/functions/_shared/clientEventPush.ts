@@ -137,7 +137,20 @@ export async function handleClientPush(
     if (!claimed?.length) continue; // already sent for this event
     const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", recipient);
     const tokens = (rows ?? []).map((r: { token: string }) => r.token);
-    await sendPush(tokens, alert.title, alert.body, { type: "client-event", kind: alert.kind });
+    const data: Record<string, string> = { type: "client-event", kind: alert.kind, client_id: callerId };
+    if (classified.kind === "booking" && facts.booking) {
+      data.booking_id = String(facts.booking.id);
+      if (facts.booking.date) data.date = String(facts.booking.date);
+      if (facts.booking.slot_min != null) data.slot = String(facts.booking.slot_min);
+      data.trainer_id = String(facts.booking.trainer_id);
+    }
+    if (classified.kind === "cancel" && facts.cancel) {
+      data.booking_id = String(facts.cancel.booking_id);
+      if (facts.cancel.date) data.date = String(facts.cancel.date);
+      if (facts.cancel.slot_min != null) data.slot = String(facts.cancel.slot_min);
+    }
+    if (classified.kind === "intake" && facts.intakeFlag?.kind) data.program = String(facts.intakeFlag.kind);
+    await sendPush(tokens, alert.title, alert.body, data);
     sent += tokens.length;
   }
   return { ok: true, sent };

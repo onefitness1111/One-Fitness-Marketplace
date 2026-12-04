@@ -47,6 +47,20 @@ class CoachChatOpenRequest extends Notifier<String?> {
 final coachChatOpenRequestProvider =
     NotifierProvider<CoachChatOpenRequest, String?>(CoachChatOpenRequest.new);
 
+/// Opens a staff-to-staff thread on top of Chat. Null means the chat list.
+class PendingTeamChat extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void open(String? key) => state = key ?? "";
+
+  void clear() {
+    if (state != null) state = null;
+  }
+}
+
+final pendingTeamChatProvider = NotifierProvider<PendingTeamChat, String?>(PendingTeamChat.new);
+
 /// The three things the Chat tab can be showing.
 enum _ChatView { list, thread, picker, broadcast }
 
@@ -489,7 +503,15 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       // own here; letting the push text them too would double-send to a
       // coach who picked both.
       if (deliver.contains(ChatChannel.inapp)) {
-        notifyPush(profileId: client.id, title: "New message from $from", body: text);
+        notifyPush(
+          profileId: client.id,
+          title: "New message from $from",
+          body: text,
+          data: notificationFields("chat", {
+            "thread_id": isOwnerSend ? (replyCoach ?? "business") : trainerAuth,
+            "message_id": saved.id,
+          }),
+        );
       }
     } catch (e) {
       ref.read(trainerClientRecordsProvider.notifier).update(
@@ -594,6 +616,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(pendingTeamChatProvider, (previous, next) {
+      if (next == null) return;
+      final key = next;
+      ref.read(pendingTeamChatProvider.notifier).clear();
+      if (key.isEmpty) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _openStaffChat(key, defaultChatChannels);
+      });
+    });
     ref.listen<String?>(coachChatOpenRequestProvider, (previous, next) {
       if (next == null) return;
       final owner = ref.read(trainerAuthProvider) == "owner";

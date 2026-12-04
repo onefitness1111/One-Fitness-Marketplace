@@ -967,10 +967,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         title: "Account deleted",
         body: "Your ONE Fitness profile has been deleted.",
         sms: true,
+        data: notificationFields("session-cancelled", {"client_id": info.id}),
       );
       notifyAllCoaches(
         title: "Client deleted",
         body: "${info.name}'s profile was deleted.",
+        data: notificationFields("session-cancelled", {"client_id": info.id}),
       );
       notifyOwnerInternal(title: "Profile deleted", body: "${info.name}'s profile was deleted.");
       await SupabaseService.deleteClientAccount(info.id);

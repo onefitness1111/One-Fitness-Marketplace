@@ -26,14 +26,16 @@ export async function claimStaffPush(admin: Admin, messageId: string): Promise<b
 
 export async function pushStaffForClientMessage(
   admin: Admin,
-  opts: { messageId: string; staffId: string; clientName: string; body: string },
+  opts: { messageId: string; staffId: string; clientName: string; body: string; clientId?: string },
 ): Promise<"sent" | "skipped"> {
   const claimed = await claimStaffPush(admin, opts.messageId);
   if (!claimed) return "skipped";
   const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", opts.staffId);
   const tokens = (rows || []).map((r: { token: string }) => r.token);
   const copy = staffPushCopy(opts.clientName, opts.body);
-  await sendPush(tokens, copy.title, copy.body);
+  const data: Record<string, string> = { type: "chat", message_id: opts.messageId };
+  if (opts.clientId) data.client_id = opts.clientId;
+  await sendPush(tokens, copy.title, copy.body, data);
   return "sent";
 }
 

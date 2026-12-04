@@ -223,6 +223,12 @@ Future<void> performClientMove(
       body:
           "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)} with $toTrainerName.",
       sms: true,
+      data: notificationFields("session-moved", {
+        "booking_id": saved.id,
+        "client_id": original.clientId,
+        "date": toDate,
+        "slot": "$toSlot",
+      }),
     );
     if (planId == null && original.planId != null) {
       _say(
@@ -489,6 +495,12 @@ Future<void> performSessionMove(
       body:
           "Your session has moved to ${niceDate(toDate)} at ${fmtSlot(b.slot)}.",
       sms: true,
+      data: notificationFields("session-moved", {
+        "booking_id": b.id,
+        "client_id": b.clientId,
+        "date": toDate,
+        "slot": "${b.slot}",
+      }),
     );
   }
   _say(
