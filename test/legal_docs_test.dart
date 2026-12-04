@@ -82,6 +82,12 @@ void main() {
     });
   });
 
+  test("staff may view squad chats and coach chats", () {
+    const sentence = "ONE Fitness staff may view squad chats and coach chats for safety and support.";
+    expect(policy, contains(sentence));
+    expect(terms, contains(sentence));
+  });
+
   test("the terms version is set, so a revision re-prompts acceptance", () {
     expect(kTermsVersion, isNotEmpty);
     expect(kTermsEffectiveDate, isNotEmpty);

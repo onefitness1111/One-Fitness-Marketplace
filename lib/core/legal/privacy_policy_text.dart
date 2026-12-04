@@ -10,7 +10,7 @@
 /// brackets rather than invented: [WEBSITE].
 library;
 
-const String kPrivacyPolicyEffectiveDate = "21 November 2026";
+const String kPrivacyPolicyEffectiveDate = "4 December 2026";
 
 const String kPrivacyPolicy = """
 One Fitness Workout d/b/a ONE Fitness Marketplace ("ONE Fitness," "we,"
@@ -92,6 +92,9 @@ our business:
   or protect the safety and rights of clients, staff and the public.
 • Business transfer: if ONE Fitness is sold or merged, information may
   transfer to the new owner under this same policy.
+
+ONE Fitness staff may view squad chats and coach chats for safety and
+support.
 
 5. DATA RETENTION AND SECURITY
 

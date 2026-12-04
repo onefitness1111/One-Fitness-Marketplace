@@ -93,7 +93,14 @@ void main() {
 
   group("U3 Coach Chats", () {
     test("is a filter in the owner's Chat and the dead teamchat key is gone", () {
-      expect(ownerCoachFilters(const []).map((o) => o.label), contains("Coach Chats"));
+      expect(ownerCoachFilters(const []).map((o) => o.label), [
+        "All coaches",
+        "Coach Chats",
+        "Squad chats",
+        kOneFitnessBusinessLabel,
+      ]);
+      expect(kSquadChatLabel, "Squad chats");
+      expect(kTeamChatLabel, "Coach Chats");
       final shell = _code("lib/features/trainer/shell/trainer_shell.dart");
       expect(shell.contains('"teamchat"'), isFalse);
       expect(_code("lib/data/providers/dashboard_load.dart").contains('"teamchat"'), isFalse);

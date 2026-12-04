@@ -25,9 +25,12 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_info.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/comm_message.dart";
+import "../../../data/models/roster_client.dart";
+import "../../../data/models/squad.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../../client/squad/squad_chat_tab.dart";
 import "broadcast_screen.dart";
 import "team_chat_screen.dart";
 import "../../../core/privacy/client_email_privacy.dart";
@@ -62,7 +65,7 @@ class PendingTeamChat extends Notifier<String?> {
 final pendingTeamChatProvider = NotifierProvider<PendingTeamChat, String?>(PendingTeamChat.new);
 
 /// The three things the Chat tab can be showing.
-enum _ChatView { list, thread, picker, broadcast }
+enum _ChatView { list, thread, picker, broadcast, squad }
 
 const _prefRecipientKey = "coach_chat_client_id";
 const _prefChannelKey = "coach_chat_channel";
@@ -110,6 +113,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
 
   /// Owner list: which coach's threads are showing, and the open thread.
   String _ownerFilter = kOwnerFilterAll;
+
+  /// Squad open from the Squad chats filter. Staff view it read-only.
+  String? _openSquadId;
 
   /// Coach (non-owner) list filter: 0 = everything, 1 = Coach Chats only
   /// (staff-to-staff threads). U3: Coach Chats is a filter, not a tab.
@@ -604,6 +610,26 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     return id;
   }
 
+  List<RosterClient> _squadMembers(Squad squad, List<ClientInfo> roster) {
+    return [
+      for (final id in squad.memberIds) _rosterClient(id, roster),
+    ];
+  }
+
+  RosterClient _rosterClient(String id, List<ClientInfo> roster) {
+    for (final client in roster) {
+      if (client.id != id) continue;
+      return RosterClient(
+        id: client.id,
+        name: client.name,
+        email: client.email,
+        phone: client.phone,
+        photo: client.photo,
+      );
+    }
+    return RosterClient(id: id, name: "Member");
+  }
+
   Set<String> _teamParticipants(String id) {
     if (id == "staff:market") return const {};
     if (id.startsWith("staff:")) return {id.substring("staff:".length)};
@@ -700,8 +726,53 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
     }
 
+    if (_view == _ChatView.squad && isOwner) {
+      final squads = ref.watch(squadsProvider);
+      final matches = squads.where((s) => s.id == _openSquadId);
+      return LocalBackScope(
+        isOpen: true,
+        onBack: () => setState(() {
+          _view = _ChatView.list;
+          _openSquadId = null;
+        }),
+        child: matches.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    "That squad chat is no longer available.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+                  ),
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Text(
+                      matches.first.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt),
+                    ),
+                  ),
+                  Expanded(
+                    child: SquadChatTab(
+                      squad: matches.first,
+                      members: _squadMembers(matches.first, roster),
+                      readOnly: true,
+                    ),
+                  ),
+                ],
+              ),
+      );
+    }
+
     if (_view == _ChatView.list && isOwner) {
       final trainers = ref.watch(trainersProvider);
+      final squads = ref.watch(squadsProvider);
       final threads = ownerClientThreads(
         roster: roster,
         commsByClient: {for (final entry in records.entries) entry.key: entry.value.comms},
@@ -711,7 +782,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
       final team = _teamRows(unreadKeys);
       final visible = filterOwnerInbox(
-        [...threads, ...team]..sort((a, b) => b.at.compareTo(a.at)),
+        [...threads, ...team, ...ownerSquadThreads(squads)]..sort((a, b) => b.at.compareTo(a.at)),
         coachKey: _ownerFilter,
         query: _ownerQuery,
       );
@@ -735,6 +806,13 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                   ? "No conversations yet. Start one with a client below — everything you send is timestamped and logged."
                   : "No conversations match.",
               onOpen: (id) {
+                if (id.startsWith("squad:")) {
+                  setState(() {
+                    _openSquadId = id.substring("squad:".length);
+                    _view = _ChatView.squad;
+                  });
+                  return;
+                }
                 if (id.startsWith("pair:")) {
                   _openPair(id.substring(5));
                   return;
