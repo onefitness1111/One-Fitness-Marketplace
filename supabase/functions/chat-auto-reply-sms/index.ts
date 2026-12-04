@@ -202,7 +202,9 @@ serve(async (req) => {
       const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", plan.replyRoute.coachId);
       await sendPush((rows || []).map((r: { token: string }) => r.token), `You were tagged about ${clientName || "a client"}`, notice.slice(0, 500), {
         type: "chat",
+        client_id: plan.replyRoute.clientId,
         clientId: plan.replyRoute.clientId,
+        message_id: messageId,
       });
       if (includeSms && coach && coach.phone && coach.optedOut !== true) {
         const to = toE164(coach.phone);
@@ -214,6 +216,7 @@ serve(async (req) => {
       await pushStaffForClientMessage(admin, {
         messageId,
         staffId: recipient.id,
+        clientId: String(msg.client_id || sender.id || ""),
         clientName: sender.displayName,
         body: String(msg.body || ""),
       });

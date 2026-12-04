@@ -36,10 +36,16 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
 
   Future<void> _load() async {
     String? phone;
-    try {
-      phone = await SupabaseService.myPhone();
-    } catch (_) {
-      phone = null;
+    if (!SupabaseService.isReady) {
+      // Widget tests and the moment before startup finishes have no server
+      // phone. The profile already on screen is the number chat should use.
+      phone = ref.read(clientInfoProvider).phone;
+    } else {
+      try {
+        phone = await SupabaseService.myPhone();
+      } catch (_) {
+        phone = null;
+      }
     }
     if (!mounted) return;
     String? me;

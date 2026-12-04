@@ -75,9 +75,9 @@ serve(async (req) => {
       return false;
     }
 
-    async function pushTo(profileId: string, title: string, body: string) {
+    async function pushTo(profileId: string, title: string, body: string, data?: Record<string, string>) {
       const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", profileId);
-      await sendPush((rows || []).map((r: { token: string }) => r.token), title, body);
+      await sendPush((rows || []).map((r: { token: string }) => r.token), title, body, data);
     }
 
     // Stale waitlist offers (the 15-minute sweep does this too).
@@ -111,7 +111,13 @@ serve(async (req) => {
         if (!(await claim("session", String(b.id), String(b.client_id)))) continue;
         const when = `${sessionDayWord(String(b.date), today)} at ${slotLabel(b.slot_min)}`;
         try {
-          await pushTo(b.client_id, "Session reminder", `You have a session ${when}.`);
+          await pushTo(b.client_id, "Session reminder", `You have a session ${when}.`, {
+            type: "session-reminder",
+            booking_id: String(b.id),
+            client_id: String(b.client_id),
+            date: String(b.date),
+            slot: String(b.slot_min),
+          });
           await sendAutoSms(admin, { profileId: b.client_id, text: `Reminder: you have a session ${when}.`, kind: "session-reminder", ref: String(b.id) });
           sent.session++;
         } catch (e) {
@@ -142,7 +148,7 @@ serve(async (req) => {
             `Hi ${profile.name || "there"},\n\nYou haven't logged today's habits yet. It only takes a minute in the app.\n\n${EMAIL_SIGNOFF}`,
           );
         }
-        await pushTo(c.profile_id, "Habit reminder", "You haven't logged today's habits yet.");
+        await pushTo(c.profile_id, "Habit reminder", "You haven't logged today's habits yet.", { type: "habit-reminder" });
         sent.habit++;
       }
     }
@@ -171,7 +177,11 @@ serve(async (req) => {
           }
           for (const n of notices) {
             if (!(await claim(n.kind, n.ref, profileId))) continue;
-            await pushTo(profileId, n.title, n.text);
+            await pushTo(profileId, n.title, n.text, {
+              type: "challenge",
+              kind: n.kind,
+              challenge_id: String(ch.id),
+            });
             if (profile.email) await sendEmail(profile.email, n.title, `Hi ${profile.name || "there"},\n\n${n.text}\n\n${EMAIL_SIGNOFF}`);
             await sendAutoSms(admin, { profileId, text: n.text, kind: n.kind, ref: n.ref });
             sent[n.key]++;

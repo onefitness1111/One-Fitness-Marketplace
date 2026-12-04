@@ -158,7 +158,11 @@ serve(async (req) => {
       stripe_payment_intent_id: intent.id,
     });
     const dollars = `$${(FEES[kind] / 100).toFixed(2)}`;
-    await notifyProfile(admin, clientId, "Fee charged", `A ${dollars} ${LABELS[kind].toLowerCase()} was charged to your card.`, false);
+    await notifyProfile(admin, clientId, "Fee charged", `A ${dollars} ${LABELS[kind].toLowerCase()} was charged to your card.`, false, {
+      type: "fee-charged",
+      client_id: clientId,
+      kind,
+    });
     return json({
       ok: true,
       charged: true,
@@ -221,6 +225,7 @@ async function recordBalance(
     "Outstanding balance",
     `You have an outstanding balance of ${dollars}. Please pay your balance to book sessions.`,
     false,
+    { type: "outstanding-balance", client_id: clientId, kind },
   );
   return json({
     ok: false,

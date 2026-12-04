@@ -107,7 +107,7 @@ serve(async (req) => {
         pairs.push({ beforeUrl: before.data.signedUrl, afterUrl: after.data.signedUrl });
       }
     }
-    await emailOwners(admin, "New coach application", message, applicationEmailHtml(message, pairs));
+    await emailOwners(admin, "New coach application", message, applicationEmailHtml(message, pairs), { type: "coach-application" });
 
     return json({ ok: true });
   } catch (e) {

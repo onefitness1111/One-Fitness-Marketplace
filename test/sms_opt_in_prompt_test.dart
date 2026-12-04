@@ -114,7 +114,9 @@ void main() {
       final main = File("lib/main.dart").readAsStringSync();
       expect(bootstrap.contains("promptSmsOptIn"), isFalse);
       expect(main.contains("promptSmsOptIn"), isFalse);
-      expect(bootstrap.contains("smsOptInPushOpensPrompt"), isTrue);
+      expect(bootstrap.contains("NotificationHandoff.receive"), isTrue);
+      final navigation = File("lib/core/notifications/notification_navigation.dart").readAsStringSync();
+      expect(navigation.contains("smsOptInPushOpensPrompt"), isTrue);
     });
 
     test("the dashboard card comes after the rest of the page", () {

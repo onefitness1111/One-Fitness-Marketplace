@@ -292,6 +292,9 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
       }
       SupabaseService.clientNotify("booking-confirmed", {
         "when": "${niceDate(_date)} at ${fmtSlot(slot)}",
+        "bookingId": out.bookingId,
+        "date": _date,
+        "slot": slot,
       });
       if (mounted) {
         await BookedScreen.show(
@@ -881,6 +884,9 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         }
         SupabaseService.clientNotify("rescheduled", {
           "when": "${niceDate(_date)} at ${fmtSlot(pick.slot)}",
+          "bookingId": saved.id,
+          "date": _date,
+          "slot": pick.slot,
         });
       } else {
         ref.read(clientBookingsProvider.notifier).addBooking(saved);
@@ -888,6 +894,9 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         SupabaseService.sendBookingConfirmation([saved.id]);
         SupabaseService.clientNotify("booking-confirmed", {
           "when": "${niceDate(_date)} at ${fmtSlot(pick.slot)}",
+          "bookingId": saved.id,
+          "date": _date,
+          "slot": pick.slot,
         });
         if (mounted) {
           final place = _pickLocation(pick)?.name ?? "";
@@ -905,6 +914,18 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
           clientBody: "You're booked for ${niceDate(_date)} at ${fmtSlot(pick.slot)} with ${pick.trainer.displayTitle}.",
           coachTitle: "New booking",
           coachBody: "${info.name} booked ${niceDate(_date)} at ${fmtSlot(pick.slot)}.",
+          clientData: notificationFields("booking-confirmed", {
+            "booking_id": saved.id,
+            "date": _date,
+            "slot": "${pick.slot}",
+            "trainer_id": pick.trainer.id,
+          }),
+          coachData: notificationFields("booking", {
+            "booking_id": saved.id,
+            "client_id": info.id,
+            "date": _date,
+            "slot": "${pick.slot}",
+          }),
         );
       }
       // The coach is told now, while there's still time to chase the forms
@@ -915,8 +936,11 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         if (missing.isNotEmpty) {
           SupabaseService.clientNotify("intake-gap", {
             "trainerId": saved.trainerId,
+            "clientId": info.id,
             "missingTitles": missing,
             "sessionDate": niceDate(_date),
+            "bookingId": saved.id,
+            "date": _date,
           });
         }
       }

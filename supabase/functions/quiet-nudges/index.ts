@@ -117,6 +117,7 @@ serve(async (req) => {
           "Checking in",
           "Two days with no meal or workout logged. Whenever you're ready, it only takes a minute.",
           false,
+          { type: "quiet-nudge", client_id: clientId },
         );
         pushed += 1;
         continue;
@@ -144,12 +145,12 @@ serve(async (req) => {
       const told = new Set<string>();
       if (coachId) {
         told.add(coachId);
-        await notifyProfile(admin, coachId, staffTitle, staffBody, false);
+        await notifyProfile(admin, coachId, staffTitle, staffBody, false, { type: "quiet-nudge", client_id: clientId });
       }
       for (const ownerId of ownerIds) {
         if (told.has(ownerId)) continue;
         told.add(ownerId);
-        await notifyProfile(admin, ownerId, staffTitle, staffBody, false);
+        await notifyProfile(admin, ownerId, staffTitle, staffBody, false, { type: "quiet-nudge", client_id: clientId });
       }
       alerted += 1;
     }

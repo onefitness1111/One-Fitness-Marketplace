@@ -1125,7 +1125,17 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                           final onBalance = fee?["balanceRecorded"] == true;
                                           final coachBody = "${attendee.name} was marked ${next == "no-show" ? "a no-show" : next == "late-cancel" ? "a late cancel" : "an early cancel"}.";
                                           if (onBalance) {
-                                            notifyPush(profileId: b.trainerId, title: "Session updated", body: coachBody);
+                                            notifyPush(
+                                              profileId: b.trainerId,
+                                              title: "Session updated",
+                                              body: coachBody,
+                                              data: notificationFields("session-updated", {
+                                                "booking_id": b.id,
+                                                "client_id": b.clientId,
+                                                "date": b.date,
+                                                "slot": "${b.slot}",
+                                              }),
+                                            );
                                             return;
                                           }
                                           notifyClientAndCoach(
@@ -1135,6 +1145,18 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                             clientBody: attendanceMarkedNotice(coachName: coachName, status: next!, cents: cents),
                                             coachTitle: "Session updated",
                                             coachBody: coachBody,
+                                            clientData: notificationFields(next == "no-show" ? "no-show" : "session-updated", {
+                                              "booking_id": b.id,
+                                              "client_id": b.clientId,
+                                              "date": b.date,
+                                              "slot": "${b.slot}",
+                                            }),
+                                            coachData: notificationFields("session-updated", {
+                                              "booking_id": b.id,
+                                              "client_id": b.clientId,
+                                              "date": b.date,
+                                              "slot": "${b.slot}",
+                                            }),
                                           );
                                         });
                                       }

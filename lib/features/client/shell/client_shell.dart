@@ -7,6 +7,8 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/legal/sms_opt_in_prompt.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/notifications/notification_handoff.dart";
+import "../../../core/notifications/notification_navigation.dart";
 import "../../../core/notifications/push_service.dart";
 import "../../../core/notifications/ios_preview_tip.dart";
 import "../../../core/session/login_prompts.dart";
@@ -181,6 +183,15 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       if (!mounted) return;
       ref.read(clientScreenProvider.notifier).reset();
       if (SmsOptInPromptBus.takePending()) _openSmsPromptFromPush();
+      // After the dashboard reset, and after this frame, so a cold-start
+      // tap has a navigator to land on.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        NotificationHandoff.markNavigatorReady(
+          role: "client",
+          apply: (target) => applyClientNotification(ref, target),
+        );
+      });
     });
   }
 
@@ -421,6 +432,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
 
   @override
   void dispose() {
+    if (NotificationHandoff.role == "client") NotificationHandoff.unarm();
     PromptData.ready.removeListener(_onPromptDataReady);
     _smsPromptOpens?.cancel();
     _dashboardTourEntry?.remove();

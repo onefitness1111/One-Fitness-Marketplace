@@ -56,10 +56,18 @@ serve(async (req) => {
         const clientBody = String(claimed.clientBody ?? "");
         const coachBody = String(claimed.coachBody ?? "");
         if (clientId && clientBody) {
-          await notifyProfile(admin, clientId, title, clientBody, false);
+          await notifyProfile(admin, clientId, title, clientBody, false, {
+            type: "unmarked-session",
+            booking_id: bookingId,
+            client_id: clientId,
+          });
         }
         if (trainerId && trainerId !== clientId && coachBody) {
-          await notifyProfile(admin, trainerId, title, coachBody, false);
+          await notifyProfile(admin, trainerId, title, coachBody, false, {
+            type: "unmarked-session",
+            booking_id: bookingId,
+            client_id: clientId,
+          });
         }
         sent++;
       } catch (e) {

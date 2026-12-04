@@ -91,7 +91,10 @@ serve(async (req) => {
     });
     if (noticeErr && noticeErr.code !== "23505") console.error("renewal confirmation notice failed");
 
-    await notifyProfile(admin, user.id, title, body, false);
+    await notifyProfile(admin, user.id, title, body, false, {
+      type: "package-confirmed",
+      ...(meta.plan_id ? { plan_id: String(meta.plan_id) } : {}),
+    });
     const { data: profile } = await admin.from("profiles").select("email, name").eq("id", user.id).maybeSingle();
     const email = String(profile?.email || "").trim();
     const first = String(profile?.name || "").trim().split(/\s+/)[0] || "there";

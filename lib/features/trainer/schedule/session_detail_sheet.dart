@@ -181,6 +181,13 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
         body:
             "You're booked for ${niceDate(widget.date)} at ${fmtSlot(widget.slot)} with $trainerName.",
         sms: true,
+        data: notificationFields("booking-confirmed", {
+          "booking_id": saved.id,
+          "client_id": client.id,
+          "trainer_id": widget.trainerId,
+          "date": widget.date,
+          "slot": "${widget.slot}",
+        }),
       );
       if (planId == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -278,6 +285,13 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
           body:
               "You're booked for ${niceDate(widget.date)} at ${fmtSlot(widget.slot)} with $trainerName.",
           sms: true,
+          data: notificationFields("booking-confirmed", {
+            "booking_id": out.bookingId,
+            "client_id": client.id,
+            "trainer_id": widget.trainerId,
+            "date": widget.date,
+            "slot": "${widget.slot}",
+          }),
         );
         return;
       }
@@ -467,7 +481,18 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                   try {
                                     await SupabaseService.deleteBooking(b.id, archive: true);
                                     ref.read(allBookingsProvider.notifier).cancelBooking(b.id);
-                                    notifyPush(profileId: b.clientId, title: "Appointment canceled", body: "Your session on ${niceDate(b.date)} at ${fmtSlot(b.slot)} was canceled.", sms: true);
+                                    notifyPush(
+                                      profileId: b.clientId,
+                                      title: "Appointment canceled",
+                                      body: "Your session on ${niceDate(b.date)} at ${fmtSlot(b.slot)} was canceled.",
+                                      sms: true,
+                                      data: notificationFields("appointment-canceled", {
+                                        "booking_id": b.id,
+                                        "client_id": b.clientId,
+                                        "date": b.date,
+                                        "slot": "${b.slot}",
+                                      }),
+                                    );
                                   } catch (e) {
                                     _showError();
                                   } finally {
@@ -511,6 +536,12 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                     title: opt.key == "no-show" ? "No-show fee" : "Session updated",
                                     body: attendanceMarkedNotice(coachName: coachName, status: opt.key, cents: cents),
                                     sms: true,
+                                    data: notificationFields(opt.key == "no-show" ? "no-show" : "session-updated", {
+                                      "booking_id": b.id,
+                                      "client_id": b.clientId,
+                                      "date": b.date,
+                                      "slot": "${b.slot}",
+                                    }),
                                   );
                                 });
                               }
@@ -545,7 +576,18 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                         for (final b in active) {
                           await SupabaseService.deleteBooking(b.id, archive: true);
                           ref.read(allBookingsProvider.notifier).cancelBooking(b.id);
-                          notifyPush(profileId: b.clientId, title: "Appointment canceled", body: "Your session on ${niceDate(b.date)} at ${fmtSlot(b.slot)} was canceled.", sms: true);
+                          notifyPush(
+                            profileId: b.clientId,
+                            title: "Appointment canceled",
+                            body: "Your session on ${niceDate(b.date)} at ${fmtSlot(b.slot)} was canceled.",
+                            sms: true,
+                            data: notificationFields("appointment-canceled", {
+                              "booking_id": b.id,
+                              "client_id": b.clientId,
+                              "date": b.date,
+                              "slot": "${b.slot}",
+                            }),
+                          );
                         }
                         if (context.mounted) Navigator.of(context).pop();
                       } catch (e) {

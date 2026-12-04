@@ -42,6 +42,22 @@ const _prefChannelMarkerKey = "chat_channel_default";
 /// a slim context bar and a pinned composer. Still a log, not a live
 /// socket — every send is a real, timestamped, persisted client_records
 /// write, same as before.
+/// Set when a notification should open this client's thread with one coach
+/// (or "business") instead of the recents list.
+class ClientChatOpenRequest extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void open(String threadId) => state = threadId;
+
+  void clear() {
+    if (state != null) state = null;
+  }
+}
+
+final clientChatOpenRequestProvider =
+    NotifierProvider<ClientChatOpenRequest, String?>(ClientChatOpenRequest.new);
+
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -67,10 +83,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// picker is only reached deliberately via "New message".
   _ChatView _view = _ChatView.list;
   final Set<String> _pendingIds = {};
+  bool _openedFromNotification = false;
 
   @override
   void initState() {
     super.initState();
+    final pending = ref.read(clientChatOpenRequestProvider);
+    if (pending != null && pending.isNotEmpty) {
+      _recipientId = pending;
+      _view = _ChatView.thread;
+      _prefsLoaded = true;
+      _openedFromNotification = true;
+      _markOpen(pending);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(clientChatOpenRequestProvider.notifier).clear();
+      });
+    }
     _loadPrefs();
   }
 
@@ -104,7 +133,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     if (!mounted) return;
     setState(() {
-      _recipientId = savedRecipient;
+      if (!_openedFromNotification) _recipientId = savedRecipient;
       _channels = resolved.channels;
       _prefsLoaded = true;
     });
@@ -321,6 +350,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(clientChatOpenRequestProvider, (previous, next) {
+      if (next == null || next.isEmpty) return;
+      setState(() {
+        _recipientId = next;
+        _view = _ChatView.thread;
+        _prefsLoaded = true;
+        _openedFromNotification = true;
+      });
+      _markOpen(next);
+      ref.read(clientChatOpenRequestProvider.notifier).clear();
+    });
     return ChatEntryGate(child: _buildChat(context));
   }
 

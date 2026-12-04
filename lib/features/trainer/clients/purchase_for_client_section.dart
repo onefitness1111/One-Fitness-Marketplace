@@ -7,6 +7,7 @@ import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
 import "../../../core/payments/payment_sheet_service.dart";
 import "../../../core/supabase/supabase_service.dart";
+import "../../../core/utils/notification_triggers.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/privacy/client_contact_privacy.dart";
 import "../../../core/widgets/billing_address_form.dart";
@@ -510,6 +511,7 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
         title: "Payment received",
         body: result.receipt ?? "Your card was charged for ${plan.name}.",
         sms: true,
+        data: notificationFields("payment-received", {"client_id": widget.info.id, "plan_id": plan.id}),
       ).catchError((_) {});
       SupabaseService.sendEmail(
         profileId: widget.info.id,

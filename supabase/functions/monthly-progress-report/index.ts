@@ -207,6 +207,7 @@ serve(async (req) => {
         `${period.label} progress`,
         `${first}, your month is in: ${sessions} sessions checked in. The full report is in your email.`,
         false,
+        { type: "monthly-progress", client_id: clientId },
       );
       const email = String(person.email || "").trim();
       if (email) await sendEmail(email, `Your ${period.label} progress`, text, htmlBits.join(""));

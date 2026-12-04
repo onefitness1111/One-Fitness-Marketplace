@@ -168,8 +168,17 @@ class _ClientSignupScreenState extends ConsumerState<ClientSignupScreen> {
       // Fire-and-forget, deliberately not awaited: the welcome email must
       // never be a reason signup takes longer or appears to fail.
       notifyWelcome(toEmail: email, firstName: firstName);
-      notifyPush(profileId: userId, title: "Welcome", body: "Your ONE Fitness account is ready.");
-      notifyOwnerInternal(title: "New client", body: "$name signed up.");
+      notifyPush(
+        profileId: userId,
+        title: "Welcome",
+        body: "Your ONE Fitness account is ready.",
+        data: notificationFields("welcome"),
+      );
+      notifyOwnerInternal(
+        title: "New client",
+        body: "$name signed up.",
+        data: notificationFields("signup", {"client_id": userId}),
+      );
       await SupabaseService.recordTermsAcceptance(
         userId,
         version: kTermsVersion,

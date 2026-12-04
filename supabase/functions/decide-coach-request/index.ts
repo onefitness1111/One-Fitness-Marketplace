@@ -173,10 +173,16 @@ serve(async (req) => {
     }
 
     const when = data.effectiveAt ? String(data.effectiveAt).slice(0, 10) : "after the 48-hour wait";
-    await notifyProfile(admin, coachId, approve ? "Request approved" : "Request denied", kindLine(kind, approve), false);
+    await notifyProfile(admin, coachId, approve ? "Request approved" : "Request denied", kindLine(kind, approve), false, {
+      type: approve ? "request-approved" : "request-denied",
+      ...(clientId ? { client_id: clientId } : {}),
+    });
     if (clientId) {
       const line = clientLine(kind, approve, kind === "freeze_membership" ? when : "");
-      if (line) await notifyProfile(admin, clientId, "ONE Fitness", line, true);
+      if (line) await notifyProfile(admin, clientId, "ONE Fitness", line, true, {
+        type: kind.includes("freeze") || kind.includes("membership") ? "membership-freeze" : "coach-request",
+        client_id: clientId,
+      });
     }
 
     return json({ ok: true, decision: data });

@@ -186,7 +186,7 @@ serve(async (req) => {
           .from("device_tokens")
           .select("token")
           .eq("profile_id", otherId);
-        await sendPush((tokens || []).map((t: { token: string }) => t.token), title, body);
+        await sendPush((tokens || []).map((t: { token: string }) => t.token), title, body, { type: "session-cancelled" });
       } catch (_) { /* best effort — never block deletion on a push */ }
       try {
         const { data: p } = await admin.from("profiles").select("email").eq("id", otherId).maybeSingle();

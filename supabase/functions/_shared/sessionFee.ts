@@ -140,12 +140,22 @@ export async function collectSessionFee(
   const owed = dollars(Math.abs(balanceCents));
   if (!charged && balanceRecorded) {
     const body = `You have an outstanding balance of ${owed}. Please pay your balance to book sessions.`;
-    await notifyProfile(admin, clientId, "Outstanding balance", body, false);
+    await notifyProfile(admin, clientId, "Outstanding balance", body, false, {
+      type: "outstanding-balance",
+      client_id: clientId,
+      booking_id: bookingId,
+      kind,
+    });
   } else if (!skipNotice && charged) {
     const body = returns
       ? `A ${amount} fee was charged. Your session is back on your plan.`
       : `A ${amount} no-show fee was charged. This session was used.`;
-    await notifyProfile(admin, clientId, "Fee charged", body, false);
+    await notifyProfile(admin, clientId, "Fee charged", body, false, {
+      type: "fee-charged",
+      client_id: clientId,
+      booking_id: bookingId,
+      kind,
+    });
   }
 
   return {

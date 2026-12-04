@@ -22,6 +22,16 @@ import "month_calendar.dart";
 
 /// Mirrors ScheduleTab.jsx — a single screen switching between a month grid
 /// and a drilled-in day view.
+/// The day a notification should open on the schedule. Cleared once shown.
+class PendingScheduleDate extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? date) => state = date;
+}
+
+final pendingScheduleDateProvider = NotifierProvider<PendingScheduleDate, String?>(PendingScheduleDate.new);
+
 class ScheduleScreen extends ConsumerStatefulWidget {
   const ScheduleScreen({super.key});
 
@@ -47,6 +57,16 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final focus = ref.watch(pendingScheduleDateProvider);
+    if (focus != null && focus != _selectedDate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _selectedDate = focus);
+        if (ref.read(pendingScheduleDateProvider) == focus) {
+          ref.read(pendingScheduleDateProvider.notifier).set(null);
+        }
+      });
+    }
     final trainerAuth = ref.watch(trainerAuthProvider);
     final isOwner = trainerAuth == "owner";
     final bookings = ref.watch(allBookingsProvider).where((b) => isOwner || b.trainerId == trainerAuth).toList();

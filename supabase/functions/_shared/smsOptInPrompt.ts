@@ -35,5 +35,5 @@ export function smsOptInPromptRecipients(input: {
 }
 
 export function smsOptInPushData(): Record<string, string> {
-  return { kind: "sms-opt-in", screen: "dashboard" };
+  return { type: "sms-opt-in", kind: "sms-opt-in", screen: "dashboard" };
 }

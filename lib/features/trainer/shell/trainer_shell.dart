@@ -8,6 +8,8 @@ import "../../../core/chat/unread_chat.dart";
 import "../../../core/chat/unread_dot.dart";
 import "../../../core/live_log/live_log_store.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/notifications/notification_handoff.dart";
+import "../../../core/notifications/notification_navigation.dart";
 import "../../../core/notifications/push_service.dart";
 import "../../../core/session/login_prompts.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -228,7 +230,23 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final auth = ref.read(trainerAuthProvider);
+      if (auth == null) return;
+      NotificationHandoff.markNavigatorReady(
+        role: auth == "owner" ? "owner" : "coach",
+        apply: (target) => applyStaffNotification(ref, target),
+      );
+    });
+  }
+
+  @override
   void dispose() {
+    final armed = NotificationHandoff.role;
+    if (armed == "coach" || armed == "owner") NotificationHandoff.unarm();
     _homeTourEntry?.remove();
     super.dispose();
   }

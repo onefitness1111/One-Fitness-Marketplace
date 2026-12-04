@@ -1,5 +1,8 @@
 import "../../data/models/measurement.dart";
+import "../notifications/notification_router.dart";
 import "../supabase/supabase_service.dart";
+
+export "../notifications/notification_router.dart" show notificationFields;
 
 /// Notifications spec — event-triggered emails. Each function is
 /// deliberately fire-and-forget (best-effort, swallows its own errors) so a
@@ -14,8 +17,18 @@ Future<void> notifyPlanAssigned({
 }) async {
   final label = kind == "workout" ? "workout" : "nutrition";
   if (profileId != null) {
-    notifyPush(profileId: profileId, title: "New $label plan", body: "Your coach just assigned you a new $label plan. Open the app to check it out.", sms: true);
-    notifyOwnerInternal(title: "Program updated", body: "$toName has a new $label plan.");
+    notifyPush(
+      profileId: profileId,
+      title: "New $label plan",
+      body: "Your coach just assigned you a new $label plan. Open the app to check it out.",
+      sms: true,
+      data: notificationFields(kind == "workout" ? "program-assigned" : "nutrition-plan", {"program": kind, "client_id": profileId}),
+    );
+    notifyOwnerInternal(
+      title: "Program updated",
+      body: "$toName has a new $label plan.",
+      data: notificationFields("program-updated", {"program": kind, "client_id": profileId}),
+    );
   }
   if (toEmail.isEmpty) return;
   try {
@@ -74,23 +87,25 @@ Future<void> notifyClientAndCoach({
   required String clientBody,
   required String coachTitle,
   required String coachBody,
+  Map<String, String>? clientData,
+  Map<String, String>? coachData,
 }) async {
   if (clientId.isNotEmpty) {
-    await notifyPush(profileId: clientId, title: clientTitle, body: clientBody, sms: true);
+    await notifyPush(profileId: clientId, title: clientTitle, body: clientBody, sms: true, data: clientData);
   }
   if (coachId != null && coachId.isNotEmpty && coachId != clientId) {
-    await notifyPush(profileId: coachId, title: coachTitle, body: coachBody);
+    await notifyPush(profileId: coachId, title: coachTitle, body: coachBody, data: coachData);
   }
 }
 
 /// Every coach hears this. Used when there is no single session coach,
 /// because a client is not assigned to one coach.
-Future<void> notifyAllCoaches({required String title, required String body}) async {
+Future<void> notifyAllCoaches({required String title, required String body, Map<String, String>? data}) async {
   try {
     final people = await SupabaseService.loadProfileDirectory();
     for (final person in people) {
       if (person["role"] == "coach" && person["id"] is String) {
-        await notifyPush(profileId: person["id"] as String, title: title, body: body);
+        await notifyPush(profileId: person["id"] as String, title: title, body: body, data: data);
       }
     }
   } catch (_) {}
@@ -98,12 +113,12 @@ Future<void> notifyAllCoaches({required String title, required String body}) asy
 
 /// Photos, measurements, programs and intake go to the business, not to
 /// every coach. Fails quietly if the directory is not available yet.
-Future<void> notifyOwnerInternal({required String title, required String body}) async {
+Future<void> notifyOwnerInternal({required String title, required String body, Map<String, String>? data}) async {
   try {
     final people = await SupabaseService.loadProfileDirectory();
     for (final person in people) {
       if (person["role"] == "owner" && person["id"] is String) {
-        await notifyPush(profileId: person["id"] as String, title: title, body: body);
+        await notifyPush(profileId: person["id"] as String, title: title, body: body, data: data);
       }
     }
   } catch (_) {}
@@ -140,6 +155,7 @@ Future<void> notifyCoachIncompleteIntake({
   required String clientName,
   required List<String> missingTitles,
   required String sessionDate,
+  String? clientId,
 }) async {
   if (trainerId.isEmpty || missingTitles.isEmpty) return;
   final what = missingTitles.length == 1
@@ -149,7 +165,7 @@ Future<void> notifyCoachIncompleteIntake({
     profileId: trainerId,
     title: "Incomplete intake",
     body: "$clientName booked $sessionDate and hasn't finished $what.",
-    data: {"type": "incomplete-intake"},
+    data: notificationFields("incomplete-intake", {"client_id": clientId, "session_date": sessionDate}),
   );
 }
 
@@ -178,7 +194,13 @@ Future<void> notifySessionMilestoneIfCrossed({
     } catch (_) {}
   }
   if (profileId != null) {
-    notifyPush(profileId: profileId, title: "Milestone reached! 🎉", body: "You've completed $totalCheckedIn sessions at ONE Fitness.", sms: true);
+    notifyPush(
+      profileId: profileId,
+      title: "Milestone reached! 🎉",
+      body: "You've completed $totalCheckedIn sessions at ONE Fitness.",
+      sms: true,
+      data: notificationFields("milestone", {"count": "$totalCheckedIn"}),
+    );
   }
 }
 
@@ -193,7 +215,13 @@ Future<void> notifyCoachComment({
   String? profileId,
 }) async {
   if (profileId != null) {
-    notifyPush(profileId: profileId, title: "Your coach left you a comment", body: "Your coach commented on your $kind. Open the app to see it.", sms: true);
+    notifyPush(
+      profileId: profileId,
+      title: "Your coach left you a comment",
+      body: "Your coach commented on your $kind. Open the app to see it.",
+      sms: true,
+      data: notificationFields("comment", {"comment_kind": kind}),
+    );
   }
   if (toEmail.isEmpty) return;
   try {

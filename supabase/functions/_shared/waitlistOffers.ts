@@ -30,9 +30,16 @@ function fmtSlot(minutes: number): string {
   return `${h}:${String(m).padStart(2, "0")} ${h24 < 12 ? "AM" : "PM"}`;
 }
 
-async function notifyClient(clientId: string, title: string, body: string, emailBody?: string, smsExpiresAt?: string) {
+async function notifyClient(
+  clientId: string,
+  title: string,
+  body: string,
+  emailBody?: string,
+  smsExpiresAt?: string,
+  data?: Record<string, string>,
+) {
   const { data: tokens } = await admin.from("device_tokens").select("token").eq("profile_id", clientId);
-  await sendPush((tokens || []).map((t: { token: string }) => t.token), title, body);
+  await sendPush((tokens || []).map((t: { token: string }) => t.token), title, body, data);
   const { data: profile } = await admin.from("profiles").select("email, name").eq("id", clientId).maybeSingle();
   // TCPA: text only a client who opted in (sms_opt_in === true). A client
   // who never answered (null) or replied STOP (which clears sms_opt_in and
@@ -60,6 +67,9 @@ export async function offerSlot(trainerId: string, date: string, slot: number): 
       s.client_id as string,
       "Waitlist offer expired",
       `Your ${OFFER_WINDOW_MINUTES / 60}-hour window to claim ${date} at ${fmtSlot(slot)} has passed. It's been offered to the next person waiting.`,
+      undefined,
+      undefined,
+      { type: "waitlist-expired", trainer_id: trainerId, date, slot: String(slot) },
     );
   }
 
@@ -105,6 +115,13 @@ export async function offerSlot(trainerId: string, date: string, slot: number): 
     body,
     `Hi ${next.client_name ?? ""},\n\n${body}\n\nIf you don't claim it in time it passes to the next person waiting.\n\n${EMAIL_SIGNOFF}`,
     expiresAt,
+    {
+      type: "waitlist-offer",
+      waitlist_id: String(next.id),
+      trainer_id: trainerId,
+      date,
+      slot: String(slot),
+    },
   );
 
   console.log(`offer-waitlist-slot: offered ${trainerId} ${date} ${slot} to ${next.client_id}`);
@@ -124,6 +141,9 @@ export async function closeOtherOffers(trainerId: string, date: string, slot: nu
       o.client_id as string,
       "That spot's been taken",
       `Someone else claimed ${date} at ${fmtSlot(slot)} first. You're welcome to join the waitlist for another session.`,
+      undefined,
+      undefined,
+      { type: "waitlist-taken", trainer_id: trainerId, date, slot: String(slot) },
     );
   }
 }

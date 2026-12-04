@@ -1,9 +1,13 @@
+import "dart:async";
+
 import "package:firebase_core/firebase_core.dart";
 import "package:firebase_messaging/firebase_messaging.dart";
 import "package:flutter/foundation.dart";
 import "../feature_flags.dart";
 import "../platform/host_platform.dart";
 import "../supabase/supabase_service.dart";
+import "local_push.dart";
+import "notification_router.dart";
 
 /// Background/terminated-state handler. Must be a top-level function — the
 /// OS spins up a separate Dart isolate to run it, so anything captured from
@@ -51,12 +55,19 @@ class PushService {
   }
 
   static void _handle(RemoteMessage m, {required bool opened}) {
-    final data = Map<String, dynamic>.from(m.data);
+    final data = enrichNotificationData(
+      Map<String, dynamic>.from(m.data),
+      title: m.notification?.title,
+      body: m.notification?.body,
+    );
     if (!shouldHandlePush(data)) return;
     if (opened) {
       onOpenRoute?.call(data);
     } else {
       onForegroundMessage?.call(data);
+      // The OS shows nothing while the app is in front. A local banner is
+      // what the person taps to open the matching screen.
+      unawaited(LocalPush.present(data));
     }
   }
 
@@ -89,6 +100,7 @@ class PushService {
     try {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+      await LocalPush.ensureReady();
       _initialised = true;
     } catch (e) {
       // Push is a nice-to-have: a misconfigured or missing Firebase setup
