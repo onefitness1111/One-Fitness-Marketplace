@@ -75,7 +75,16 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
       return;
     }
     if (prefs.getBool(_introPrefKey) == true) return;
-    final seen = await SupabaseService.chatIntroSeen();
+    // The trainer shell keeps Chat mounted behind the visible page, and
+    // widget tests never start Supabase. Asking the server then throws out
+    // of this unawaited call and fails the page that is actually on screen.
+    if (!SupabaseService.isReady) return;
+    final bool seen;
+    try {
+      seen = await SupabaseService.chatIntroSeen();
+    } catch (_) {
+      return;
+    }
     if (seen) {
       await prefs.setBool(_introPrefKey, true);
       return;
@@ -98,7 +107,9 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
       ),
     );
     await prefs.setBool(_introPrefKey, true);
-    await SupabaseService.markChatIntroSeen();
+    try {
+      await SupabaseService.markChatIntroSeen();
+    } catch (_) {}
   }
 
   String _signedInRole() {
