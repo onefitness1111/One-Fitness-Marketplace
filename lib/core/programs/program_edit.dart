@@ -338,3 +338,37 @@ bool _exactDays(List<ProgramDay> programDays, List<ProgramDay> liveDays) {
   final liveIds = liveDays.map((day) => day.id).toSet();
   return programDays.every((day) => liveIds.contains(day.id));
 }
+
+/// True when both lists are the same set of days, including two empty lists.
+bool sameProgramDays(List<ProgramDay> a, List<ProgramDay> b) {
+  if (a.isEmpty && b.isEmpty) return true;
+  return _exactDays(a, b);
+}
+
+/// The one workout this client is on.
+///
+/// An active program whose days match the live split wins, so Training and
+/// the client's plan stay the same list. An empty live split does not hide
+/// an active program: that program is the one to show and to copy onto the
+/// split. A live split with no active program is unsaved coach work and is
+/// not returned — the client does not train from it.
+SavedProgram? currentWorkoutProgram({
+  required List<SavedProgram> programs,
+  required List<ProgramDay> liveDays,
+}) {
+  final activeWithDays = [
+    for (final program in programs)
+      if (program.status == "active" && program.programDays.isNotEmpty) program,
+  ];
+  if (liveDays.isNotEmpty) {
+    for (final program in activeWithDays) {
+      if (_exactDays(program.programDays, liveDays)) return program;
+    }
+  }
+  if (activeWithDays.isNotEmpty) return activeWithDays.first;
+  if (liveDays.isEmpty) return null;
+  for (final program in programs) {
+    if (program.status == "active") return program.copyWith(programDays: liveDays);
+  }
+  return null;
+}

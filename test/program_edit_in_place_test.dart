@@ -47,6 +47,9 @@ void main() {
       );
 
       expect(renamed.created, isFalse);
+      expect(renamed.persistDays, isTrue);
+      expect(renamed.persistPrograms, isTrue);
+      expect(renamed.days, renamed.updated!.programDays);
       expect(renamed.programs, hasLength(1));
       expect(renamed.updated!.id, "p1");
       expect(renamed.libraryUpdate!.id, "p1");
@@ -67,6 +70,9 @@ void main() {
       );
 
       expect(created.created, isTrue);
+      expect(created.persistDays, isTrue);
+      expect(created.persistPrograms, isTrue);
+      expect(created.days, created.programs.single.programDays);
       expect(created.programs.single.id, "p1");
       expect(created.libraryUpdate!.id, "p1");
       expect(libraryAfter(const [], created.libraryUpdate), hasLength(1));
@@ -86,6 +92,9 @@ void main() {
       );
 
       expect(created.created, isTrue);
+      expect(created.persistDays, isTrue);
+      expect(created.persistPrograms, isTrue);
+      expect(created.days, created.updated!.programDays);
       expect(created.programs.map((p) => p.id), ["p1", "p2"]);
       expect(created.programs.first.programDays, hasLength(3));
       expect(created.libraryUpdate!.id, "p2");

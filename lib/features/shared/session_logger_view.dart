@@ -72,6 +72,7 @@ class SessionLoggerView extends StatefulWidget {
     this.authorName,
     this.authorRole,
     this.initialDayId,
+    this.initialProgramId,
     this.liveSync = true,
     this.sessionId = "",
     this.logStore,
@@ -135,6 +136,10 @@ class SessionLoggerView extends StatefulWidget {
   /// Open straight into this program day (e.g. a coach joining a client who
   /// is already working out).
   final String? initialDayId;
+
+  /// Which saved program [initialDayId] belongs to, when the client has
+  /// more than one. Empty leaves the first active program selected.
+  final String? initialProgramId;
 
   /// Pinned under the program — used for the health-guidance citations that
   /// App Review guideline 1.4.1 requires alongside a training program.
@@ -222,6 +227,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   @override
   void initState() {
     super.initState();
+    _selectedProgId = widget.initialProgramId;
     if (widget.liveSync && widget.client.id.isNotEmpty) {
       LiveActivity.revision.addListener(_onLiveRevision);
       _refreshLiveDays();
