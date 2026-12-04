@@ -18,9 +18,9 @@
 /// accept again on next sign-in.
 library;
 
-const String kTermsVersion = "2026-11-18";
+const String kTermsVersion = "2026-12-04";
 
-const String kTermsEffectiveDate = "18 November 2026";
+const String kTermsEffectiveDate = "4 December 2026";
 
 const String kTermsOfUse = """
 These Terms govern your use of the services, app, website and text messaging
@@ -197,6 +197,9 @@ inappropriate content, or for another reason you describe. You can block any
 user: blocking immediately hides that person from your chats, search results
 and coach listings, and stops the two of you from messaging each other.
 Manage blocked users from Settings → Blocked users.
+
+ONE Fitness staff may view squad chats and coach chats for safety and
+support.
 
 30. Your account. You must be 18 or older to use ONE Fitness. You are
 responsible for what happens under your account and for keeping your

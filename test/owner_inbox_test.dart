@@ -6,6 +6,8 @@ import "package:onefitness/core/chat/owner_inbox.dart";
 import "package:onefitness/data/models/client_info.dart";
 import "package:onefitness/data/models/client_record.dart";
 import "package:onefitness/data/models/comm_message.dart";
+import "package:onefitness/data/models/squad.dart";
+import "package:onefitness/data/models/squad_chat_message.dart";
 import "package:onefitness/data/models/trainer.dart";
 import "package:onefitness/data/providers/trainer_providers.dart";
 
@@ -124,13 +126,170 @@ void main() {
     expect(filterOwnerInbox(all, coachKey: kOwnerBusinessKey).map((row) => row.clientId), ["jordan"]);
     expect(filterOwnerInbox(all, coachKey: kOwnerFilterAll, query: "jor").single.clientId, "jordan");
     expect(filterOwnerInbox(all, coachKey: kOwnerCoachChatsKey).map((row) => row.title), ["Coach Chris ↔ Coach Avery"]);
+    expect(kTeamChatLabel, "Coach Chats");
     expect(ownerCoachFilters(coaches).map((option) => option.label), [
       "All coaches",
       "Coach Chats",
+      "Squad chats",
       "Coach Avery",
       "Coach Chris",
       kOneFitnessBusinessLabel,
     ]);
+    expect(ownerCoachFilters(coaches).map((option) => option.key), [
+      kOwnerFilterAll,
+      kOwnerCoachChatsKey,
+      kOwnerSquadChatsKey,
+      "avery",
+      "chris",
+      kOwnerBusinessKey,
+    ]);
+  });
+
+  test("squad rows list only squads with messages and hide shared progress", () {
+    final textAt = DateTime(2026, 12, 1, 18, 5);
+    final shareAt = DateTime(2026, 12, 2, 8, 15);
+    final older = DateTime(2026, 11, 30, 12);
+    final squads = [
+      Squad(
+        id: "quiet",
+        name: "Quiet Squad",
+        leadId: "m1",
+        memberIds: const ["m1"],
+      ),
+      Squad(
+        id: "morning",
+        name: "Morning Crew",
+        leadId: "m1",
+        memberIds: const ["m1", "m2", "m3", "m4"],
+        chat: [
+          SquadChatMessage(
+            id: textAt.microsecondsSinceEpoch.toString(),
+            from: "m2",
+            at: "display only",
+            text: "Leg day tomorrow",
+          ),
+        ],
+      ),
+      Squad(
+        id: "lifts",
+        name: "Lift Club",
+        leadId: "m1",
+        memberIds: const ["m1", "m2"],
+        chat: [
+          SquadChatMessage(
+            id: older.microsecondsSinceEpoch.toString(),
+            from: "m1",
+            at: "old",
+            text: "Ignore this older line",
+          ),
+          SquadChatMessage(
+            id: shareAt.microsecondsSinceEpoch.toString(),
+            from: "m2",
+            at: "display only",
+            text: "170 lbs down, Back Squat, progress photo",
+            type: "shared_progress",
+            shareKind: "measurements",
+            payload: const {
+              "values": [180, 175, 170],
+              "latestValue": 170,
+              "trend": "down",
+              "exercises": ["Back Squat", "Bench Press"],
+              "series": {"Back Squat": [185, 205]},
+              "img": "data:image/png;base64,iVBORw0KGgoAAA",
+            },
+          ),
+        ],
+      ),
+      const Squad(
+        id: "photo-only",
+        name: "",
+        leadId: "m9",
+        memberIds: ["m9"],
+        chat: [
+          SquadChatMessage(
+            id: "not-a-clock",
+            from: "m9",
+            at: "whenever",
+            type: "shared_progress",
+            shareKind: "photo",
+            payload: {"img": "data:image/jpeg;base64,AAAA"},
+          ),
+        ],
+      ),
+    ];
+
+    final rows = ownerSquadThreads(squads);
+    expect(rows.map((row) => row.id), ["squad:lifts", "squad:morning", "squad:photo-only"]);
+    expect(rows.map((row) => row.title), ["Lift Club", "Morning Crew", "Squad"]);
+    expect(rows.every((row) => row.squad && !row.unread && row.clientId == null), isTrue);
+
+    final lifts = rows.first;
+    expect(lifts.coachLabel, "Squad · 2 members");
+    expect(lifts.at, shareAt);
+    expect(lifts.preview, kSquadSharedProgressPreview);
+    expect(lifts.preview, isNot(contains("170")));
+    expect(lifts.preview, isNot(contains("Squat")));
+    expect(lifts.preview, isNot(contains("Bench")));
+    expect(lifts.preview, isNot(contains("base64")));
+    expect(lifts.preview, isNot(contains("photo")));
+    expect(lifts.preview, isNot(contains("lbs")));
+
+    final morning = rows[1];
+    expect(morning.coachLabel, "Squad · 4 members");
+    expect(morning.preview, "Leg day tomorrow");
+    expect(morning.at, textAt);
+
+    final photo = rows[2];
+    expect(photo.preview, "Shared progress");
+    expect(photo.preview, isNot(contains("AAAA")));
+    expect(photo.at, DateTime.fromMillisecondsSinceEpoch(0));
+  });
+
+  test("the squad filter shows only squad rows, and All coaches hides them", () {
+    final rows = inbox();
+    final team = OwnerInboxRow(
+      id: "pair:chris:avery",
+      clientId: null,
+      coachKey: "pair:chris:avery",
+      title: "Coach Chris ↔ Coach Avery",
+      coachLabel: kTeamChatLabel,
+      preview: "Can you cover my 5?",
+      at: DateTime(2026, 11, 16, 11),
+      unread: true,
+      team: true,
+      participantIds: {"chris", "avery"},
+    );
+    final squads = ownerSquadThreads([
+      Squad(
+        id: "morning",
+        name: "Morning Crew",
+        leadId: "m1",
+        memberIds: const ["m1", "m2"],
+        chat: [
+          SquadChatMessage(
+            id: DateTime(2026, 12, 3, 9).microsecondsSinceEpoch.toString(),
+            from: "m1",
+            at: "",
+            text: "On my way",
+          ),
+        ],
+      ),
+    ]);
+    final all = [...rows, team, ...squads];
+
+    expect(filterOwnerInbox(all, coachKey: kOwnerFilterAll).any((row) => row.squad), isFalse);
+    expect(
+      filterOwnerInbox(all, coachKey: kOwnerFilterAll).map((row) => row.title),
+      contains("Coach Chris ↔ Coach Avery"),
+    );
+    expect(filterOwnerInbox(all, coachKey: kOwnerFilterAll, query: "morn"), isEmpty);
+    expect(filterOwnerInbox(all, coachKey: kOwnerSquadChatsKey).map((row) => row.title), ["Morning Crew"]);
+    expect(filterOwnerInbox(all, coachKey: kOwnerSquadChatsKey).every((row) => row.squad && !row.unread), isTrue);
+    expect(filterOwnerInbox(all, coachKey: kOwnerSquadChatsKey, query: "morn").single.id, "squad:morning");
+    expect(filterOwnerInbox(all, coachKey: kOwnerCoachChatsKey).any((row) => row.squad), isFalse);
+    expect(filterOwnerInbox(all, coachKey: kOwnerCoachChatsKey).single.title, "Coach Chris ↔ Coach Avery");
+    expect(filterOwnerInbox(all, coachKey: "chris").any((row) => row.squad), isFalse);
+    expect(filterOwnerInbox(all, coachKey: kOwnerBusinessKey).any((row) => row.squad), isFalse);
   });
 
   test("opening one thread does not pull in the other coach", () {

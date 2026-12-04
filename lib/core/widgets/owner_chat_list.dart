@@ -229,6 +229,9 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = row.team ? kTeamChatLabel : row.coachLabel;
+    // Squad chats have no read marks, so they never take an unread dot.
+    final unread = row.unread && !row.squad;
+    final preview = row.outgoing && !row.squad ? "You: ${row.preview}" : row.preview;
     return TapHighlight(
       onTap: () => onOpen(row.id),
       child: Padding(
@@ -250,7 +253,7 @@ class _Row extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: row.unread ? FontWeight.w800 : FontWeight.w600,
+                            fontWeight: unread ? FontWeight.w800 : FontWeight.w600,
                             color: AppColors.txt,
                           ),
                         ),
@@ -260,8 +263,8 @@ class _Row extends StatelessWidget {
                         _stamp(row.at, now),
                         style: TextStyle(
                           fontSize: 10.5,
-                          fontWeight: row.unread ? FontWeight.w700 : FontWeight.w400,
-                          color: row.unread ? AppColors.gold : AppColors.mute,
+                          fontWeight: unread ? FontWeight.w700 : FontWeight.w400,
+                          color: unread ? AppColors.gold : AppColors.mute,
                         ),
                       ),
                     ],
@@ -278,17 +281,17 @@ class _Row extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          row.outgoing ? "You: ${row.preview}" : row.preview,
+                          preview,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
-                            color: row.unread ? AppColors.txt : AppColors.mute,
-                            fontWeight: row.unread ? FontWeight.w600 : FontWeight.w400,
+                            color: unread ? AppColors.txt : AppColors.mute,
+                            fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
                           ),
                         ),
                       ),
-                      if (row.unread) ...[
+                      if (unread) ...[
                         const SizedBox(width: 8),
                         const UnreadDot(),
                       ],

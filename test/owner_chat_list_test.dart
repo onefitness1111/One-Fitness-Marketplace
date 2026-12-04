@@ -5,11 +5,49 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/chat/owner_inbox.dart";
+import "package:onefitness/core/chat/unread_dot.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/core/widgets/owner_chat_list.dart";
 
 void main() {
+  testWidgets("a squad row shows the squad line and never an unread dot", (tester) async {
+    AppColors.apply(AppPalette.dark);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: OwnerChatList(
+          selectedKey: kOwnerSquadChatsKey,
+          filters: const [
+            OwnerCoachOption(key: kOwnerSquadChatsKey, label: kSquadChatLabel),
+          ],
+          onFilter: (_) {},
+          onOpen: (_) {},
+          onNewChat: () {},
+          rows: [
+            OwnerInboxRow(
+              id: "squad:s1",
+              clientId: null,
+              coachKey: kOwnerSquadChatsKey,
+              title: "Morning Crew",
+              coachLabel: "Squad · 3 members",
+              preview: "Shared progress",
+              at: DateTime(2026, 12, 1, 9),
+              unread: true,
+              squad: true,
+            ),
+          ],
+        ),
+      ),
+    ));
+
+    expect(find.text("Squad chats"), findsOneWidget);
+    expect(find.text("Morning Crew"), findsOneWidget);
+    expect(find.text("Squad · 3 members"), findsOneWidget);
+    expect(find.text("Shared progress"), findsOneWidget);
+    expect(find.text("You: Shared progress"), findsNothing);
+    expect(find.byType(UnreadDot), findsNothing);
+  });
+
   testWidgets("owner chat list mockup", (tester) async {
     if (!File(_interRegular).existsSync()) return;
     await _loadUiFont();

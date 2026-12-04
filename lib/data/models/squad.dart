@@ -86,8 +86,8 @@ class Squad {
   /// and progress sharing are unaffected either way.
   final bool billingShared;
 
-  /// Squad Chat's own message thread — see SquadChatMessage. Members only,
-  /// never a coach.
+  /// Squad Chat's own message thread — see SquadChatMessage. Members write;
+  /// ONE Fitness staff may view it read-only. Never a coach participant.
   final List<SquadChatMessage> chat;
 
   String get displayName => name != null && name!.isNotEmpty ? name! : "Squad";

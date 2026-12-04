@@ -1,5 +1,7 @@
 import "../../data/models/client_info.dart";
 import "../../data/models/comm_message.dart";
+import "../../data/models/squad.dart";
+import "../../data/models/squad_chat_message.dart";
 import "../../data/models/trainer.dart";
 import "../utils/coach_names.dart";
 import "../utils/chat_channels.dart";
@@ -24,6 +26,17 @@ const kTeamChatLabel = "Coach Chats";
 /// Filter value for staff-to-staff threads only.
 const kOwnerCoachChatsKey = "coach-chats";
 
+/// Filter value for squad threads only. Squad rows never appear under
+/// All coaches.
+const kOwnerSquadChatsKey = "squad-chats";
+
+/// The Squad chats chip, and the name of that filter.
+const kSquadChatLabel = "Squad chats";
+
+/// Inbox preview for a shared-progress squad message. Measurements, lifts
+/// and photos stay in the thread; the list only says this.
+const kSquadSharedProgressPreview = "Shared progress";
+
 /// Shown above the composer's send box so an owner reply is not mistaken
 /// for the coach in that thread.
 const kOwnerReplyLabel = "ONE Fitness";
@@ -42,10 +55,12 @@ class OwnerInboxRow {
     this.photo,
     this.outgoing = false,
     this.team = false,
+    this.squad = false,
     this.participantIds = const {},
   });
 
-  /// `client:<clientId>:<coachKey>` or a staff id (`staff:…`, `pair:…`).
+  /// `client:<clientId>:<coachKey>`, a staff id (`staff:…`, `pair:…`),
+  /// or `squad:<squadId>`.
   final String id;
   final String? clientId;
 
@@ -61,6 +76,10 @@ class OwnerInboxRow {
 
   /// A coach-to-coach or business staff thread, not a client thread.
   final bool team;
+
+  /// A squad thread. No read tracking, so these rows are never unread.
+  /// They show only under [kOwnerSquadChatsKey], not under All coaches.
+  final bool squad;
 
   /// Coach ids in a team thread, used by the coach filter.
   final Set<String> participantIds;
@@ -97,8 +116,8 @@ String ownerUnreadKey(String clientId, String coachKey) => "owner:$clientId:$coa
   return (clientId: rest.substring(0, split), coachKey: rest.substring(split + 1));
 }
 
-/// All coaches, Coach Chats (staff-to-staff threads only), each coach by
-/// coach name, then the business.
+/// All coaches, Coach Chats (staff-to-staff threads only), Squad chats,
+/// each coach by coach name, then the business.
 ///
 /// Coach names come from [Trainer.displayTitle]. A legal name is never used.
 List<OwnerCoachOption> ownerCoachFilters(Iterable<Trainer> coaches) {
@@ -107,9 +126,48 @@ List<OwnerCoachOption> ownerCoachFilters(Iterable<Trainer> coaches) {
   return [
     const OwnerCoachOption(key: kOwnerFilterAll, label: "All coaches"),
     const OwnerCoachOption(key: kOwnerCoachChatsKey, label: kTeamChatLabel),
+    const OwnerCoachOption(key: kOwnerSquadChatsKey, label: kSquadChatLabel),
     for (final coach in list) OwnerCoachOption(key: coach.id, label: coach.displayTitle),
     const OwnerCoachOption(key: kOwnerBusinessKey, label: kOneFitnessBusinessLabel),
   ];
+}
+
+/// One row per squad that has chat messages, newest activity first.
+///
+/// The time is the last message's [SquadChatMessage.sentAt] (parsed from
+/// the message id). A shared-progress message previews as
+/// [kSquadSharedProgressPreview] and never contributes measurements, lifts
+/// or photos. Squad chats have no read marks, so every row is read.
+List<OwnerInboxRow> ownerSquadThreads(List<Squad> squads) {
+  final rows = <OwnerInboxRow>[];
+  for (final squad in squads) {
+    if (squad.chat.isEmpty) continue;
+    final messages = [...squad.chat]..sort((a, b) => b.sentAt.compareTo(a.sentAt));
+    final last = messages.first;
+    rows.add(OwnerInboxRow(
+      id: "squad:${squad.id}",
+      clientId: null,
+      coachKey: kOwnerSquadChatsKey,
+      title: squad.displayName,
+      coachLabel: "Squad · ${squad.memberIds.length} members",
+      preview: _squadPreview(last),
+      at: last.sentAt,
+      unread: false,
+      squad: true,
+    ));
+  }
+  rows.sort((a, b) => b.at.compareTo(a.at));
+  return rows;
+}
+
+/// List preview. Shared progress is a fixed phrase so a measurement, a
+/// lift, or a photo never lands in the owner's chat list.
+String _squadPreview(SquadChatMessage message) {
+  final shareKind = message.shareKind;
+  if (message.type == "shared_progress" || (shareKind != null && shareKind.isNotEmpty)) {
+    return kSquadSharedProgressPreview;
+  }
+  return message.text ?? "";
 }
 
 /// Every client thread the owner should see, newest activity first.
@@ -169,8 +227,9 @@ List<CommMessage> messagesForOwnerThread(
   return thread;
 }
 
-/// Applies the coach filter and a client-name search. Team rows stay on
-/// All coaches, and on the coach or business they belong to.
+/// Applies the coach filter and a name search. Team rows stay on All
+/// coaches, and on the coach or business they belong to. Squad rows show
+/// only under Squad chats.
 List<OwnerInboxRow> filterOwnerInbox(
   List<OwnerInboxRow> rows, {
   required String coachKey,
@@ -184,6 +243,9 @@ List<OwnerInboxRow> filterOwnerInbox(
 }
 
 bool _matchesCoach(OwnerInboxRow row, String coachKey) {
+  if (row.squad || coachKey == kOwnerSquadChatsKey) {
+    return row.squad && coachKey == kOwnerSquadChatsKey;
+  }
   if (coachKey == kOwnerFilterAll) return true;
   if (coachKey == kOwnerCoachChatsKey) return row.team;
   if (row.team) {

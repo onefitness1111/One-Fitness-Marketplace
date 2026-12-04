@@ -13,16 +13,26 @@ import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../log_progress/line_chart_painter.dart";
 
 /// Squad Chat — a group thread scoped to one Squad, entirely separate from
-/// the 1:1 client-coach comms log (chat_screen.dart). Members only, no
-/// coach; always available regardless of `squad.billingShared`. Reuses the
-/// visual language of chat_screen.dart's bubbles/composer/day-separators,
-/// adapted for N parties (`isMine` keys off `from == info.id` rather than
-/// a fixed 2-party relationship).
+/// the 1:1 client-coach comms log (chat_screen.dart). Members write; ONE
+/// Fitness staff can open the same thread read-only. Always available
+/// regardless of `squad.billingShared`. Reuses the visual language of
+/// chat_screen.dart's bubbles/composer/day-separators, adapted for N
+/// parties (`isMine` keys off `from == info.id` rather than a fixed
+/// 2-party relationship).
 class SquadChatTab extends ConsumerStatefulWidget {
-  const SquadChatTab({super.key, required this.squad, required this.members});
+  const SquadChatTab({
+    super.key,
+    required this.squad,
+    required this.members,
+    this.readOnly = false,
+  });
 
   final Squad squad;
   final List<RosterClient> members;
+
+  /// Hides the composer. Used when ONE Fitness staff open a squad thread
+  /// from the owner Chat tab.
+  final bool readOnly;
 
   @override
   ConsumerState<SquadChatTab> createState() => _SquadChatTabState();
@@ -63,6 +73,7 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
   }
 
   Future<void> _send() async {
+    if (widget.readOnly) return;
     final text = _msgController.text.trim();
     if (text.isEmpty) return;
     final info = ref.read(clientInfoProvider);
@@ -92,13 +103,16 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
 
     return Column(
       children: [
+        if (widget.readOnly) const _StaffReadOnlyBanner(),
         Expanded(
           child: thread.isEmpty
               ? Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
-                      "No messages yet — say hi to your Squad.",
+                      widget.readOnly
+                          ? "No messages in this squad chat."
+                          : "No messages yet — say hi to your Squad.",
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
                     ),
@@ -110,10 +124,13 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
                   children: _buildBubbleList(thread, info.id, info.name),
                 ),
         ),
-        _SquadComposer(
-          controller: _msgController,
-          onSend: _send,
-        ),
+        if (!widget.readOnly) ...[
+          const _MemberVisibilityNote(),
+          _SquadComposer(
+            controller: _msgController,
+            onSend: _send,
+          ),
+        ],
       ],
     );
   }
@@ -382,6 +399,43 @@ class _ChartCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _StaffReadOnlyBanner extends StatelessWidget {
+  const _StaffReadOnlyBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border(bottom: BorderSide(color: AppColors.line)),
+      ),
+      child: Text(
+        "Squad members only · read-only for ONE Fitness staff",
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.mute, height: 1.35),
+      ),
+    );
+  }
+}
+
+class _MemberVisibilityNote extends StatelessWidget {
+  const _MemberVisibilityNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Text(
+        "Visible to squad members and ONE Fitness staff.",
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.35),
       ),
     );
   }
