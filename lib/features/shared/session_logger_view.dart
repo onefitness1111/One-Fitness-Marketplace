@@ -1095,12 +1095,14 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                               ),
                             AppCard(
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Expanded(
                                           child: Text(
@@ -1109,8 +1111,6 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                               fontWeight: FontWeight.w700,
                                               fontSize: 15,
                                             ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         if (d.suggested) ...[

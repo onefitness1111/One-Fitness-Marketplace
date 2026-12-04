@@ -504,6 +504,7 @@ class _ProgramDayTile extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         "Day $number",
@@ -518,8 +519,6 @@ class _ProgramDayTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
