@@ -8,6 +8,7 @@ import "balance_booking_warning.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_limits.dart";
 import "../../../core/utils/booking_utils.dart" hide findTrainerConflict;
+import "../../../core/utils/coach_fee_note.dart";
 import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/domain_labels.dart";
@@ -59,6 +60,30 @@ class _SessionDetailBody extends ConsumerStatefulWidget {
 class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
   bool _adding = false;
   bool _busy = false;
+  final Map<String, String> _feeNotes = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFeeNotes());
+  }
+
+  Future<void> _loadFeeNotes() async {
+    final ids = ref
+        .read(allBookingsProvider)
+        .where((b) => b.trainerId == widget.trainerId && b.date == widget.date && b.slot == widget.slot)
+        .map((b) => b.id)
+        .toList();
+    final notes = await SupabaseService.loadCoachFeeNotes(ids);
+    if (!mounted || notes.isEmpty) return;
+    setState(() => _feeNotes.addAll(notes));
+  }
+
+  void _rememberFeeNote(String bookingId, String? status, String clientName, Map<String, dynamic>? fee) {
+    final note = coachFacingFeeNote(clientName: clientName, status: status, fee: fee);
+    if (note == null || !mounted) return;
+    setState(() => _feeNotes[bookingId] = note);
+  }
 
   void _showError() {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't save — check your connection and try again.")));
@@ -520,6 +545,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                 return null;
                               });
                               if (opt.key == "checked-in") {
+                                marked.then((fee) => _rememberFeeNote(b.id, opt.key, client.name, fee));
                                 final total = ref.read(allBookingsProvider).where((x) => x.clientId == client.id && x.attendanceStatus == "checked-in").length;
                                 notifySessionMilestoneIfCrossed(toEmail: client.email ?? "", toName: client.name, totalCheckedIn: total, profileId: client.id);
                               }
@@ -527,6 +553,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                 final coaches = ref.read(trainersProvider).where((t) => t.id == b.trainerId);
                                 final coachName = coaches.isEmpty ? "Your coach" : coaches.first.displayTitle;
                                 marked.then((fee) {
+                                  _rememberFeeNote(b.id, opt.key, client.name, fee);
                                   if (fee?["balanceRecorded"] == true) return;
                                   // The amount the server actually took. A late cancel before
                                   // the start can be $0, $15, or $25.
@@ -558,6 +585,10 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                           );
                         }).toList(),
                       ),
+                    if (_feeNotes[b.id] != null) ...[
+                      const SizedBox(height: 8),
+                      CoachFeeNoteBanner(text: _feeNotes[b.id]!),
+                    ],
                   ],
                 ],
               ),

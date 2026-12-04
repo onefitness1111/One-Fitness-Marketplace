@@ -1,10 +1,10 @@
 // Charges a cancel fee or a no-show fee and tells the client.
-// The amount comes from cancel_fee_for / attendance_fee_for in the database,
-// through claim_session_fee. No fee for a past session, during a freeze, or
-// for the exempt client. A cancel never changes how many sessions the client
+// Attendance amounts come from the quote saved with the status change, through
+// claim_session_fee. That claim does not read the booking status again.
+// A cancel still uses cancel_fee_for, and only at or after go-live.
+// No fee during a freeze. A cancel never changes how many sessions the client
 // has left.
 import { notifyProfile } from "./requestNotify.ts";
-import { isFeeExempt } from "./feeExempt.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 
 // deno-lint-ignore no-explicit-any
@@ -19,6 +19,12 @@ function dollars(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+function safeCoachNote(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  if (!text || text.includes("@")) return null;
+  return text;
+}
+
 export async function collectSessionFee(
   admin: Admin,
   bookingId: string,
@@ -26,11 +32,12 @@ export async function collectSessionFee(
   skipNotice: boolean,
 ): Promise<Record<string, unknown>> {
   // The database works out the fee and writes the one charges row for this
-  // booking under a lock (claim_session_fee) BEFORE any card is tried. Only
-  // the caller that wrote the row goes on to charge, so a second tap, a
-  // retry, or a cancel and an attendance mark racing each other can never
-  // create a second payment. Past sessions, a freeze, and the exempt client
-  // come back with no fee and no row.
+  // booking under a lock (claim_session_fee) BEFORE any card is tried. For an
+  // attendance mark the amount is the quote saved with that status, not a
+  // later read of the booking. Only the caller that is told claimed=true goes
+  // on to charge, so a second tap or a retry can never create a second payment.
+  // A freeze, a waived check-in, and a mark from before go-live come back
+  // with no fee.
   const { data: claim, error: claimErr } = await admin.rpc("claim_session_fee", {
     p_booking: bookingId,
     p_mode: mode,
@@ -40,6 +47,8 @@ export async function collectSessionFee(
   const kind = String(claim?.kind ?? "free");
   const reason = claim?.reason ? String(claim.reason) : null;
   const returnsSession = claim?.returnsSession !== false;
+  const coachNote = safeCoachNote(claim?.coachNote);
+  const noted = coachNote ? { coachNote } : {};
   if (!Number.isFinite(cents) || cents <= 0) {
     return {
       charged: false,
@@ -47,19 +56,31 @@ export async function collectSessionFee(
       kind,
       returnsSession,
       ...(reason ? { skipped: true, reason } : {}),
+      ...noted,
     };
   }
   if (claim?.claimed !== true) {
-    return { charged: false, alreadyCharged: true, feeCents: cents, kind };
+    return { charged: false, alreadyCharged: true, feeCents: cents, kind, ...noted };
   }
 
   const chargeId = String(claim.chargeId ?? "");
   const clientId = String(claim.clientId ?? "");
   if (!chargeId || !clientId) throw new Error("That booking has no client.");
-  // The database already refuses this client; checked again here so no card
-  // is ever touched for them.
-  if (isFeeExempt(clientId)) {
-    return { charged: false, feeCents: 0, kind, skipped: true, reason: "exempt", returnsSession };
+  if (mode === "attendance") {
+    const { data: due, error: dueErr } = await admin.rpc("attendance_fee_still_due", { p_booking: bookingId });
+    if (dueErr) throw new Error(dueErr.message);
+    if (due !== true) {
+      return {
+        charged: false,
+        feeCents: 0,
+        kind,
+        returnsSession: true,
+        skipped: true,
+        reason: "waived",
+        waived: true,
+        ...noted,
+      };
+    }
   }
   const trainerId = claim.trainerId ? String(claim.trainerId) : null;
   const description = String(claim.description ?? "Late cancellation fee");
@@ -129,7 +150,7 @@ export async function collectSessionFee(
     });
     if (recordErr) throw new Error(recordErr.message);
     if (recorded?.skipped === true) {
-      return { charged: false, feeCents: 0, kind, skipped: true, reason: String(recorded.reason ?? ""), returnsSession };
+      return { charged: false, feeCents: 0, kind, skipped: true, reason: String(recorded.reason ?? ""), returnsSession, ...noted };
     }
     balanceRecorded = recorded?.alreadyRecorded !== true;
     balanceCents = Number(recorded?.balanceCents ?? balanceCents - cents);
@@ -166,6 +187,7 @@ export async function collectSessionFee(
     kind,
     returnsSession: returns,
     alreadyRecorded: !charged && !balanceRecorded,
+    ...noted,
   };
 }
 

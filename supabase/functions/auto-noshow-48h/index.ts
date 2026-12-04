@@ -5,7 +5,7 @@
 // charged $25 (noShowFeeCents), and the session is used. Only for sessions
 // that started at or after the go-live time saved by that migration, so an
 // older unmarked session is never charged. Never for a frozen client, never
-// for the exempt client, never for a cancelled, staff or physical-assessment
+// for a cancelled, staff or physical-assessment
 // booking, and never a second fee on the same booking.
 //
 // The database decides what is due (auto_noshow_due), marks it
@@ -19,7 +19,6 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isCronRequest } from "../_shared/cronAuth.ts";
 import { collectSessionFee } from "../_shared/sessionFee.ts";
-import { isFeeExempt } from "../_shared/feeExempt.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
 
@@ -43,9 +42,6 @@ serve(async (req) => {
         if (markErr) throw new Error(markErr.message);
         if (mark?.due !== true) continue;
         if (mark?.marked === true) marked++;
-
-        const { data: booking } = await admin.from("bookings").select("client_id").eq("id", bookingId).maybeSingle();
-        if (!booking?.client_id || isFeeExempt(booking.client_id)) continue;
 
         const result = await collectSessionFee(admin, bookingId, "attendance", false);
         if (result.charged === true) charged++;

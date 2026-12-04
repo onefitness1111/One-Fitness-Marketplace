@@ -17,6 +17,7 @@ import "../../../core/utils/attention_utils.dart";
 import "../../../core/utils/intake_resubmit.dart";
 import "../../../core/utils/quiet_nudge.dart";
 import "../../../core/utils/booking_utils.dart";
+import "../../../core/utils/coach_fee_note.dart";
 import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/utils/client_status_utils.dart";
 import "../../../core/utils/payments_to_collect.dart";
@@ -65,6 +66,7 @@ class TrainerHomeScreen extends ConsumerStatefulWidget {
 class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   late String _viewDate = isoToday();
   bool _calendarOpen = false;
+  final Map<String, String> _feeNotes = {};
   int? _sessionSlot;
   String? _sessionClientId;
 
@@ -82,6 +84,29 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   LiveSession? _run;
   List<String> _runClientIds = const [];
   bool _startingRun = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFeeNotes());
+  }
+
+  Future<void> _loadFeeNotes() async {
+    final ids = ref
+        .read(allBookingsProvider)
+        .where((b) => b.date == _viewDate)
+        .map((b) => b.id)
+        .toList();
+    final notes = await SupabaseService.loadCoachFeeNotes(ids);
+    if (!mounted || notes.isEmpty) return;
+    setState(() => _feeNotes.addAll(notes));
+  }
+
+  void _rememberFeeNote(String bookingId, String? status, String clientName, Map<String, dynamic>? fee) {
+    final note = coachFacingFeeNote(clientName: clientName, status: status, fee: fee);
+    if (note == null || !mounted) return;
+    setState(() => _feeNotes[bookingId] = note);
+  }
 
   /// Starting a session the coach is already running returns the existing
   /// row rather than a second one, so backing out of this screen and
@@ -827,7 +852,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           if (_calendarOpen)
             DateStrip(
               date: _viewDate,
-              onSelect: (d) => setState(() => _viewDate = d),
+              onSelect: (d) {
+                setState(() => _viewDate = d);
+                _loadFeeNotes();
+              },
             ),
           const SizedBox(height: 10),
           Row(
@@ -1068,10 +1096,13 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                           // The amount the server actually took. A late cancel before
                                           // the start follows the 12-hour / 4-hour clock ($0, $15,
                                           // or $25). From the start until 48 hours after it is $15,
-                                          // then $0. Freeze and the exempt client are decided there.
+                                          // then $0. A freeze is decided there.
+                                          _rememberFeeNote(b.id, next, attendee.name, fee);
                                           final cents = attendanceFeeCents(fee);
                                           final onBalance = fee?["balanceRecorded"] == true;
-                                          final coachBody = "${attendee.name} was marked ${next == "no-show" ? "a no-show" : next == "late-cancel" ? "a late cancel" : "an early cancel"}.";
+                                          final coachBody = _feeNotes[b.id] ??
+                                              coachFacingFeeNote(clientName: attendee.name, status: next, fee: fee) ??
+                                              "Session updated.";
                                           if (onBalance) {
                                             notifyPush(
                                               profileId: b.trainerId,
@@ -1110,6 +1141,9 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                       }
                                       if (next == "checked-in" &&
                                           next != prev) {
+                                        marked.then((fee) {
+                                          _rememberFeeNote(b.id, next, attendee.name, fee);
+                                        });
                                         final total = ref
                                             .read(allBookingsProvider)
                                             .where((x) =>
@@ -1156,6 +1190,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   );
                                 }).toList(),
                               ),
+                              if (_feeNotes[b.id] != null) ...[
+                                const SizedBox(height: 8),
+                                CoachFeeNoteBanner(text: _feeNotes[b.id]!),
+                              ],
                             ],
                           ],
                         ),

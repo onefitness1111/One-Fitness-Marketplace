@@ -146,3 +146,31 @@ select balance_cents exempt_balance from clients where profile_id=:'ex';
 \echo --- non service role is refused
 set test.role = 'authenticated';
 do $$ begin perform public.claim_session_fee(gen_random_uuid(), 'cancel'); raise notice 'R1 NOT refused'; exception when others then raise notice 'R1 refused: %', sqlerrm; end $$;
+
+\echo === exemption removed: a mark after go-live charges the old prefix
+set test.role = 'service_role';
+create or replace function public.current_user_role() returns text language sql stable as $$ select 'owner' $$;
+\ir ../migrations/20261204120000_attendance_fee_saved_status.sql
+do $$
+declare
+  ex uuid := '5ac0e6b7-0000-0000-0000-000000000001';
+  bid uuid;
+  pt timestamp := (now() - interval '1 hour') at time zone 'America/Los_Angeles';
+  claim jsonb;
+begin
+  if public.session_fee_exempt(ex) then
+    raise exception 'prefix client is still exempt';
+  end if;
+  insert into bookings(client_id, trainer_id, date, slot_min)
+  values (ex, '00000000-0000-0000-0000-0000000000aa', pt::date,
+          extract(hour from pt)::int * 60 + extract(minute from pt)::int)
+  returning id into bid;
+  update bookings set attendance_status = 'no-show' where id = bid;
+  claim := public.claim_session_fee(bid, 'attendance');
+  if (claim->>'cents')::int <> 2500 or claim->>'claimed' <> 'true' then
+    raise exception 'prefix client was not charged after go-live: %', claim;
+  end if;
+  if (public.record_unpaid_fee(ex, 'late', 1500, null, null, null, null))->>'skipped' = 'true' then
+    raise exception 'manual fee still skipped the prefix client';
+  end if;
+end $$;
