@@ -79,6 +79,7 @@ WorkoutLogEntry boxingSessionLog({
   required String loggedBy,
   String? loggedByName,
   String? loggedAt,
+  int? durationMin,
 }) {
   return WorkoutLogEntry(
     id: id.isEmpty ? boxingLogId(date: date, dayId: day.id) : id,
@@ -90,6 +91,7 @@ WorkoutLogEntry boxingSessionLog({
     loggedAt: loggedAt,
     loggedBy: loggedBy,
     loggedByName: loggedByName,
+    durationMin: durationMin,
     exercises: [
       for (final item in day.exercises)
         LoggedExercise(

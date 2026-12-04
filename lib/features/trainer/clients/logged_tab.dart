@@ -54,6 +54,8 @@ class _LoggedTabState extends ConsumerState<LoggedTab> {
       loggedByName: matches.first.loggedByName,
       coachComment: text,
       coachCommentAt: stamp(),
+      swaps: matches.first.swaps,
+      durationMin: matches.first.durationMin,
     );
     setState(() => _savingId = card.id);
     try {

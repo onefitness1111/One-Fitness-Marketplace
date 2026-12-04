@@ -11,12 +11,22 @@ class WorkoutHistoryList extends StatelessWidget {
     super.key,
     required this.cards,
     this.commentBuilder,
+    this.bannerBuilder,
+    this.shareBuilder,
   });
 
   final List<WorkoutHistoryCard> cards;
 
   /// Coach Logged tab adds a comment box under the sets.
   final Widget Function(WorkoutHistoryCard card)? commentBuilder;
+
+  /// Shown under the header, outside the expand tap. The client's history
+  /// uses this for a PR banner. Empty widgets take no space.
+  final Widget Function(WorkoutHistoryCard card)? bannerBuilder;
+
+  /// Share control for this session. The client's history passes one.
+  /// The coach's Logged tab does not.
+  final Widget Function(WorkoutHistoryCard card)? shareBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +35,12 @@ class WorkoutHistoryList extends StatelessWidget {
         for (final card in cards)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: _HistoryCard(card: card, comment: commentBuilder?.call(card)),
+            child: _HistoryCard(
+              card: card,
+              comment: commentBuilder?.call(card),
+              banner: bannerBuilder?.call(card),
+              share: shareBuilder?.call(card),
+            ),
           ),
       ],
     );
@@ -33,9 +48,11 @@ class WorkoutHistoryList extends StatelessWidget {
 }
 
 class _HistoryCard extends StatefulWidget {
-  const _HistoryCard({required this.card, this.comment});
+  const _HistoryCard({required this.card, this.comment, this.banner, this.share});
   final WorkoutHistoryCard card;
   final Widget? comment;
+  final Widget? banner;
+  final Widget? share;
 
   @override
   State<_HistoryCard> createState() => _HistoryCardState();
@@ -120,6 +137,12 @@ class _HistoryCardState extends State<_HistoryCard> {
               ),
             ),
           ),
+          if (widget.banner != null) widget.banner!,
+          if (widget.share != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: widget.share!,
+            ),
           if (_open) ...[
             Divider(height: 1, color: AppColors.line),
             Padding(

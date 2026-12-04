@@ -26,6 +26,8 @@ import "../../core/utils/program_utils.dart";
 import "../../core/utils/workout_logging.dart";
 import "../../data/models/exercise_def.dart";
 import "../client/log_progress/results_card.dart";
+import "../client/log_progress/session_share_card.dart";
+import "../../core/utils/session_share.dart";
 import "../../core/widgets/widgets.dart";
 import "../../data/models/client_record.dart";
 import "../../data/models/exercise_prescription.dart";
@@ -194,6 +196,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   bool _saved = false;
   bool _saving = false;
   WorkoutLogEntry? _finished;
+  DateTime? _openedAt;
   final Map<String, ExerciseDef> _swaps = {};
   final Map<String, String> _liveRationale = {};
   final Set<String> _rationalePending = {};
@@ -301,6 +304,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     if (initial == null) return;
     final chosen = await showSessionTimerSetup(context, initial: initial);
     if (chosen == null || !mounted) return;
+    final timerOpened = DateTime.now();
     final result = await Navigator.of(context).push<SharedBoxingTimerResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -322,6 +326,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
           loggedBy: widget.loggedBy,
           loggedByName: widget.loggedByName,
           loggedAt: DateTime.now().toUtc().toIso8601String(),
+          durationMin: loggedDurationMinutes(timerOpened),
         );
         await _persistLog(plan.clientId, entry);
         saved.add(_SavedClientLog(plan.firstName, entry));
@@ -345,6 +350,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   }
 
   Future<void> _openSingleTimer(ProgramDay day, SavedProgram prog) async {
+    final timerOpened = DateTime.now();
     final result = await Navigator.of(context).push<BoxingTimerResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -362,6 +368,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       loggedBy: widget.loggedBy,
       loggedByName: widget.loggedByName,
       loggedAt: DateTime.now().toUtc().toIso8601String(),
+      durationMin: loggedDurationMinutes(timerOpened),
     );
     setState(() => _saving = true);
     try {
@@ -640,6 +647,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     setState(() {
       _dayId = dayId;
       _sessionStarted = true;
+      _openedAt = DateTime.now();
       _sessionData.clear();
       _focusIndex = widget.initialFocusIndex;
       // Only this day is live, even before the server row comes back.
@@ -875,6 +883,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       exercises: exercises,
       loggedBy: widget.loggedBy,
       loggedByName: widget.loggedByName,
+      durationMin: loggedDurationMinutes(_openedAt),
       swaps: [
         for (final raw in day.exercises)
           if (_swaps[raw.id] case final swap?)
@@ -974,8 +983,12 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                 full: true,
                 child: const Text("Back to Days"),
               ),
-              if (widget.loggedBy == "client") ...[
+              if (widget.loggedBy == "client" && _finished != null) ...[
                 const SizedBox(height: 16),
+                SessionShareButton(log: _finished!),
+              ],
+              if (widget.loggedBy == "client") ...[
+                const SizedBox(height: 12),
                 const ResultsShareButton(),
               ],
             ],

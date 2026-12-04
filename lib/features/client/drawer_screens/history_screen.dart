@@ -2,7 +2,12 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/intake_resubmit.dart";
+import "../../../core/utils/pr_increases.dart";
 import "../../../core/utils/program_utils.dart";
+import "../../../core/utils/session_share.dart";
+import "../../../data/models/workout_log.dart";
+import "../log_progress/pr_share_card.dart";
+import "../log_progress/session_share_card.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/intake_forms.dart";
 import "../../../data/providers/client_providers.dart";
@@ -40,6 +45,13 @@ class HistoryScreen extends ConsumerWidget {
       client.intake,
       (key) => assessmentDefFor(key)?.title ?? "Intake",
     );
+    final firstName = shareFirstName(info.name);
+    WorkoutLogEntry? logFor(WorkoutHistoryCard card) {
+      for (final log in client.workoutLogs) {
+        if (log.id == card.id) return log;
+      }
+      return null;
+    }
 
     if (cards.isEmpty && intake.isEmpty && past.isEmpty) {
       return const Padding(
@@ -82,7 +94,23 @@ class HistoryScreen extends ConsumerWidget {
           ],
           if (cards.isNotEmpty) ...[
             if (past.isNotEmpty) const SectionLabel("Logged workouts"),
-            WorkoutHistoryList(cards: cards),
+            WorkoutHistoryList(
+              cards: cards,
+              bannerBuilder: (card) {
+                final log = logFor(card);
+                if (log == null) return const SizedBox.shrink();
+                return PrShareBanner(
+                  lifts: visibleCoachPrs(log, client.workoutLogs),
+                  clientFirstName: firstName,
+                  embedded: true,
+                );
+              },
+              shareBuilder: (card) {
+                final log = logFor(card);
+                if (log == null) return const SizedBox.shrink();
+                return SessionShareButton(log: log, padded: false);
+              },
+            ),
           ],
         ],
       ),
