@@ -3,6 +3,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/data/mock/mock_data.dart";
+import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/workout_log.dart";
 import "package:onefitness/data/providers/client_providers.dart";
 import "package:onefitness/features/client/plans/workout_tab.dart";
@@ -152,5 +153,38 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets("an empty live split still shows the active saved program", (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(clientRecordProvider.notifier).update(
+          (r) => r.copyWith(
+            programDays: const [ProgramDay(id: "unsaved", title: "Not this")],
+            savedPrograms: [
+              MockData.savedPrograms.first.copyWith(status: "draft"),
+            ],
+          ),
+        );
+    await pumpTab(tester, container);
+    expect(
+      find.text("No active workout program yet. Your coach will assign one to your profile."),
+      findsOneWidget,
+    );
+    expect(find.text("Not this"), findsNothing);
+
+    container.read(clientRecordProvider.notifier).update(
+          (r) => r.copyWith(
+            programDays: const [],
+            savedPrograms: MockData.savedPrograms,
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(
+      find.text("No active workout program yet. Your coach will assign one to your profile."),
+      findsNothing,
+    );
+    expect(find.text("Push Day"), findsOneWidget);
+    expect(find.text("Pull Day"), findsOneWidget);
   });
 }

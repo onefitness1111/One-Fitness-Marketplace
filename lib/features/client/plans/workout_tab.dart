@@ -8,6 +8,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/source_citations.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/motion/motion.dart";
+import "../../../core/programs/program_edit.dart";
 import "../../../core/motion/stagger_in.dart";
 import "../../../core/utils/workout_week.dart";
 import "../../../core/widgets/widgets.dart";
@@ -65,8 +66,8 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   void _followCoachLedDay(ClientRecord client) {
     final led = ref.read(coachLedDaysProvider.notifier).forClient(client.id);
     if (led == null || _followed.contains(led.dayId)) return;
-    final programs = client.savedPrograms.where((p) => p.status == "active" && p.programDays.isNotEmpty);
-    if (programs.isEmpty || !programs.first.programDays.any((d) => d.id == led.dayId)) return;
+    final program = currentWorkoutProgram(programs: client.savedPrograms, liveDays: client.programDays);
+    if (program == null || !program.programDays.any((d) => d.id == led.dayId)) return;
     _followed.add(led.dayId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _loggingDayId = led.dayId);
@@ -367,6 +368,10 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
               authorRole: "client",
               onSave: _saveSession,
               initialDayId: _loggingDayId,
+              initialProgramId: currentWorkoutProgram(
+                programs: client.savedPrograms,
+                liveDays: client.programDays,
+              )?.id,
               exerciseFooterBuilder: _exerciseFooter,
               beepBarBuilder: kBeepYourCoachEnabled
                   ? (names, focusIndex, fullView) => BeepBar(
@@ -398,10 +403,14 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   }
 
   Widget _programPage(ClientRecord client) {
-    final programs = client.savedPrograms
-        .where((p) => p.status == "active" && p.programDays.isNotEmpty)
-        .toList();
-    if (programs.isEmpty) {
+    // The live split is what the coach's Training tab shows. When it was
+    // never filled in, the active saved program is still the program — a
+    // client must not see an empty plan while one is saved for them.
+    final program = currentWorkoutProgram(
+      programs: client.savedPrograms,
+      liveDays: client.programDays,
+    );
+    if (program == null || program.programDays.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
         children: [
@@ -413,7 +422,7 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
       );
     }
 
-    final days = programs.first.programDays;
+    final days = program.programDays;
     final checked = currentCycleCheckedDays(
       programDayIds: [for (final day in days) day.id],
       logs: client.workoutLogs,

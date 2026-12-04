@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 
+import "package:onefitness/core/programs/program_edit.dart";
 import "package:onefitness/data/models/client_record.dart";
 import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
@@ -99,6 +100,46 @@ void main() {
       // ...and approving must also fill the live split, or the coach's
       // Training tab stays empty while the client has a program.
       expect(approved.first.programDays, isNotEmpty);
+    });
+  });
+
+  group("the program both sides show", () {
+    final days = [day("d1", "Push"), day("d2", "Pull")];
+
+    test("an empty live split still shows the active saved program", () {
+      final record = ClientRecord(
+        id: "c1",
+        programDays: const [],
+        savedPrograms: [program("p1", days)],
+      );
+      final shown = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
+      expect(shown?.id, "p1");
+      expect(shown?.programDays, days);
+    });
+
+    test("the live split wins when it is that program", () {
+      final edited = [day("d1", "Push A"), day("d2", "Pull")];
+      final record = ClientRecord(
+        id: "c1",
+        programDays: edited,
+        savedPrograms: [
+          program("older", [day("x", "Old")]),
+          program("p1", days),
+        ],
+      );
+      expect(
+        currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays)?.id,
+        "p1",
+      );
+    });
+
+    test("a live split with no active program is not the client's plan", () {
+      final record = ClientRecord(
+        id: "c1",
+        programDays: days,
+        savedPrograms: [program("draft", [day("a", "A")], status: "draft")],
+      );
+      expect(currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays), isNull);
     });
   });
 }

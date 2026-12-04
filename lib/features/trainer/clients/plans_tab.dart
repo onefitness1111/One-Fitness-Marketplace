@@ -12,6 +12,7 @@ import "../../../core/utils/write_failure.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/nutrition_plan.dart";
+import "../../../data/models/program_day.dart";
 import "../../../data/models/saved_program.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/program_draft_request.dart";
@@ -23,7 +24,58 @@ import "../programs/program_builder_screen.dart";
 import "../schedule/client_search_picker.dart";
 import "client_food_log_view.dart";
 
-/// Mirrors PlansArea.jsx — 3 sub-tabs: Training (ProgramBuilder, shown
+/// Writes the saved-program list and the live split in one patch, then
+/// mirrors both onto the in-memory record when that client is loaded.
+Future<void> saveClientProgramAndSplit({
+  required WidgetRef ref,
+  required String clientId,
+  required List<SavedProgram> programs,
+  List<ProgramDay>? days,
+  bool allowEmptyDays = false,
+}) async {
+  final writeDays = days != null && (days.isNotEmpty || allowEmptyDays);
+  await SupabaseService.updateClientWorkoutProgram(
+    clientId,
+    savedPrograms: programs,
+    programDays: writeDays ? days : null,
+    allowEmptyDays: allowEmptyDays,
+  );
+  if (!ref.read(trainerClientRecordsProvider).containsKey(clientId)) return;
+  ref.read(trainerClientRecordsProvider.notifier).update(clientId, (r) {
+    return r.copyWith(
+      savedPrograms: programs,
+      programDays: writeDays ? days : r.programDays,
+    );
+  });
+}
+
+/// Puts [program] on another client and makes it that client's live split.
+Future<void> copyWorkoutOntoClient({
+  required WidgetRef ref,
+  required String clientId,
+  required String clientName,
+  required String? email,
+  required SavedProgram program,
+}) async {
+  final targetRecord = await SupabaseService.loadClientRecord(clientId);
+  final assigned = assignLibraryProgram(
+    programs: targetRecord.savedPrograms,
+    template: program,
+    modifiedAt: stamp(),
+    clientId: clientId,
+    clientName: clientName,
+  );
+  await saveClientProgramAndSplit(
+    ref: ref,
+    clientId: clientId,
+    programs: assigned.programs,
+    days: assigned.program.programDays,
+  );
+  notifyPlanAssigned(toEmail: email ?? "", toName: clientName, kind: "workout", profileId: clientId);
+}
+
+/// Mirrors PlansArea.jsx — 3 sub-tabs: Training (the client's one current
+/// program), Nutrition, Programs (drafts, nutrition, and the library).
 /// inline — no separate "build" gate), Nutrition (NutritionBuilder),
 /// Programs (this client's AI drafts + saved programs + the shared
 /// template library — see ProgramsPanel.jsx). Owner-only, no exceptions —
@@ -137,7 +189,7 @@ class _PlansTabState extends ConsumerState<PlansTab> {
         ),
         Expanded(
           child: switch (_sub) {
-            "training" => ProgramBuilderScreen(clientId: widget.clientId),
+            "training" => _CurrentProgramPage(clientId: widget.clientId),
             "nutrition" => NutritionBuilderScreen(clientId: widget.clientId, existing: record.nutrition),
             "food" => ClientFoodLogView(clientId: widget.clientId),
             _ => SingleChildScrollView(
@@ -156,9 +208,9 @@ class _PlansTabState extends ConsumerState<PlansTab> {
   }
 }
 
-/// Mirrors ProgramsPanel.jsx — AI workout/nutrition draft review, this
-/// client's own saved programs (Edit/Archive/Duplicate/Assign/Delete), and
-/// the shared template library (Assign/Edit/Duplicate/Delete).
+/// Mirrors ProgramsPanel.jsx — AI draft review, this client's nutrition
+/// programs, and the shared template library. The current workout program
+/// is on the Training tab.
 class _ProgramsPanel extends ConsumerStatefulWidget {
   const _ProgramsPanel({required this.clientId, required this.record, required this.onEditWorkout, required this.onEditNutrition});
 
@@ -294,13 +346,30 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   Future<void> _approveWorkoutDraft(SavedProgram draft) async {
     if (!await _confirmReplaceLiveSplit()) return;
-    await _writeSavedPrograms(
-      _record.savedPrograms.map((p) => p.id == draft.id ? p.copyWith(status: "active") : p).toList(),
-    );
-    // Approving means "this is their program now", so the Training tab —
-    // which is where a coach looks to see what a client is on — has to show
-    // it rather than staying empty.
-    await _loadIntoLiveSplit(draft);
+    final next = _record.savedPrograms.map((p) => p.id == draft.id ? p.copyWith(status: "active") : p).toList();
+    final active = next.firstWhere((p) => p.id == draft.id);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      // One patch: the program becomes active and the live split becomes
+      // its days, so Training and the client show the same program.
+      await saveClientProgramAndSplit(
+        ref: ref,
+        clientId: widget.clientId,
+        programs: next,
+        days: active.programDays,
+      );
+      ref.read(programEditFocusProvider.notifier).set(widget.clientId, active.id);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = writeFailureMessage(e, whatFailed: "Couldn't assign this program"));
+      }
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
     await SupabaseService.clearProgramRefresh(widget.clientId, "training");
     ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) {
       final flags = Map<String, String>.from(r.programRefresh)..remove("training");
@@ -538,30 +607,6 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   // ── Assign to another client ────────────────────────────────────────
 
-  Future<void> _assignWorkoutElsewhere(SavedProgram p) async {
-    final target = await _pickClient();
-    if (target == null) return;
-    setState(() => _busy = true);
-    try {
-      final targetRecord = await SupabaseService.loadClientRecord(target.id);
-      final assigned = assignLibraryProgram(
-        programs: targetRecord.savedPrograms,
-        template: p,
-        modifiedAt: stamp(),
-        clientId: target.id,
-        clientName: target.name,
-      );
-      await SupabaseService.updateClientSavedPrograms(target.id, assigned.programs);
-      notifyPlanAssigned(toEmail: target.email ?? "", toName: target.name, kind: "workout", profileId: target.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Assigned to ${target.name}.")));
-      }
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't assign — check your connection and try again.")));
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
   Future<void> _assignNutritionElsewhere(NutritionProgramEntry p) async {
     final target = await _pickClient();
     if (target == null) return;
@@ -617,7 +662,6 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
     final record = _record;
     final workoutDrafts = record.savedPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
-    final workoutPrograms = record.savedPrograms.where((p) => !(p.source == "ai" && p.status == "draft")).toList();
     final nutritionDrafts = record.savedNutritionPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
     final nutritionPrograms = record.savedNutritionPrograms.where((p) => !(p.source == "ai" && p.status == "draft")).toList();
     final hasAnyAiWorkout = record.savedPrograms.any((p) => p.source == "ai");
@@ -824,40 +868,8 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
             ),
           ),
 
-        // ── This client's own programs ──
-        const SectionLabel("This Client's Workout Programs"),
-        const SizedBox(height: 8),
-        if (workoutPrograms.isEmpty) const Padding(padding: EdgeInsets.only(bottom: 16), child: HintBox(text: "No workout programs assigned yet."))
-        else
-          ...workoutPrograms.map((p) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _ProgramCard(
-                  name: p.name,
-                  meta: "${p.programDays.length} day split · ${p.coachName ?? "—"}${p.createdAt != null ? " · ${p.createdAt}" : ""}",
-                  modifiedLabel: p.modifiedAt != null ? "Modified ${p.modifiedAt}" : null,
-                  archived: p.status == "archived",
-                  busy: _busy,
-                  onEdit: () => _editWorkout(p),
-                  onArchiveToggle: () => _writeSavedPrograms(
-                    _record.savedPrograms.map((x) => x.id == p.id ? x.copyWith(status: x.status == "archived" ? "active" : "archived") : x).toList(),
-                  ),
-                  onDuplicate: () async {
-                    await _writeSavedPrograms([
-                      ..._record.savedPrograms,
-                      SavedProgram(id: "${DateTime.now().microsecondsSinceEpoch}", name: "${p.name} (copy)", status: "active", coachName: p.coachName, programDays: p.programDays, createdAt: stamp()),
-                    ]);
-                    _notifyClientPlanAssigned("workout");
-                  },
-                  onAssign: () => _assignWorkoutElsewhere(p),
-                  onDelete: () async {
-                    if (!await _confirm("Delete \"${p.name}\"? This can't be undone.", confirmLabel: "Delete")) return;
-                    await _writeSavedPrograms(_record.savedPrograms.where((x) => x.id != p.id).toList());
-                    await _clearLiveSplitIfItMirrors(p);
-                  },
-                ),
-              )),
-
-        const SizedBox(height: 6),
+        // This client's workout program lives on the Training tab — one
+        // current program, not a second list that can drift from it.
         const SectionLabel("This Client's Nutrition Programs"),
         const SizedBox(height: 8),
         if (nutritionPrograms.isEmpty) const Padding(padding: EdgeInsets.only(bottom: 16), child: HintBox(text: "No nutrition programs assigned yet."))
@@ -946,12 +958,25 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                       clientId: widget.clientId,
                       clientName: clientName,
                     );
-                    await _writeSavedPrograms(assigned.programs);
-                    // The Training tab shows this program, and a later save
-                    // writes back to it instead of adding another.
-                    ref.read(programEditFocusProvider.notifier).set(widget.clientId, assigned.program.id);
-                    await _loadIntoLiveSplit(assigned.program);
-                    _notifyClientPlanAssigned("workout");
+                    setState(() {
+                      _busy = true;
+                      _error = null;
+                    });
+                    try {
+                      await saveClientProgramAndSplit(
+                        ref: ref,
+                        clientId: widget.clientId,
+                        programs: assigned.programs,
+                        days: assigned.program.programDays,
+                      );
+                      ref.read(programEditFocusProvider.notifier).set(widget.clientId, assigned.program.id);
+                      _notifyClientPlanAssigned("workout");
+                    } catch (e) {
+                      if (mounted) {
+                        setState(() => _error = writeFailureMessage(e, whatFailed: "Couldn't assign this program"));
+                      }
+                    }
+                    if (mounted) setState(() => _busy = false);
                   },
                   onDuplicate: () async {
                     final copy = p.copyWith(name: "${p.name} (copy)");
@@ -997,11 +1022,430 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   }
 }
 
+/// The client's one current workout. Edit opens the builder; Save there
+/// writes the live split, the saved program, and the library copy.
+class _CurrentProgramPage extends ConsumerStatefulWidget {
+  const _CurrentProgramPage({required this.clientId});
+
+  final String clientId;
+
+  @override
+  ConsumerState<_CurrentProgramPage> createState() => _CurrentProgramPageState();
+}
+
+class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
+  bool _editing = false;
+  bool _cancelHydrate = false;
+  bool _busy = false;
+  String? _error;
+
+  ClientRecord? get _record => ref.watch(trainerClientRecordsProvider)[widget.clientId];
+
+  @override
+  void initState() {
+    super.initState();
+    final focus = ref.read(programEditFocusProvider);
+    if (focus != null && focus.clientId == widget.clientId) _editing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrateEmptySplit());
+  }
+
+  /// Training opened onto an empty live split. Copy the active program in
+  /// so the next open does not depend on this fallback.
+  Future<void> _hydrateEmptySplit() async {
+    if (!mounted || _cancelHydrate || _editing) return;
+    final record = ref.read(trainerClientRecordsProvider)[widget.clientId];
+    if (record == null || record.programDays.isNotEmpty) return;
+    final active = currentWorkoutProgram(programs: record.savedPrograms, liveDays: const []);
+    if (active == null || active.programDays.isEmpty) return;
+    try {
+      await SupabaseService.updateClientProgramDays(widget.clientId, active.programDays);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final latest = ref.read(trainerClientRecordsProvider)[widget.clientId];
+    if (_cancelHydrate || _editing) {
+      final live = latest?.programDays ?? const <ProgramDay>[];
+      if (live.isNotEmpty && !sameProgramDays(live, active.programDays)) {
+        try {
+          await SupabaseService.updateClientProgramDays(widget.clientId, live);
+        } catch (_) {}
+      }
+      return;
+    }
+    if (latest == null || latest.programDays.isNotEmpty) return;
+    ref.read(trainerClientRecordsProvider.notifier).update(
+          widget.clientId,
+          (r) => r.programDays.isNotEmpty ? r : r.copyWith(programDays: active.programDays),
+        );
+  }
+
+  Future<void> _openEditor(SavedProgram? program) async {
+    _cancelHydrate = true;
+    if (program != null) {
+      ref.read(programEditFocusProvider.notifier).set(widget.clientId, program.id);
+      final live = ref.read(trainerClientRecordsProvider)[widget.clientId]?.programDays ?? const <ProgramDay>[];
+      if (!sameProgramDays(live, program.programDays)) {
+        try {
+          await SupabaseService.updateClientProgramDays(widget.clientId, program.programDays);
+        } catch (_) {}
+        if (!mounted) return;
+        ref.read(trainerClientRecordsProvider.notifier).update(
+              widget.clientId,
+              (r) => r.copyWith(programDays: program.programDays),
+            );
+      }
+    }
+    if (mounted) setState(() => _editing = true);
+  }
+
+  Future<bool> _confirm(String message, {String confirmLabel = "Confirm"}) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(confirmLabel)),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _run(Future<void> Function() action, {String whatFailed = "Couldn't save this program"}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) setState(() => _error = writeFailureMessage(e, whatFailed: whatFailed));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _notify(String kind, {String? email, String? name, String? profileId}) {
+    final id = profileId ?? widget.clientId;
+    final matches = ref.read(trainerRosterProvider).where((c) => c.id == id);
+    final info = matches.isEmpty ? null : matches.first;
+    notifyPlanAssigned(
+      toEmail: email ?? info?.email ?? "",
+      toName: name ?? info?.name ?? "",
+      kind: kind,
+      profileId: id,
+    );
+  }
+
+  Future<void> _duplicate(SavedProgram p) async {
+    final copy = SavedProgram(
+      id: "${DateTime.now().microsecondsSinceEpoch}",
+      name: "${p.name} (copy)",
+      status: "active",
+      coachName: p.coachName,
+      programDays: p.programDays,
+      createdAt: stamp(),
+    );
+    await _run(() => saveClientProgramAndSplit(
+          ref: ref,
+          clientId: widget.clientId,
+          programs: [copy, ...(_record?.savedPrograms ?? const [])],
+          days: copy.programDays,
+        ));
+    if (_error == null) _notify("workout");
+  }
+
+  Future<void> _archive(SavedProgram p) async {
+    final record = _record;
+    if (record == null) return;
+    final next = record.savedPrograms.map((x) => x.id == p.id ? x.copyWith(status: "archived") : x).toList();
+    final replacement = currentWorkoutProgram(programs: next, liveDays: const []);
+    final showing = record.programDays.isNotEmpty && sameProgramDays(record.programDays, p.programDays);
+    await _run(() => saveClientProgramAndSplit(
+          ref: ref,
+          clientId: widget.clientId,
+          programs: next,
+          days: replacement?.programDays ?? (showing ? const <ProgramDay>[] : null),
+          allowEmptyDays: replacement == null && showing,
+        ));
+  }
+
+  Future<void> _makeCurrent(SavedProgram p) async {
+    final record = _record;
+    if (record == null) return;
+    if (!await _confirmReplace(record)) return;
+    final next = record.savedPrograms.map((x) => x.id == p.id ? x.copyWith(status: "active") : x).toList();
+    final active = next.firstWhere((x) => x.id == p.id);
+    await _run(() async {
+      await saveClientProgramAndSplit(
+        ref: ref,
+        clientId: widget.clientId,
+        programs: next,
+        days: active.programDays,
+      );
+      ref.read(programEditFocusProvider.notifier).set(widget.clientId, active.id);
+    });
+    if (_error == null) _notify("workout");
+  }
+
+  Future<void> _delete(SavedProgram p) async {
+    final record = _record;
+    if (record == null) return;
+    if (!await _confirm('Delete "${p.name}"? This can\'t be undone.', confirmLabel: "Delete")) return;
+    final next = record.savedPrograms.where((x) => x.id != p.id).toList();
+    final replacement = currentWorkoutProgram(programs: next, liveDays: const []);
+    final showing = record.programDays.isEmpty || sameProgramDays(record.programDays, p.programDays);
+    await _run(() => saveClientProgramAndSplit(
+          ref: ref,
+          clientId: widget.clientId,
+          programs: next,
+          days: showing ? (replacement?.programDays ?? const <ProgramDay>[]) : null,
+          allowEmptyDays: showing && replacement == null,
+        ));
+  }
+
+  Future<void> _copyElsewhere(SavedProgram p) async {
+    final roster = ref.read(trainerRosterProvider);
+    final target = await showModalBottomSheet<dynamic>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 18, right: 18, top: 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionLabel("Copy to another client"),
+            const SizedBox(height: 8),
+            ClientSearchPicker(roster: roster, exclude: [widget.clientId], onSelect: (c) => Navigator.of(ctx).pop(c)),
+          ],
+        ),
+      ),
+    );
+    if (target == null) return;
+    await _run(
+      () => copyWorkoutOntoClient(
+        ref: ref,
+        clientId: target.id as String,
+        clientName: target.name as String,
+        email: target.email as String?,
+        program: p,
+      ),
+      whatFailed: "Couldn't copy this program",
+    );
+    if (_error == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Copied to ${target.name}.")));
+    }
+  }
+
+  Future<bool> _confirmReplace(ClientRecord record) async {
+    final live = record.programDays;
+    if (live.isEmpty) return true;
+    final mirrors = record.savedPrograms.any((p) => sameProgramDays(p.programDays, live));
+    if (mirrors) return true;
+    return _confirm(
+      "The Training tab has ${live.length} day${live.length == 1 ? "" : "s"} that isn't saved as a program. "
+      "Using this one replaces it.\n\nSave it as a program first if you want to keep it.",
+      confirmLabel: "Replace",
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_editing) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _editing = false),
+              icon: Icon(Icons.chevron_left, color: AppColors.txt),
+              label: Text("Program", style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          Expanded(child: ProgramBuilderScreen(clientId: widget.clientId)),
+        ],
+      );
+    }
+
+    final record = _record;
+    if (record == null) return const SizedBox.shrink();
+    final current = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
+    final days = record.programDays.isNotEmpty ? record.programDays : (current?.programDays ?? const <ProgramDay>[]);
+    final focus = ref.watch(programEditFocusProvider);
+    final preferred = focus != null && focus.clientId == widget.clientId ? focus.programId : current?.id;
+    final named = currentProgram(
+          programs: record.savedPrograms,
+          liveDays: days,
+          preferredId: preferred,
+        ) ??
+        current;
+    final past = [
+      for (final program in record.savedPrograms)
+        if (!(program.source == "ai" && program.status == "draft") && program.id != named?.id) program,
+    ];
+    final title = (named?.name.trim().isNotEmpty ?? false) ? named!.name : "Program";
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+      children: [
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
+          ),
+        const SectionLabel("Current program"),
+        const SizedBox(height: 8),
+        if (days.isEmpty && named == null)
+          const HintBox(text: "No current program. Build one here, or assign a template from the Programs library.")
+        else
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                    if (named != null && named.status == "active")
+                      PopupMenuButton<String>(
+                        key: const Key("current-program-menu"),
+                        tooltip: "More",
+                        enabled: !_busy,
+                        icon: Icon(LucideIcons.ellipsis, size: 18, color: AppColors.gold),
+                        onSelected: (value) {
+                          switch (value) {
+                            case "duplicate":
+                              _duplicate(named);
+                            case "archive":
+                              _archive(named);
+                            case "copy":
+                              _copyElsewhere(named);
+                            case "delete":
+                              _delete(named);
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(value: "duplicate", child: Text("Duplicate")),
+                          const PopupMenuItem(value: "archive", child: Text("Archive")),
+                          const PopupMenuItem(value: "copy", child: Text("Copy to another client")),
+                          PopupMenuItem(
+                            value: "delete",
+                            child: Text("Delete", style: TextStyle(color: AppColors.errorText)),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  days.isEmpty ? "No days yet" : "${days.length} day split${named?.coachName != null ? " · ${named!.coachName}" : ""}",
+                  style: TextStyle(fontSize: 12, color: AppColors.mute),
+                ),
+                if (named?.modifiedAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text("Modified ${named!.modifiedAt}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+                  ),
+              ],
+            ),
+          ),
+        if (days.isNotEmpty)
+          for (var i = 0; i < days.length; i++)
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Day ${i + 1}", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.mute)),
+                  const SizedBox(height: 2),
+                  Text(days[i].title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.gold)),
+                  Text(
+                    days[i].boxing == null
+                        ? "${days[i].exercises.length} exercise${days[i].exercises.length == 1 ? "" : "s"}"
+                        : "Boxing · ${days[i].boxing!.totalRounds} rounds",
+                    style: TextStyle(fontSize: 12, color: AppColors.mute),
+                  ),
+                ],
+              ),
+            ),
+        const SizedBox(height: 4),
+        BtnGold(
+          full: true,
+          onPressed: _busy ? null : () => _openEditor(named),
+          child: Text(days.isEmpty && named == null ? "Build program" : "Edit"),
+        ),
+        if (past.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          const SectionLabel("Past programs"),
+          const SizedBox(height: 8),
+          for (final program in past)
+            AppCard(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(child: Text(program.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                            if (program.status == "archived") ...[
+                              const SizedBox(width: 8),
+                              const Tag(text: "Archived"),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          "${program.programDays.length} day split",
+                          style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: "More",
+                    enabled: !_busy,
+                    icon: Icon(LucideIcons.ellipsis, size: 18, color: AppColors.gold),
+                    onSelected: (value) {
+                      switch (value) {
+                        case "current":
+                          _makeCurrent(program);
+                        case "copy":
+                          _copyElsewhere(program);
+                        case "delete":
+                          _delete(program);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: "current",
+                        child: Text(program.status == "archived" ? "Restore" : "Make current"),
+                      ),
+                      const PopupMenuItem(value: "copy", child: Text("Copy to another client")),
+                      PopupMenuItem(
+                        value: "delete",
+                        child: Text("Delete", style: TextStyle(color: AppColors.errorText)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
 class _ProgramCard extends StatelessWidget {
   const _ProgramCard({
     required this.name,
     required this.meta,
-    this.modifiedLabel,
     required this.archived,
     required this.busy,
     required this.onEdit,
@@ -1013,7 +1457,6 @@ class _ProgramCard extends StatelessWidget {
 
   final String name;
   final String meta;
-  final String? modifiedLabel;
   final bool archived;
   final bool busy;
   final VoidCallback onEdit;
@@ -1037,7 +1480,6 @@ class _ProgramCard extends StatelessWidget {
               ],
             ),
             Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: TextStyle(fontSize: 11, color: AppColors.mute))),
-            if (modifiedLabel != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(modifiedLabel!, style: TextStyle(fontSize: 11, color: AppColors.mute))),
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
