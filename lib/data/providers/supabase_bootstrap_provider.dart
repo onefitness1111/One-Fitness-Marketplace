@@ -28,6 +28,7 @@ import "../models/earned_badge.dart";
 import "../models/membership_plan.dart";
 import "../models/points_ledger_entry.dart";
 import "../models/squad.dart";
+import "../models/squad_chat_append.dart";
 import "../models/trainer.dart";
 import "../models/waiver_doc.dart";
 import "../models/waiver_signature_record.dart";
@@ -1859,17 +1860,25 @@ Future<void> refreshClientInfos(dynamic ref, {String? onlyId}) async {
 Future<bool> mutateSquad(dynamic ref, Squad squad, Squad Function(Squad) f) async {
   final next = f(squad);
   try {
-    await SupabaseService.updateSquadRow(
-      squad.id,
-      name: next.name,
-      memberIds: next.memberIds,
-      memberMeta: next.memberMeta,
-      maxSize: next.maxSize,
-      pendingInvites: next.pendingInvites,
-      activity: next.activity,
-      billingShared: next.billingShared,
-      chat: next.chat,
-    );
+    // A chat send is `chat: [entry, ...squad.chat]` and nothing else.
+    // That goes through append_squad_chat_message, which prepends one
+    // message and forces `from` to the caller. Other member edits still
+    // update the row, and they leave chat alone when it did not change.
+    if (isSquadChatPrepend(squad, next)) {
+      await SupabaseService.appendSquadChatMessage(squad.id, next.chat.first);
+    } else {
+      await SupabaseService.updateSquadRow(
+        squad.id,
+        name: next.name,
+        memberIds: next.memberIds,
+        memberMeta: next.memberMeta,
+        maxSize: next.maxSize,
+        pendingInvites: next.pendingInvites,
+        activity: next.activity,
+        billingShared: next.billingShared,
+        chat: sameSquadChat(squad.chat, next.chat) ? null : next.chat,
+      );
+    }
   } catch (e) {
     return false;
   }
