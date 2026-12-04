@@ -545,4 +545,29 @@ do $$ begin
   end if;
 end $$;
 
+\echo === exemption removed for marks after attendance-fee go-live
+\ir ../migrations/20261204120000_attendance_fee_saved_status.sql
+do $$
+declare
+  ex uuid := '5ac0e6b7-0000-0000-0000-000000000001';
+  bid uuid;
+  claim jsonb;
+  note text;
+begin
+  if public.session_fee_exempt(ex) then
+    raise exception 'prefix client is still exempt';
+  end if;
+  update profiles set name = 'Sam Rivera', first_name = 'Sam' where id = ex;
+  bid := pg_temp.book(ex, now() - interval '1 hour');
+  update bookings set attendance_status = 'no-show' where id = bid;
+  claim := public.claim_session_fee(bid, 'attendance');
+  if (claim->>'cents')::int <> 2500 or claim->>'claimed' <> 'true' then
+    raise exception 'prefix client was not charged after go-live: %', claim;
+  end if;
+  select body into note from coach_fee_notes where booking_id = bid order by created_at desc limit 1;
+  if note is distinct from 'A $25.00 no-show fee was added for Sam.' or note like '%@%' then
+    raise exception 'prefix note %', note;
+  end if;
+end $$;
+
 \echo ALL CHECKS PASSED

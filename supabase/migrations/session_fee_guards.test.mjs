@@ -36,7 +36,7 @@ test("attendance fees only for today's session; never an earlier day", () => {
   assert.match(fn("session_fee_today"), /now\(\) at time zone 'America\/Los_Angeles'/);
 });
 
-test("no fee while frozen, and never for the exempt client", () => {
+test("the original guards file still records the old exemption", () => {
   const block = fn("session_fee_block");
   assert.match(block, /session_fee_exempt\(p_client\)/);
   assert.match(block, /client_frozen_until\(p_client, public\.session_fee_today\(\)\)/);
@@ -80,4 +80,18 @@ test("safe to rerun: no drops, no rewrite of old charges or balances", () => {
   // The only balance update is the existing one for a new unpaid fee.
   assert.equal((code.match(/update public\.clients/g) || []).length, 1);
   assert.equal(code.includes("primary_trainer_id"), false);
+});
+
+test("the later migration removes that exemption", () => {
+  const later = readFileSync(new URL("./20261204120000_attendance_fee_saved_status.sql", import.meta.url), "utf8");
+  const body = later.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const start = body.indexOf("create or replace function public.session_fee_exempt(");
+  assert.ok(start >= 0);
+  const exempt = body.slice(start, body.indexOf("\n$$;", start));
+  assert.match(exempt, /select false and p_client is not null/);
+  assert.equal(exempt.includes("5ac0e6b7"), false);
+  assert.equal(body.includes("5ac0e6b7"), false);
+  const blockStart = body.indexOf("create or replace function public.session_fee_block(");
+  const block = body.slice(blockStart, body.indexOf("\n$$;", blockStart));
+  assert.equal(block.includes("session_fee_exempt"), false);
 });

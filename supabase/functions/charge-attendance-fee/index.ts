@@ -2,16 +2,15 @@
 // Early cancel is free. Late cancel follows the clock and gives the session
 // back. A no-show is $25 and the session is used (the attendance mark
 // already did that; this function does not change the session count).
-// Only for a session dated today (Pacific); a late cancel may also be for
-// an upcoming day. Never for a session from an earlier day, never while the
-// client is frozen, and never for the exempt client.
+// The amount was saved with the status change. This function collects that
+// quote. It does not read the booking status again. Never while the client
+// is frozen. A mark from before go-live is not collected.
 //
 // Proposed. Not deployed until you deploy this function.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireCoachPermission } from "../_shared/coachPermissions.ts";
 import { collectSessionFee } from "../_shared/sessionFee.ts";
-import { isFeeExempt } from "../_shared/feeExempt.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -20,9 +19,12 @@ const CORS_HEADERS = {
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
+  let bookingId = "";
+  let noteAdmin: ReturnType<typeof createClient> | null = null;
+  let collectStarted = false;
   try {
     const body = await req.json();
-    const bookingId = body.bookingId;
+    bookingId = String(body.bookingId ?? "");
     if (!bookingId) throw new Error("bookingId is required");
 
     const url = Deno.env.get("SUPABASE_URL") ?? "";
@@ -33,26 +35,36 @@ serve(async (req) => {
     if (!user) throw new Error("Not signed in.");
 
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    noteAdmin = admin;
     const { data: me } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
     if (me?.role !== "owner" && me?.role !== "coach") {
       throw new Error("Only a coach or the owner can mark attendance.");
     }
     await requireCoachPermission(admin, user.id, String(me.role), "charge_fees");
 
-    const { data: booking } = await admin.from("bookings").select("client_id").eq("id", bookingId).maybeSingle();
-    if (isFeeExempt(booking?.client_id)) {
-      return new Response(JSON.stringify({ charged: false, feeCents: 0, kind: "skipped", skipped: true, reason: "exempt" }), {
-        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
-      });
-    }
-
+    // savedStatus may be on the body. The quote already stored with the
+    // status change is what gets collected.
+    collectStarted = true;
     const result = await collectSessionFee(admin, bookingId, "attendance", body.skipNotice === true);
     return new Response(JSON.stringify(result), {
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return new Response(JSON.stringify({ error: message }), {
+    let coachNote: string | null = null;
+    if (collectStarted && bookingId && noteAdmin) {
+      try {
+        const { data } = await noteAdmin.rpc("record_coach_fee_outcome", {
+          p_booking: bookingId,
+          p_outcome: "failed",
+        });
+        const text = String(data ?? "").trim();
+        if (text && !text.includes("@")) coachNote = text;
+      } catch (_) {
+        // The mark already saved. A missing note must not hide the error.
+      }
+    }
+    return new Response(JSON.stringify({ error: message, failed: true, ...(coachNote ? { coachNote } : {}) }), {
       status: 400,
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
     });

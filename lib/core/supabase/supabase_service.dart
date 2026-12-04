@@ -4338,9 +4338,10 @@ class SupabaseService {
         }
       } catch (_) {}
     }
-    // Late Cancel / No-Show carry a fee. It is collected server-side, once per
-    // booking, from the saved card; if that fails (or there is no card) the
-    // full amount goes onto the client's balance. Never blocks marking.
+    // The database already quoted the fee from this status. The function
+    // collects that quote. It does not read the status again. A failure
+    // here never undoes the mark.
+    Map<String, dynamic>? fee;
     if (status == "late-cancel" || status == "no-show" || status == "early-cancel") {
       try {
         // The phone tells the client from the result. skipNotice keeps a
@@ -4348,16 +4349,52 @@ class SupabaseService {
         // still sends its own push from the server.
         final res = await client.functions.invoke("charge-attendance-fee", body: {
           "bookingId": id,
+          "savedStatus": status,
           "skipNotice": true,
         });
         final data = res.data;
-        if (data is Map) return data.cast<String, dynamic>();
+        if (data is Map) {
+          fee = Map<String, dynamic>.from(data);
+          if (fee["error"] != null) fee["failed"] = true;
+        } else {
+          fee = {"failed": true};
+        }
       } catch (e) {
         // ignore: avoid_print
         print("[attendance fee] failed: $e");
+        fee = {"failed": true};
       }
     }
-    return null;
+    final note = await latestCoachFeeNote(id);
+    if (note != null) {
+      fee = {...?fee, "coachNote": note};
+    }
+    return fee;
+  }
+
+  /// Latest coach-facing fee sentence for one booking. First name only.
+  /// Empty when there is no note or this person cannot read it.
+  static Future<String?> latestCoachFeeNote(String bookingId) async {
+    final notes = await loadCoachFeeNotes([bookingId]);
+    final text = notes[bookingId];
+    if (text == null || text.contains("@")) return null;
+    return text;
+  }
+
+  /// Latest fee note for each booking. Coach and owner only. A sentence
+  /// that contains an email address is dropped.
+  static Future<Map<String, String>> loadCoachFeeNotes(List<String> bookingIds) async {
+    if (bookingIds.isEmpty) return {};
+    final rows = await _rpcList("coach_fee_notes_for", {"p_bookings": bookingIds});
+    final out = <String, String>{};
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final id = raw["booking_id"]?.toString() ?? "";
+      final body = raw["body"]?.toString().trim() ?? "";
+      if (id.isEmpty || body.isEmpty || body.contains("@")) continue;
+      out[id] = body;
+    }
+    return out;
   }
 
   /// Balances for many clients at once. The owner can read every id.
