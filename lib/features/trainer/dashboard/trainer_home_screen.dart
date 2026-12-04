@@ -85,13 +85,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   List<String> _runClientIds = const [];
   bool _startingRun = false;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFeeNotes());
-  }
-
   Future<void> _loadFeeNotes() async {
+    // Widget tests mount this screen with no Supabase client. The real shell
+    // only appears after startup has initialized it.
+    if (!SupabaseService.isReady) return;
     final ids = ref
         .read(allBookingsProvider)
         .where((b) => b.date == _viewDate)
@@ -217,6 +214,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     }
     LiveActivity.changed();
   }
+
   @override
   void initState() {
     super.initState();
@@ -227,6 +225,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       if (saved.openClientId != null) _openedClientIds.add(saved.openClientId!);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFeeNotes());
   }
 
   void _refreshBalances() {
