@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
@@ -13,6 +15,7 @@ import "../../../core/utils/onboarding_utils.dart";
 import "../../../core/utils/pr_increases.dart";
 import "../log_progress/pr_share_card.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/motion/skeleton.dart";
@@ -131,6 +134,8 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final detailsReady = ref.watch(homeDetailsReadyProvider);
+    final homeLoad = ref.watch(homeRecordLoadProvider);
+    final homeLoaded = homeLoad == HomeRecordLoad.loaded;
     final rawName = info.name.trim();
     final firstName = rawName.isEmpty ? "" : rawName.split(" ").first;
     final coachPrs = newestCoachPr(client.workoutLogs);
@@ -193,7 +198,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
           // Profile Settings only.
           const SizedBox(height: 12),
 
-          if (!detailsReady)
+          if (!detailsReady && homeLoad == HomeRecordLoad.loading)
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
               child: Column(
@@ -205,7 +210,13 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
                 ],
               ),
             ),
-          if (detailsReady && showOnboarding)
+          if (homeLoad == HomeRecordLoad.failed)
+            stag(_HomeLoadNotice(
+              onRetry: () => unawaited(ref.read(homeRecordRetryProvider)()),
+            )),
+          // A failed or still-running home read used to look like a client
+          // who hadn't finished intake. The card waits for a real read.
+          if (detailsReady && homeLoaded && showOnboarding)
             stag(_OnboardingSection(
               alerts: onboardingAlerts,
               showIntakeButtons:
@@ -360,7 +371,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
                     children: [
                       const Text("Today's workout", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       Text(
-                        !detailsReady
+                        !detailsReady && homeLoad != HomeRecordLoad.failed
                             ? "Loading today's log"
                             : _loggedToday
                                 ? "Logged — tap to review or edit"
@@ -398,6 +409,7 @@ Widget _portalDashboard({required bool wide, required List<Widget> children}) {
       footers.add(child);
     } else if (child is AppCard ||
         child is _OnboardingSection ||
+        child is _HomeLoadNotice ||
         child is SessionsRemainingBadge ||
         child is PackageRenewalCard ||
         child is BalanceDueBanner) {
@@ -428,6 +440,38 @@ class _Span extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => child;
+}
+
+class _HomeLoadNotice extends StatelessWidget {
+  const _HomeLoadNotice({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: AppColors.line),
+        ),
+        child: InkWell(
+          key: const Key("home-record-retry"),
+          onTap: onRetry,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Text(
+              "Couldn't load your info. Tap to retry",
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.txt),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Mirrors the "Complete your onboarding" block in ClientDashboard.jsx: the

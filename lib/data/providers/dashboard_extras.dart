@@ -60,3 +60,26 @@ class HomeDetailsReady extends Notifier<bool> {
 }
 
 final homeDetailsReadyProvider = NotifierProvider<HomeDetailsReady, bool>(HomeDetailsReady.new);
+
+/// Whether the signed-in client's home record has been read.
+///
+/// [loaded] is a finished read, including one that truly returned no row.
+/// [failed] is a timeout or error. Those used to collapse into an empty
+/// list, which made both intakes look incomplete and then got saved.
+enum HomeRecordLoad { loading, loaded, failed }
+
+class HomeRecordLoadNotifier extends Notifier<HomeRecordLoad> {
+  @override
+  HomeRecordLoad build() => HomeRecordLoad.loading;
+
+  void markLoading() => state = HomeRecordLoad.loading;
+
+  void markLoaded() => state = HomeRecordLoad.loaded;
+
+  void markFailed() => state = HomeRecordLoad.failed;
+
+  bool get isLoaded => state == HomeRecordLoad.loaded;
+}
+
+final homeRecordLoadProvider =
+    NotifierProvider<HomeRecordLoadNotifier, HomeRecordLoad>(HomeRecordLoadNotifier.new);
