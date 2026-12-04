@@ -367,7 +367,10 @@ void _subscribeRealtimeUpdates(Ref ref) {
   }
 
   _bookingsLifecycle?.dispose();
-  _bookingsLifecycle = AppLifecycleListener(onResume: refreshBookings);
+  _bookingsLifecycle = AppLifecycleListener(onResume: () {
+    unawaited(refreshBookings());
+    unawaited(retryClientHomeRecordOnResume(ref));
+  });
   _bookingsTimer?.cancel();
   var bookingsTick = 0;
   _bookingsTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -424,6 +427,8 @@ Future<void> loadAndSeedCoreData(
   clearLoadedComms();
   final generation = ++_loadGeneration;
   _payGeneration = -1;
+  _homeInflight = null;
+  _homeRecordStale = false;
   _resetSections(generation);
   final hold = _Hold.read(ref);
   hold.markPay(false);
@@ -455,6 +460,7 @@ Future<void> loadAndSeedCoreData(
   if (cached != null) {
     LoginPrompts.finishDashboardLoad();
     hold.details.set(true);
+    if (cached.isClient) hold.homeLoad.markLoaded();
     _paint(
       hold,
       cached.profile,
@@ -500,7 +506,7 @@ Future<void> loadAndSeedCoreData(
 
   final expected = knownRole;
   Future<List<Map<String, dynamic>>>? clientF;
-  Future<List<Map<String, dynamic>>>? homeRecordF;
+  Future<HomeRecordRead>? homeRecordF;
   Future<List<Map<String, dynamic>>>? directoryF;
   // A cold open does not know the role yet. The client row is one small
   // read, so it starts anyway and overlaps the role call. A staff sign-in
@@ -511,11 +517,7 @@ Future<void> loadAndSeedCoreData(
       SupabaseService.fetchClientRows([userId], includeBilling: false),
       <Map<String, dynamic>>[],
     );
-    homeRecordF = _timed(
-      "home-record",
-      SupabaseService.fetchRecordRowsOffMain(clientHomeRecordColumns, profileId: userId),
-      <Map<String, dynamic>>[],
-    );
+    homeRecordF = _beginHomeRecordRead(userId);
   } else if (expected == "coach" || expected == "owner") {
     directoryF = _timed("directory", _directory(), <Map<String, dynamic>>[], fatal: true);
   }
@@ -587,7 +589,7 @@ Future<void> _openForRole({
   required Future<Map<String, dynamic>?> settingsF,
   required Future<List<Map<String, dynamic>>> waiverF,
   Future<List<Map<String, dynamic>>>? clientF,
-  Future<List<Map<String, dynamic>>>? homeRecordF,
+  Future<HomeRecordRead>? homeRecordF,
   Future<List<Map<String, dynamic>>>? directoryF,
 }) async {
   if (role == "client" && userId != null) {
@@ -635,7 +637,7 @@ Future<void> _openClient({
   required Future<Map<String, dynamic>?> settingsF,
   required Future<List<Map<String, dynamic>>> waiverF,
   Future<List<Map<String, dynamic>>>? clientF,
-  Future<List<Map<String, dynamic>>>? homeRecordF,
+  Future<HomeRecordRead>? homeRecordF,
 }) async {
   final heldF = SupabaseService.fetchHeldGhostPlanRows();
   clientF ??= _timed(
@@ -643,11 +645,11 @@ Future<void> _openClient({
     SupabaseService.fetchClientRows([me], includeBilling: false),
     <Map<String, dynamic>>[],
   );
-  homeRecordF ??= _timed(
-    "home-record",
-    SupabaseService.fetchRecordRowsOffMain(clientHomeRecordColumns, profileId: me),
-    <Map<String, dynamic>>[],
-  );
+  // Not [_timed] with an empty-list fallback. A slow or failed read used to
+  // come back as [] — the same shape as a client who really has no row — so
+  // both intakes looked incomplete and that blank snapshot was saved.
+  homeRecordF ??= _beginHomeRecordRead(me);
+  if (clearSamples) hold.homeLoad.markLoading();
   final signaturesF = _timed(
     "waiver-signatures",
     SupabaseService.loadWaiverSignatures(clientId: me),
@@ -657,12 +659,14 @@ Future<void> _openClient({
   final bookingRows = await bookingF;
   final planRows = mergeHeldGhostRows(await planF, await heldF);
   if (generation != _loadGeneration) return;
-  final homeRows = await _ifReady(homeRecordF);
+  final homeRead = await _ifReady(homeRecordF);
   final profile = SupabaseService.provisionalProfile(role: "client");
   final roster = SupabaseService.rosterFromParts([profile], clientRows);
   final bookings = SupabaseService.bookingsFromRows(bookingRows);
   final plans = SupabaseService.plansFromRows(planRows);
-  final records = homeRows == null ? <String, ClientRecord>{} : SupabaseService.recordsFromDashboardRows(homeRows);
+  final records = homeRead != null && homeRead.succeeded
+      ? SupabaseService.recordsFromDashboardRows(homeRead.rows)
+      : <String, ClientRecord>{};
   if (clearSamples) _clearSamples(hold);
   _paint(
     hold,
@@ -679,7 +683,6 @@ Future<void> _openClient({
     replaceRecords: records.isNotEmpty || clearSamples,
     replaceWaivers: clearSamples,
   );
-  if (homeRows != null) hold.details.set(true);
   if (clearSamples) {
     final ownId = _restoreSession(hold, profile, roster, const [], bookings, records);
     if (ownId == _signedOut) {
@@ -697,42 +700,21 @@ Future<void> _openClient({
   LoginPrompts.finishDashboardLoad();
   LaunchTiming.markDashboardUsable("client home");
   LaunchQueryLog.note("client home painted; rounds=${blockingSignInRounds("client")}");
-  _rememberScreen(
+  _clientHomeParts = _ClientHomeParts(
     userId: me,
     directory: [profile],
     clientRows: clientRows,
-    trainerRows: const [],
     bookingRows: bookingRows,
-    recordRows: const [],
-    ownRecord: homeRows == null || homeRows.isEmpty ? null : _recordPayload(homeRows.first),
     planRows: planRows,
-    waiverRows: const [],
-    settings: null,
-    isClient: true,
   );
   _applyWhenReady(hold, generation, settingsF, waiverF);
-  if (homeRows == null) {
-    unawaited(homeRecordF.then((rows) {
+  if (homeRead != null) {
+    _noteHomeLoad(hold, generation, me, homeRead);
+  } else {
+    unawaited(homeRecordF.then((read) {
       if (generation != _loadGeneration) return;
-      final record = SupabaseService.recordsFromDashboardRows(rows)[me];
-      if (record != null) {
-        hold.ownRecord.update((existing) => existing.mergeHomeFrom(record));
-        hold.records.setAll({me: record});
-        _rememberScreen(
-          userId: me,
-          directory: [profile],
-          clientRows: clientRows,
-          trainerRows: const [],
-          bookingRows: bookingRows,
-          recordRows: const [],
-          ownRecord: rows.isEmpty ? null : _recordPayload(rows.first),
-          planRows: planRows,
-          waiverRows: const [],
-          settings: null,
-          isClient: true,
-        );
-      }
-      hold.details.set(true);
+      if (read.succeeded) _mergeHomeRows(hold, me, read.rows);
+      _noteHomeLoad(hold, generation, me, read);
     }));
   }
   unawaited(_clientBehind(hold, generation, me, profile, clientRows, bookings));
@@ -1113,9 +1095,177 @@ Future<T> _timed<T>(String name, Future<T> future, T fallback, {bool fatal = fal
     LaunchQueryLog.note("$name failed ${sw.elapsedMilliseconds}ms: $e");
     LaunchTiming.phase("$name failed ${sw.elapsedMilliseconds}ms");
     if (fatal) throw e;
+    debugPrint("[bootstrap] $name fallback: $e");
     return fallback;
   });
 }
+
+/// A client home-record read. [succeeded] is false only when the read failed.
+/// An empty [rows] list with [succeeded] is a real "no row" result.
+class HomeRecordRead {
+  const HomeRecordRead.success(this.rows) : failed = false;
+  const HomeRecordRead.failed()
+      : rows = const [],
+        failed = true;
+
+  final List<Map<String, dynamic>> rows;
+  final bool failed;
+
+  bool get succeeded => !failed;
+}
+
+/// Two pauses after the first attempt. The dashboard stays on the loading
+/// state until one attempt returns or these are used up.
+@visibleForTesting
+const homeRecordRetryDelays = <Duration>[
+  Duration(milliseconds: 500),
+  Duration(milliseconds: 1500),
+];
+
+typedef HomeRecordFetcher = Future<List<Map<String, dynamic>>> Function();
+
+/// True when [read] is a finished successful read, including an empty row
+/// list. A failure, and a read that has not finished, must not be saved.
+@visibleForTesting
+bool shouldPersistClientHomeSnapshot(HomeRecordRead? read) => read != null && read.succeeded;
+
+@visibleForTesting
+Future<HomeRecordRead> readClientHomeRecord(
+  String profileId, {
+  HomeRecordFetcher? fetch,
+  Future<void> Function(Duration delay)? wait,
+}) async {
+  final fetcher = fetch ??
+      () => SupabaseService.fetchRecordRowsOffMain(clientHomeRecordColumns, profileId: profileId);
+  final pause = wait ?? (Duration delay) => Future<void>.delayed(delay);
+  final sw = Stopwatch()..start();
+  final attempts = homeRecordRetryDelays.length + 1;
+  Object? lastError;
+  for (var attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await pause(homeRecordRetryDelays[attempt - 1]);
+    try {
+      final rows = await fetcher();
+      LaunchQueryLog.note("home-record ${sw.elapsedMilliseconds}ms");
+      LaunchTiming.phase("home-record ${sw.elapsedMilliseconds}ms");
+      return HomeRecordRead.success(rows);
+    } catch (e) {
+      lastError = e;
+      debugPrint("[bootstrap] home-record fallback (attempt ${attempt + 1}/$attempts): $e");
+      LaunchQueryLog.note("home-record fallback ${sw.elapsedMilliseconds}ms: $e");
+      LaunchTiming.phase("home-record fallback ${sw.elapsedMilliseconds}ms");
+    }
+  }
+  debugPrint("[bootstrap] home-record fallback exhausted: $lastError");
+  LaunchQueryLog.note("home-record fallback exhausted: $lastError");
+  return const HomeRecordRead.failed();
+}
+
+Future<HomeRecordRead>? _homeInflight;
+
+/// Last home-record attempt failed, even if a previous good snapshot is
+/// still on screen. Coming back to the app tries the read again.
+bool _homeRecordStale = false;
+
+Future<HomeRecordRead> _beginHomeRecordRead(String profileId) {
+  final running = _homeInflight;
+  if (running != null) return running;
+  late final Future<HomeRecordRead> future;
+  future = readClientHomeRecord(profileId).whenComplete(() {
+    if (identical(_homeInflight, future)) _homeInflight = null;
+  });
+  _homeInflight = future;
+  return future;
+}
+
+class _ClientHomeParts {
+  const _ClientHomeParts({
+    required this.userId,
+    required this.directory,
+    required this.clientRows,
+    required this.bookingRows,
+    required this.planRows,
+  });
+
+  final String userId;
+  final List<Map<String, dynamic>> directory;
+  final List<Map<String, dynamic>> clientRows;
+  final List<Map<String, dynamic>> bookingRows;
+  final List<Map<String, dynamic>> planRows;
+}
+
+_ClientHomeParts? _clientHomeParts;
+
+void _mergeHomeRows(_Hold hold, String me, List<Map<String, dynamic>> rows) {
+  final record = SupabaseService.recordsFromDashboardRows(rows)[me];
+  if (record == null) return;
+  hold.ownRecord.update((existing) => existing.mergeHomeFrom(record));
+  hold.records.setAll({me: record});
+}
+
+void _noteHomeLoad(_Hold hold, int generation, String me, HomeRecordRead read) {
+  if (generation != _loadGeneration) return;
+  _homeRecordStale = !read.succeeded;
+  if (!read.succeeded) {
+    // A refresh that fails keeps the record already on screen. Only the
+    // first load, with nothing successful behind it, is a failure the
+    // dashboard can show.
+    if (!hold.homeLoad.isLoaded) hold.homeLoad.markFailed();
+    return;
+  }
+  hold.details.set(true);
+  hold.homeLoad.markLoaded();
+  final parts = _clientHomeParts;
+  if (parts == null || parts.userId != me || !shouldPersistClientHomeSnapshot(read)) return;
+  _rememberScreen(
+    userId: parts.userId,
+    directory: parts.directory,
+    clientRows: parts.clientRows,
+    trainerRows: const [],
+    bookingRows: parts.bookingRows,
+    recordRows: const [],
+    ownRecord: read.rows.isEmpty ? null : _recordPayload(read.rows.first),
+    planRows: parts.planRows,
+    waiverRows: const [],
+    settings: null,
+    isClient: true,
+  );
+}
+
+/// Asks for the home record again after a failed read. A tap on the
+/// dashboard row and a return to the foreground both come through here.
+Future<void> retryClientHomeRecord(dynamic ref) async {
+  if (_homeInflight != null) {
+    await _homeInflight;
+    return;
+  }
+  final String me;
+  try {
+    if (ref.read(clientSignedInProvider) != true) return;
+    final id = ref.read(clientInfoProvider).id;
+    if (id is! String || id.isEmpty) return;
+    if (SupabaseService.currentUser == null) return;
+    me = id;
+  } catch (e) {
+    debugPrint("[bootstrap] home-record fallback: $e");
+    return;
+  }
+  final hold = _Hold.read(ref);
+  final generation = _loadGeneration;
+  if (!hold.homeLoad.isLoaded) hold.homeLoad.markLoading();
+  final read = await _beginHomeRecordRead(me);
+  if (read.succeeded) _mergeHomeRows(hold, me, read.rows);
+  _noteHomeLoad(hold, generation, me, read);
+}
+
+/// Retries only when the last home-record attempt failed.
+Future<void> retryClientHomeRecordOnResume(dynamic ref) {
+  if (!_homeRecordStale) return Future<void>.value();
+  return retryClientHomeRecord(ref);
+}
+
+final homeRecordRetryProvider = Provider<Future<void> Function()>((ref) {
+  return () => retryClientHomeRecord(ref);
+});
 
 Map<String, String> _liveDaysFrom(Object? raw) {
   final out = <String, String>{};
@@ -1408,6 +1558,9 @@ void _installSignOutHook() {
     _sectionInflight.clear();
     _fullRecords.clear();
     _fullBookingsLoaded = false;
+    _homeInflight = null;
+    _homeRecordStale = false;
+    _clientHomeParts = null;
     clearLoadedComms();
   };
 }
@@ -1760,6 +1913,7 @@ class _Hold {
         owners = ref.read(ownerDirectoryProvider.notifier),
         extras = ref.read(dashboardExtrasProvider.notifier),
         details = ref.read(homeDetailsReadyProvider.notifier),
+        homeLoad = ref.read(homeRecordLoadProvider.notifier),
         ownClientId = _readOwnClientId(ref);
 
   final TrainerRosterNotifier roster;
@@ -1801,6 +1955,7 @@ class _Hold {
   final OwnerDirectory owners;
   final DashboardExtrasNotifier extras;
   final HomeDetailsReady details;
+  final HomeRecordLoadNotifier homeLoad;
 
   bool payReady = false;
   List<Trainer> paintedTrainers = const [];
