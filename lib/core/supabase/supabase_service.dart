@@ -569,12 +569,17 @@ class SupabaseService {
 
   // ── Read ──────────────────────────────────────────────────────────
 
-  /// Client columns a coach may see. Card, bank, Stripe, and balance fields
-  /// are not in this list.
+  /// Client columns a coach may see. Card, bank, Stripe, balance, phone,
+  /// email, and the street address are not in this list. Those stay behind
+  /// profile_contact_for, client_billing_for, and client_billing_address,
+  /// which answer only for the person themselves or the owner.
+  /// See 20261204200000_lock_private_profile_columns.sql.
   static const _clientColumns =
       "profile_id, birthday, city, state, home_lat, home_lng, membership_plan_id, plans, tour_seen, membership_paused, membership_paused_at, membership_paused_days, updated_at, custom_fields, membership_freeze_ends_at, session_count_override, pending_plan_id, pending_plan_effective_at, session_count_override_month, membership_cancels_at, referred_by_trainer_id, coach_code_alert_seen, sms_opt_in, redeem_points_next_renewal, marketing_opt_out, sms_opt_in_at, sms_consent_text, emergency_contact_name, booking_restricted, booking_restricted_reason, booking_location";
 
   /// Trainer columns anyone signed in may see. Pay rates are not included.
+  /// Commission and payout fields come back from trainer_pay_for, for the
+  /// coach's own row or the owner. See the private-column migration.
   static const _trainerColumns =
       "profile_id, disciplines, session_types, slot_interval, availability, programmer_availability, locations, bio, before_afters, avail_lock_until, signup_at, reviewed_by_owner, updated_at, coach_code, unavailability, title, coach_name";
 
@@ -3360,6 +3365,19 @@ class SupabaseService {
         .order("created_at", ascending: false);
     final directory = await loadProfileDirectory();
     final names = {for (final p in directory) p["id"] as String: (p["name"] as String?) ?? ""};
+    // A client no longer receives other clients from the directory. The
+    // blocked-user list still needs the name of someone this person blocked.
+    try {
+      final extra = await client.rpc("blocked_people_names");
+      if (extra is List) {
+        for (final raw in extra) {
+          if (raw is! Map || raw["id"] is! String) continue;
+          final id = raw["id"] as String;
+          final name = (raw["name"] as String?)?.trim() ?? "";
+          if (name.isNotEmpty && (names[id] ?? "").trim().isEmpty) names[id] = name;
+        }
+      }
+    } catch (_) {}
     return (rows as List).cast<Map<String, dynamic>>().map((r) {
       final id = r["blocked_id"] as String;
       final name = (names[id] ?? "").trim();
