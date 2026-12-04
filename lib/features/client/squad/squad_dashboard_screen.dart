@@ -256,7 +256,7 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                "Or ask your coach to add you to one.",
+                "Or ask the owner to add you to one.",
                 style: TextStyle(fontSize: 12, color: AppColors.mute),
               ),
             ],

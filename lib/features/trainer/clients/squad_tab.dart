@@ -55,6 +55,11 @@ class _SquadTabState extends ConsumerState<SquadTab> {
     final squad = squadMatches.isEmpty ? null : squadMatches.first;
 
     if (squad == null) {
+      // Coaches no longer receive squad rows. An empty list is a plain
+      // empty state, not the create form and not an error.
+      if (!isOwner) {
+        return const _CoachSquadEmpty();
+      }
       return Padding(
         padding: const EdgeInsets.all(18),
         child: Center(
@@ -376,6 +381,34 @@ class _SquadTabState extends ConsumerState<SquadTab> {
         ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// What a coach sees once squad reads come back empty.
+class _CoachSquadEmpty extends StatelessWidget {
+  const _CoachSquadEmpty();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(18),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.users2, size: 36, color: AppColors.gold),
+            const SizedBox(height: 14),
+            const Text("No squad to show", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 8),
+            Text(
+              "Squad chats stay with the members and the owner.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.4),
+            ),
+          ],
+        ),
       ),
     );
   }

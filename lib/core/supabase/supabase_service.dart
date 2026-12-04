@@ -1929,6 +1929,9 @@ class SupabaseService {
 
   static Future<List<Squad>> loadSquads() async {
     final rows = await client.from("squads").select();
+    // A coach matches no squad rows after the lock. An empty list is the
+    // empty state on the client's Squad tab, not a failed load.
+    if (rows.isEmpty) return const <Squad>[];
     return _safeMap(rows, _squadFromRow);
   }
 
@@ -6508,6 +6511,15 @@ class SupabaseService {
     "shareKind": m.shareKind,
     "payload": m.payload,
   };
+
+  /// Prepends one chat message. The database forces `from` to the caller
+  /// and does not replace the rest of the squad row.
+  static Future<void> appendSquadChatMessage(String squadId, SquadChatMessage message) async {
+    await client.rpc("append_squad_chat_message", params: {
+      "p_squad_id": squadId,
+      "p_message": _squadChatMessageToJson(message),
+    });
+  }
 
   static Future<void> insertSquad(Squad squad) async {
     final row = {
