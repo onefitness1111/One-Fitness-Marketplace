@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/boxing/boxing_blocks.dart";
 import "../../../core/boxing/boxing_rounds.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -373,11 +374,13 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   String _boxingSummary(ProgramDay day) {
     final boxing = day.boxing;
     final used = roundsUsed(day.exercises);
-    if (boxing == null || day.boxingClocksUnset) {
+    final clocksBlank = day.boxingClocksUnset ||
+        (boxing != null && boxing.blocks.any((block) => block.workUnset || block.restUnset));
+    if (boxing == null || clocksBlank) {
       final total = boxing == null ? "" : "$used/${boxing.totalRounds} rounds · ";
       return "${total}Round length and rest still blank";
     }
-    return "Round ${formatBoxingClock(boxing.roundSeconds)} · Break ${formatBoxingClock(boxing.breakSeconds)} · $used/${boxing.totalRounds} rounds";
+    return "${boxingDayClockLine(boxing)} · $used/${boxing.totalRounds} rounds";
   }
 
   Widget _templateBanner() {

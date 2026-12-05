@@ -280,9 +280,9 @@ class _Detail extends StatelessWidget {
       if (blocks is List) {
         for (final block in blocks) {
           if (block is! Map) continue;
-          final name = (block["name"]?.toString() ?? "").trim();
+          final drill = (block["drillName"]?.toString() ?? block["name"]?.toString() ?? "").trim();
           final rounds = block["rounds"];
-          final label = name.isEmpty ? "Block" : name;
+          final label = drill.isEmpty ? "Block" : drill;
           lines.add(rounds == null ? label : "$label · $rounds rounds");
         }
       }

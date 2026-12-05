@@ -272,7 +272,9 @@ bool _boxingClocksBlank(ProgramDay day) {
   if (!day.isBoxingDay) return false;
   final boxing = day.boxing;
   if (day.boxingClocksUnset || boxing == null) return true;
-  return boxing.roundSeconds < 1;
+  if (boxing.blocks.any((block) => block.workUnset || block.restUnset)) return true;
+  if (boxing.blocks.isEmpty && boxing.roundSeconds < 1) return true;
+  return false;
 }
 
 bool _blank(String? value) => value == null || value.trim().isEmpty;
@@ -316,25 +318,36 @@ Map<String, dynamic> exerciseSourceMap(ExercisePrescription exercise) => {
     };
 
 /// Boxing JSON written with a client program. Unknown keys stay.
-/// When the clocks were left blank, the top-level time keys are null
-/// rather than the placeholder zeroes on [ProgramDay.boxing].
+/// When the clocks were left blank, the time keys are null on the day and
+/// on each block. Round counts and drill names stay.
 Map<String, dynamic> boxingStorageMap(ProgramDay day) {
   final map = <String, dynamic>{...?day.boxingPayload};
   final boxing = day.boxing;
-  if (boxing != null) {
-    map["totalRounds"] = boxing.totalRounds;
-    if (day.boxingClocksUnset) {
-      map["roundSeconds"] = null;
-      map["breakSeconds"] = null;
-    } else {
-      map["roundSeconds"] = boxing.roundSeconds;
-      map["breakSeconds"] = boxing.breakSeconds;
-    }
-  } else if (day.boxingClocksUnset) {
+  if (boxing != null && !day.boxingClocksUnset) {
+    map.addAll(boxing.toJson());
+    return map;
+  }
+  if (boxing != null) map["totalRounds"] = boxing.totalRounds;
+  if (day.boxingClocksUnset || boxing == null) {
     map["roundSeconds"] = null;
     map["breakSeconds"] = null;
+    final blocks = map["blocks"];
+    if (blocks is List) {
+      map["blocks"] = [
+        for (final block in blocks)
+          if (block is Map) _blankBlockClocks(block) else block,
+      ];
+    }
   }
   return map;
+}
+
+Map<String, dynamic> _blankBlockClocks(Map block) {
+  final copy = <String, dynamic>{};
+  block.forEach((key, value) => copy[key.toString()] = value);
+  copy["roundSeconds"] = null;
+  copy["breakSeconds"] = null;
+  return copy;
 }
 
 class BoxingDayRead {
@@ -346,12 +359,37 @@ class BoxingDayRead {
 }
 
 /// Reads a boxing object without dropping keys this build does not model.
-/// A missing round length or break keeps the day as boxing and marks the
-/// clocks unset. A break of 0 is a real value, not a blank.
+///
+/// A block list is kept even when its round length and rest are blank.
+/// Those blanks are marked unset so the coach has to fill them in. A day
+/// saved before blocks existed, with one round length and one rest, still
+/// loads as a single block. A break of 0 is a real value, not a blank.
 BoxingDayRead readBoxingDay(Object? raw) {
   if (raw is! Map || raw.isEmpty) return const BoxingDayRead();
   final payload = <String, dynamic>{};
   raw.forEach((key, value) => payload[key.toString()] = value);
+  final fromBlocks = _blocksFromPayload(payload);
+  if (fromBlocks.blocks.isNotEmpty) {
+    final list = fromBlocks.blocks;
+    final total = list.fold<int>(0, (sum, block) => sum + block.rounds);
+    if (!fromBlocks.anyUnset) {
+      return BoxingDayRead(
+        program: BoxingProgram.fromBlocks(list),
+        payload: payload,
+        clocksUnset: false,
+      );
+    }
+    return BoxingDayRead(
+      program: BoxingProgram(
+        totalRounds: total < 1 ? 1 : total,
+        roundSeconds: list.first.roundSeconds < 1 ? 0 : list.first.roundSeconds,
+        breakSeconds: list.first.breakSeconds < 0 ? 0 : list.first.breakSeconds,
+        blocks: list,
+      ),
+      payload: payload,
+      clocksUnset: true,
+    );
+  }
   final total = _asInt(payload["totalRounds"]);
   final roundMissing = !_clockPresent(payload, "roundSeconds");
   final restMissing = !_clockPresent(payload, "breakSeconds");
@@ -360,11 +398,25 @@ BoxingDayRead readBoxingDay(Object? raw) {
   if (total == null || total < 1) {
     return BoxingDayRead(payload: payload, clocksUnset: roundMissing || restMissing);
   }
-  if ((!roundMissing && round == null) || (!restMissing && rest == null)) {
-    return BoxingDayRead(payload: payload, clocksUnset: true);
-  }
-  if ((round != null && round < 0) || (rest != null && rest < 0)) {
-    return BoxingDayRead(payload: payload, clocksUnset: true);
+  if (roundMissing || restMissing || (round != null && round < 1) || (rest != null && rest < 0)) {
+    return BoxingDayRead(
+      program: BoxingProgram(
+        totalRounds: total,
+        roundSeconds: 0,
+        breakSeconds: 0,
+        blocks: [
+          BoxingBlock(
+            rounds: total,
+            roundSeconds: 0,
+            breakSeconds: 0,
+            workUnset: true,
+            restUnset: true,
+          ),
+        ],
+      ),
+      payload: payload,
+      clocksUnset: true,
+    );
   }
   return BoxingDayRead(
     program: BoxingProgram(
@@ -373,11 +425,49 @@ BoxingDayRead readBoxingDay(Object? raw) {
       breakSeconds: rest ?? 0,
     ),
     payload: payload,
-    clocksUnset: roundMissing || restMissing,
+    clocksUnset: false,
   );
 }
 
-bool _clockPresent(Map<String, dynamic> map, String key) {
+class _ParsedBlocks {
+  const _ParsedBlocks(this.blocks, {required this.anyUnset});
+
+  final List<BoxingBlock> blocks;
+  final bool anyUnset;
+}
+
+_ParsedBlocks _blocksFromPayload(Map<String, dynamic> payload) {
+  final rawBlocks = payload["blocks"];
+  if (rawBlocks is! List || rawBlocks.isEmpty) return const _ParsedBlocks([], anyUnset: false);
+  final blocks = <BoxingBlock>[];
+  var anyUnset = false;
+  for (final entry in rawBlocks) {
+    if (entry is! Map) continue;
+    final strict = BoxingBlock.tryParse(entry);
+    if (strict != null) {
+      blocks.add(strict);
+      continue;
+    }
+    final rounds = _asInt(entry["rounds"]);
+    if (rounds == null || rounds < 1) continue;
+    final roundMissing = !_clockPresent(entry, "roundSeconds");
+    final restMissing = !_clockPresent(entry, "breakSeconds");
+    final round = _asInt(entry["roundSeconds"]);
+    final rest = _asInt(entry["breakSeconds"]);
+    anyUnset = true;
+    blocks.add(BoxingBlock(
+      rounds: rounds,
+      roundSeconds: round != null && round >= 1 ? round : 0,
+      breakSeconds: rest != null && rest >= 0 ? rest : 0,
+      drillName: entry["drillName"]?.toString(),
+      workUnset: roundMissing || round == null || round < 1,
+      restUnset: restMissing || rest == null || rest < 0,
+    ));
+  }
+  return _ParsedBlocks(blocks, anyUnset: anyUnset);
+}
+
+bool _clockPresent(Map map, String key) {
   if (!map.containsKey(key) || map[key] == null) return false;
   return _asInt(map[key]) != null;
 }

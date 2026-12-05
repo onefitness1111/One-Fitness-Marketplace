@@ -335,7 +335,7 @@ void main() {
         "roundSeconds": 180,
         "breakSeconds": 60,
         "blocks": [
-          {"id": "b1", "name": "Bag", "rounds": 3, "roundSeconds": 180},
+          {"id": "b1", "name": "Bag", "rounds": 6, "roundSeconds": 180},
         ],
       },
     );
@@ -344,7 +344,7 @@ void main() {
     expect(stored["breakSeconds"], isNull);
     expect(stored["totalRounds"], 6);
     expect((stored["blocks"] as List).first["name"], "Bag");
-    expect((stored["blocks"] as List).first["rounds"], 3);
+    expect((stored["blocks"] as List).first["rounds"], 6);
 
     final read = readBoxingDay(stored);
     expect(read.clocksUnset, isTrue);
@@ -354,6 +354,114 @@ void main() {
     final again = programDayFromMap({"id": "box", "title": "Boxing", "exercises": [], "boxing": stored});
     expect(again.boxingClocksUnset, isTrue);
     expect(again.boxingPayload!["blocks"], hasLength(1));
+  });
+
+  test("a template keeps each boxing block and its drill name, with the clocks blank", () {
+    final template = capturePlanTemplate(
+      days: [
+        {
+          "id": "day-box",
+          "title": "Boxing",
+          "exercises": [],
+          "boxing": {
+            "totalRounds": 6,
+            "roundSeconds": 180,
+            "breakSeconds": 60,
+            "blocks": [
+              {"rounds": 3, "roundSeconds": 180, "breakSeconds": 60, "drillName": "Jab"},
+              {"rounds": 3, "roundSeconds": 120, "breakSeconds": 30, "drillName": "Heavy bag"},
+            ],
+          },
+        },
+      ],
+      name: "Boxing beginner",
+      coachId: "coach-1",
+      id: "tpl-b",
+      newId: sequence("blk"),
+    );
+    final stored = (template.days.single["boxing"] as Map)["blocks"] as List;
+    expect((stored[0] as Map)["drillName"], "Jab");
+    expect((stored[0] as Map)["rounds"], 3);
+    expect((stored[0] as Map)["roundSeconds"], isNull);
+    expect((stored[0] as Map)["breakSeconds"], isNull);
+    expect((stored[1] as Map)["drillName"], "Heavy bag");
+
+    final program = programFromPlanTemplate(
+      template: template,
+      programId: "program-box",
+      newId: sequence("copy"),
+    );
+    final blocks = program.programDays.single.boxing!.blocks;
+    expect(program.programDays.single.boxingClocksUnset, isTrue);
+    expect(blocks, hasLength(2));
+    expect(blocks[0].rounds, 3);
+    expect(blocks[0].drillName, "Jab");
+    expect(blocks[0].workUnset, isTrue);
+    expect(blocks[0].restUnset, isTrue);
+    expect(blocks[1].drillName, "Heavy bag");
+    expect(templateFill(program.programDays).canSave, isFalse);
+
+    final filled = program.programDays.single.copyWith(
+      boxing: BoxingProgram.fromBlocks(const [
+        BoxingBlock(rounds: 3, roundSeconds: 180, breakSeconds: 60, drillName: "Jab"),
+        BoxingBlock(rounds: 3, roundSeconds: 120, breakSeconds: 45, drillName: "Heavy bag"),
+      ]),
+    );
+    expect(filled.boxingClocksUnset, isFalse);
+    expect(filled.boxing!.blocks[1].breakSeconds, 45);
+    expect(templateFill([filled]).canSave, isTrue);
+    expect(jsonEncode(template.days).contains("180"), isFalse);
+  });
+
+  test("an older boxing day with one clock stays one block", () {
+    final template = capturePlanTemplate(
+      days: [
+        {
+          "id": "day-box",
+          "title": "Boxing",
+          "exercises": [],
+          "boxing": {"totalRounds": 12, "roundSeconds": 180, "breakSeconds": 60},
+        },
+      ],
+      name: "Old boxing",
+      coachId: "coach-1",
+      id: "tpl-old",
+      newId: sequence("old"),
+    );
+    expect((template.days.single["boxing"] as Map).containsKey("blocks"), isFalse);
+    expect((template.days.single["boxing"] as Map)["roundSeconds"], isNull);
+    expect((template.days.single["boxing"] as Map)["totalRounds"], 12);
+
+    final program = programFromPlanTemplate(
+      template: template,
+      programId: "program-old",
+      newId: sequence("old-copy"),
+    );
+    final block = program.programDays.single.boxing!.blocks.single;
+    expect(block.rounds, 12);
+    expect(block.workUnset, isTrue);
+    expect(block.restUnset, isTrue);
+    expect(templateFill(program.programDays).canSave, isFalse);
+
+    final saved = readBoxingDay({"totalRounds": 12, "roundSeconds": 180, "breakSeconds": 0});
+    expect(saved.clocksUnset, isFalse);
+    expect(saved.program!.blocks, isEmpty);
+    expect(saved.program!.effectiveBlocks.single.roundSeconds, 180);
+    expect(saved.program!.effectiveBlocks.single.breakSeconds, 0);
+
+    final timed = readBoxingDay({
+      "totalRounds": 6,
+      "roundSeconds": 180,
+      "breakSeconds": 60,
+      "blocks": [
+        {"rounds": 3, "roundSeconds": 180, "breakSeconds": 60, "drillName": "Jab"},
+        {"rounds": 3, "roundSeconds": 120, "breakSeconds": 30, "drillName": "Bag"},
+      ],
+    });
+    expect(timed.clocksUnset, isFalse);
+    expect(timed.program!.blocks, hasLength(2));
+    expect(timed.program!.blockDrillName(1), "Jab");
+    expect(timed.program!.roundSecondsFor(4), 120);
   });
 
   test("a real break of zero is not treated as blank", () {

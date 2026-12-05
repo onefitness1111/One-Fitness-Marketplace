@@ -3,8 +3,9 @@ import "package:flutter/material.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/boxing_program.dart";
+import "boxing_blocks_editor.dart";
 
-/// One clock for the whole session. The coach can change the numbers
+/// One clock for the whole session. The coach can change the blocks
 /// that were filled in from the first client's boxing day.
 Future<BoxingProgram?> showSessionTimerSetup(
   BuildContext context, {
@@ -19,7 +20,10 @@ Future<BoxingProgram?> showSessionTimerSetup(
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SessionTimerSetupView(initial: initial),
+      child: SizedBox(
+        height: keyboardSheetHeight(ctx, preferred: 720),
+        child: SessionTimerSetupView(initial: initial),
+      ),
     ),
   );
 }
@@ -35,40 +39,10 @@ class SessionTimerSetupView extends StatefulWidget {
 }
 
 class _SessionTimerSetupState extends State<SessionTimerSetupView> {
-  late final TextEditingController _rounds = TextEditingController(text: "${widget.initial.totalRounds}");
-  late final TextEditingController _roundLength = TextEditingController(text: formatBoxingClock(widget.initial.roundSeconds));
-  late final TextEditingController _breakLength = TextEditingController(text: formatBoxingClock(widget.initial.breakSeconds));
-  String? _error;
-
-  @override
-  void dispose() {
-    _rounds.dispose();
-    _roundLength.dispose();
-    _breakLength.dispose();
-    super.dispose();
-  }
+  late List<BoxingBlock> _blocks = List<BoxingBlock>.of(widget.initial.effectiveBlocks);
 
   void _start() {
-    final total = int.tryParse(_rounds.text.trim());
-    final roundSeconds = parseBoxingClock(_roundLength.text);
-    final breakSeconds = parseBoxingClock(_breakLength.text);
-    if (total == null || total < 1) {
-      setState(() => _error = "Enter the total rounds, like 8.");
-      return;
-    }
-    if (roundSeconds == null || roundSeconds < 1) {
-      setState(() => _error = "Enter the round length, like 3:00.");
-      return;
-    }
-    if (breakSeconds == null) {
-      setState(() => _error = "Enter the break, like 1:00. Use 0:00 for no break.");
-      return;
-    }
-    Navigator.of(context).pop(BoxingProgram(
-      totalRounds: total,
-      roundSeconds: roundSeconds,
-      breakSeconds: breakSeconds,
-    ));
+    Navigator.of(context).pop(BoxingProgram.fromBlocks(_blocks));
   }
 
   @override
@@ -95,46 +69,14 @@ class _SessionTimerSetupState extends State<SessionTimerSetupView> {
           ),
           const SizedBox(height: 6),
           Text(
-            "One clock for everyone in this session. Each person keeps their own drills.",
+            "One clock for everyone in this session. Each person keeps their own drills. The clock follows each block, round by round.",
             style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.35),
           ),
-          const SizedBox(height: 16),
-          FieldLabeled(
-            label: "Total rounds",
-            child: AppField(
-              kind: FieldKind.integer,
-              controller: _rounds,
-              placeholder: "8",
-              onChanged: (_) => setState(() => _error = null),
-            ),
+          const SizedBox(height: 8),
+          BoxingBlocksEditor(
+            blocks: _blocks,
+            onChanged: (next) => setState(() => _blocks = next),
           ),
-          const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Round length",
-            child: AppField(
-              kind: FieldKind.measure,
-              controller: _roundLength,
-              placeholder: "3:00",
-              onChanged: (_) => setState(() => _error = null),
-            ),
-          ),
-          const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Break between rounds",
-            child: AppField(
-              kind: FieldKind.measure,
-              controller: _breakLength,
-              placeholder: "1:00",
-              onChanged: (_) => setState(() => _error = null),
-            ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _error!,
-              style: TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.w700, height: 1.35),
-            ),
-          ],
           const SizedBox(height: 16),
           BtnGold(full: true, onPressed: _start, child: const Text("Start timer")),
         ],

@@ -19,6 +19,7 @@ import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
 import "package:onefitness/features/shared/session_logger_view.dart";
 import "package:onefitness/features/trainer/boxing/boxing_timer_screen.dart";
+import "package:onefitness/features/trainer/boxing/boxing_blocks_editor.dart";
 import "package:onefitness/features/trainer/boxing/session_timer_setup.dart";
 import "package:onefitness/features/trainer/boxing/shared_boxing_timer_screen.dart";
 import "package:shared_preferences/shared_preferences.dart";
@@ -209,11 +210,11 @@ void main() {
     expect(find.text("Session timer"), findsOneWidget);
     expect(find.text("Total rounds"), findsOneWidget);
     expect(find.text("Round length"), findsOneWidget);
-    expect(find.text("Break between rounds"), findsOneWidget);
-    final fields = find.byType(TextField);
-    expect(tester.widget<TextField>(fields.at(0)).controller!.text, "12");
-    expect(tester.widget<TextField>(fields.at(1)).controller!.text, "3:00");
-    expect(tester.widget<TextField>(fields.at(2)).controller!.text, "1:00");
+    expect(find.text("Rest"), findsOneWidget);
+    expect(find.text("Rounds 1-12"), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(boxingStepperValueKey("total"))).data, "12");
+    expect(tester.widget<Text>(find.byKey(boxingStepperValueKey("block-0-work"))).data, "3:00");
+    expect(tester.widget<Text>(find.byKey(boxingStepperValueKey("block-0-rest"))).data, "1:00");
     expect(find.text("Start timer"), findsOneWidget);
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -252,15 +253,15 @@ void main() {
     final opening = BoxingTimerRun(day: clock)..skip();
     await shot("shared-round-tiles", opening.frame, 1);
     expect(find.text("Alex"), findsWidgets);
-    expect(find.text("Round 1 of 3"), findsOneWidget);
-    expect(find.text("Power Punches"), findsOneWidget);
+    expect(find.text("ROUND 1 OF 3"), findsOneWidget);
+    expect(find.text("Power Punches"), findsWidgets);
     expect(find.textContaining("Drill 1"), findsWidgets);
     expect(find.textContaining("Drill 2"), findsWidgets);
     expect(find.textContaining("Drill 3"), findsOneWidget);
 
     await tester.tap(find.widgetWithText(InkWell, "Jordan"));
     await tester.pumpAndSettle();
-    expect(find.text("Speed & Endurance"), findsOneWidget);
+    expect(find.text("Speed & Endurance"), findsWidgets);
     expect(find.text("Heavy Bag"), findsOneWidget);
     await _saveShot(tester, "shared-round-jordan");
 
@@ -269,8 +270,10 @@ void main() {
     breaking.tick(10);
     expect(breaking.phase, BoxingPhase.breakTime);
     await shot("shared-timer-break", breaking.frame, 2);
-    expect(find.text("BREAK"), findsOneWidget);
-    expect(find.text("Next: Round 2 of 3"), findsOneWidget);
+    expect(find.text("REST"), findsWidgets);
+    expect(find.textContaining("ROUND"), findsNothing);
+    expect(find.text("UP NEXT"), findsOneWidget);
+    expect(find.text("Round 2 · Jab-Cross"), findsOneWidget);
 
     final third = BoxingTimerRun(day: clock, timeUpHoldMs: 10);
     third.skip();
@@ -284,7 +287,7 @@ void main() {
     third.skip();
     expect(third.phase, BoxingPhase.work);
     await shot("shared-round-alex-drill-3", third.frame, 3);
-    expect(find.text("Footwork"), findsOneWidget);
+    expect(find.text("Footwork"), findsWidgets);
     await tester.tap(find.widgetWithText(InkWell, "Jordan"));
     await tester.pumpAndSettle();
     expect(find.text("Done"), findsOneWidget);
@@ -301,7 +304,7 @@ void main() {
     ));
     await tester.pump();
     expect(find.text("Alex"), findsOneWidget);
-    expect(find.text("Round 1 of 3"), findsOneWidget);
+    expect(find.text("ROUND 1 OF 3"), findsOneWidget);
     expect(find.textContaining("Punches"), findsWidgets);
     expect(find.text("Pause"), findsOneWidget);
     await _saveShot(tester, "single-timer-name");
