@@ -1,4 +1,5 @@
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../core/chat/live_messages.dart";
 import "../../core/utils/date_utils.dart";
 import "../mock/meal_catalog.dart";
 import "../mock/mock_data.dart";
@@ -67,12 +68,7 @@ Map<String, ClientRecord> _withLoadedComms(Map<String, ClientRecord> base) {
   for (final entry in _loadedComms.entries) {
     final existing = next[entry.key];
     if (existing == null) continue;
-    final byId = {
-      for (final m in existing.comms) m.id: m,
-      for (final m in entry.value) m.id: m,
-    };
-    final merged = byId.values.toList()..sort((a, b) => b.sentAt.compareTo(a.sentAt));
-    next[entry.key] = existing.copyWith(comms: merged);
+    next[entry.key] = existing.copyWith(comms: mergeMessagesById(existing.comms, entry.value));
   }
   return next;
 }
@@ -82,8 +78,22 @@ class TrainerClientRecordsNotifier extends Notifier<Map<String, ClientRecord>> {
   @override
   Map<String, ClientRecord> build() => MockData.trainerClientRecords();
 
-  void update(String clientId, ClientRecord Function(ClientRecord) updater) =>
-      state = {...state, clientId: updater(state[clientId]!)};
+  void update(String clientId, ClientRecord Function(ClientRecord) updater) {
+    if (!tryUpdate(clientId, updater)) {
+      throw StateError("No client record loaded for $clientId");
+    }
+  }
+
+  /// Applies [updater] when this client's record is already loaded.
+  ///
+  /// Returns false when it is not. A live message uses that to reload
+  /// instead of throwing on a missing record.
+  bool tryUpdate(String clientId, ClientRecord Function(ClientRecord) updater) {
+    final current = state[clientId];
+    if (current == null) return false;
+    state = {...state, clientId: updater(current)};
+    return true;
+  }
 
   void remove(String clientId) => state = {...state}..remove(clientId);
 
@@ -98,10 +108,20 @@ class TrainerClientRecordsNotifier extends Notifier<Map<String, ClientRecord>> {
   void mergeComms(Map<String, List<CommMessage>> byClient) {
     for (final entry in byClient.entries) {
       final prior = _loadedComms[entry.key] ?? const <CommMessage>[];
-      final byId = {for (final m in prior) m.id: m, for (final m in entry.value) m.id: m};
-      _loadedComms[entry.key] = byId.values.toList();
+      _loadedComms[entry.key] = mergeMessagesById(prior, entry.value);
     }
     state = _withLoadedComms(state);
+  }
+
+  /// Every message remembered for this sign-in, including threads whose
+  /// client record has not arrived yet.
+  Iterable<CommMessage> cachedMessages() sync* {
+    for (final list in _loadedComms.values) {
+      yield* list;
+    }
+    for (final record in state.values) {
+      yield* record.comms;
+    }
   }
 }
 

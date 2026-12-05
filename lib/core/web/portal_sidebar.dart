@@ -1,14 +1,18 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../chat/unread_dot.dart";
 import "../theme/app_colors.dart";
 import "../widgets/tap_highlight.dart";
 
 class PortalNavEntry {
-  const PortalNavEntry(this.id, this.label, this.icon);
+  const PortalNavEntry(this.id, this.label, this.icon, {this.showUnread = false});
   final String id;
   final String label;
   final IconData icon;
+
+  /// Green dot, same one the phone's Chat tab uses.
+  final bool showUnread;
 }
 
 /// Left-hand menu for a wide browser. The phone keeps its bottom bar.
@@ -89,6 +93,10 @@ class PortalSidebar extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                if (entry.showUnread) ...[
+                                  const SizedBox(width: 8),
+                                  const UnreadDot(),
+                                ],
                               ],
                             ),
                           ),

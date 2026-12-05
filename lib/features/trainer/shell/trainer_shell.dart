@@ -361,7 +361,15 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
         body: PortalBody(
           wide: wide,
           sidebar: PortalSidebar(
-            entries: _trainerWideNav(isOwner: isOwner, canSeePay: canSeePay, bottom: bottomItems, newCoachCount: newCoachCount),
+            entries: [
+              for (final entry in _trainerWideNav(isOwner: isOwner, canSeePay: canSeePay, bottom: bottomItems, newCoachCount: newCoachCount))
+                PortalNavEntry(
+                  entry.id,
+                  entry.label,
+                  entry.icon,
+                  showUnread: entry.id == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                ),
+            ],
             selected: mode,
             onSelect: go,
             footer: PortalSignOutButton(

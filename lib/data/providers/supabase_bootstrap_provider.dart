@@ -2,6 +2,10 @@ import "dart:async";
 import "package:flutter/widgets.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../../core/chat/live_messages.dart";
+import "../../core/chat/message_sync.dart";
+import "../../core/chat/unread_chat.dart";
+import "../../core/notifications/local_push.dart";
 import "../../core/auth/web_launch.dart";
 import "../../core/images/prefetch_images.dart";
 import "../../core/live_log/live_log_sync.dart";
@@ -85,6 +89,17 @@ Future<void> _loadSignedOutBasics(Ref ref) async {
 AppLifecycleListener? _bookingsLifecycle;
 Timer? _bookingsTimer;
 
+/// The provider ref from startup. Sign-in screens pass a WidgetRef that
+/// dies when the shell replaces them, so the live channel keeps this one.
+Ref? _realtimeRef;
+RealtimeChannel? _messagesChannel;
+int _messagesGeneration = 0;
+Timer? _messagesResubscribe;
+int _messagesResubscribeAttempt = 0;
+LiveMessageController? _liveMessages;
+bool _messagesArmed = false;
+final Set<String> _announcedMessageIds = {};
+
 /// Live-updates every already-open session (a coach editing exercises
 /// while a client is mid-workout-builder, an owner changing a membership
 /// plan while a client is on the Membership Hub, a policy change while
@@ -96,6 +111,7 @@ Timer? _bookingsTimer;
 /// Never explicitly unsubscribed — same as the source, which leaves these
 /// live for the whole tab/session.
 void _subscribeRealtimeUpdates(Ref ref) {
+  _realtimeRef = ref;
   // Session-log entries saved on this phone while offline (or left when the app
   // was closed) are sent as soon as the app is up.
   LiveLogOutbox.init();
@@ -136,35 +152,9 @@ void _subscribeRealtimeUpdates(Ref ref) {
   // Chat. Re-reads the affected thread rather than patching from the
   // payload, so a message that RLS hides (a blocked user's) never slips in
   // through the realtime path — the select policy is applied on the reread.
-  SupabaseService.client
-      .channel("messages_live")
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: "public",
-        table: "messages",
-        callback: (payload) async {
-          final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
-          final clientId = row["client_id"] as String?;
-          if (clientId == null) return;
-          try {
-            final thread = await SupabaseService.loadMessagesFor(clientId);
-            // Newest first, matching how every chat screen reads `comms`.
-            final ordered = thread.reversed.toList();
-            ref.read(trainerClientRecordsProvider.notifier).update(
-                  clientId,
-                  (r) => r.copyWith(comms: ordered),
-                );
-            // The signed-in client's own copy is a separate provider.
-            if (ref.read(clientInfoProvider).id == clientId) {
-              ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(comms: ordered));
-            }
-          } catch (e) {
-            // ignore: avoid_print
-            print("[realtime messages] reload failed: $e");
-          }
-        },
-      )
-      .subscribe();
+  // Torn down and opened again on every sign-in and sign-out, because a
+  // channel left from the previous account keeps that account's session.
+  _bindMessagesChannel(ref);
 
   SupabaseService.client
       .channel("message_reactions_live")
@@ -179,16 +169,14 @@ void _subscribeRealtimeUpdates(Ref ref) {
           try {
             final thread = await SupabaseService.loadMessagesFor(clientId);
             final ordered = thread.reversed.toList();
-            ref.read(trainerClientRecordsProvider.notifier).update(
-                  clientId,
-                  (r) => r.copyWith(comms: ordered),
-                );
-            if (ref.read(clientInfoProvider).id == clientId) {
-              ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(comms: ordered));
-            }
+            _applyLiveThread(ref, clientId, ordered);
           } catch (e) {
-            // ignore: avoid_print
-            print("[realtime reactions] reload failed: $e");
+            debugPrint("[realtime reactions] $e");
+            try {
+              await _liveMessagesFor(ref).reload();
+            } catch (reloadError) {
+              debugPrint("[realtime reactions] fallback reload failed: $reloadError");
+            }
           }
         },
       )
@@ -367,10 +355,18 @@ void _subscribeRealtimeUpdates(Ref ref) {
   }
 
   _bookingsLifecycle?.dispose();
-  _bookingsLifecycle = AppLifecycleListener(onResume: () {
-    unawaited(refreshBookings());
-    unawaited(retryClientHomeRecordOnResume(ref));
-  });
+  _bookingsLifecycle = AppLifecycleListener(
+    onResume: () {
+      unawaited(refreshBookings());
+      // Messages too. A phone that slept through the socket still shows a
+      // reply within this reload, without a force-quit.
+      _liveMessagesFor(ref).onResume();
+      unawaited(retryClientHomeRecordOnResume(ref));
+    },
+    onPause: () => _liveMessagesFor(ref).pause(),
+    onInactive: () => _liveMessagesFor(ref).pause(),
+    onHide: () => _liveMessagesFor(ref).pause(),
+  );
   _bookingsTimer?.cancel();
   var bookingsTick = 0;
   _bookingsTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -380,6 +376,17 @@ void _subscribeRealtimeUpdates(Ref ref) {
     // Staff load the whole gym's bookings, so they refresh every 2 minutes.
     if (isClient || bookingsTick % 4 == 0) refreshBookings();
   });
+  // Messages poll on their own 30 second timer, on every screen, and only
+  // while the app is in front. Bookings stay on the slower staff cadence.
+  final messages = _liveMessagesFor(ref);
+  messages.start();
+  liveMessageRefresh = ({bool incremental = false}) => messages.reload(incremental: incremental);
+  PushService.onForegroundMessage = (data) {
+    if (!isLiveChatPush(data)) return;
+    unawaited(messages.reload());
+  };
+  PushService.adaptForegroundBanner = (data) => _adaptForegroundBanner(ref, data);
+  unawaited(_refreshUnread(ref));
 
   // Live sessions and Beep Your Coach. These have their own subscriber
   // because they carry state as well as a stream — which session is running,
@@ -388,6 +395,394 @@ void _subscribeRealtimeUpdates(Ref ref) {
   unawaited(ref.read(beepRealtimeProvider).start());
 }
 
+LiveMessageController _liveMessagesFor(Ref ref) {
+  final existing = _liveMessages;
+  if (existing != null) return existing;
+  final created = LiveMessageController(
+    loadAll: SupabaseService.loadAllMessages,
+    loadSince: SupabaseService.loadMessagesSince,
+    latestHeldAt: () => latestMessageAt(_heldMessages(ref)),
+    onLoaded: (loaded, {required announce}) => _onControllerLoaded(ref, loaded, announce: announce),
+    isResumed: () {
+      final state = WidgetsBinding.instance.lifecycleState;
+      return state == null || state == AppLifecycleState.resumed;
+    },
+    hasSession: () {
+      try {
+        return SupabaseService.currentUser != null;
+      } catch (_) {
+        return false;
+      }
+    },
+    announcementsArmed: () => _messagesArmed,
+    markArmed: () { _messagesArmed = true; },
+    log: (error) => debugPrint("[messages] reload failed: $error"),
+  );
+  _liveMessages = created;
+  return created;
+}
+
+void _resetChatSession(dynamic ref) {
+  _messagesArmed = false;
+  _announcedMessageIds.clear();
+  OpenChatThread.clear();
+  _messagesResubscribe?.cancel();
+  _messagesResubscribeAttempt = 0;
+  final live = _realtimeRef;
+  if (live != null) _bindMessagesChannel(live);
+  try {
+    ref.read(unreadChatKeysProvider.notifier).resetForSession();
+  } catch (error) {
+    debugPrint("[messages] unread reset failed: $error");
+  }
+}
+
+void _bindMessagesChannel(Ref ref) {
+  final generation = ++_messagesGeneration;
+  final previous = _messagesChannel;
+  _messagesChannel = null;
+  if (previous != null) {
+    try {
+      SupabaseService.client.removeChannel(previous);
+    } catch (error) {
+      debugPrint("[realtime messages] remove failed: $error");
+    }
+  }
+  unawaited(_openMessagesChannel(ref, generation));
+}
+
+Future<void> _openMessagesChannel(Ref ref, int generation) async {
+  try {
+    final token = SupabaseService.client.auth.currentSession?.accessToken;
+    if (token != null && token.isNotEmpty) {
+      // Join as the person who just signed in. A null token is left alone:
+      // sign-out already points realtime at the anon key, and passing null
+      // would keep the previous person's token.
+      await SupabaseService.client.realtime.setAuth(token);
+    } else {
+      await Future<void>.delayed(Duration.zero);
+    }
+  } catch (error) {
+    debugPrint("[realtime messages] session refresh failed: $error");
+  }
+  if (generation != _messagesGeneration) return;
+  try {
+    final channel = SupabaseService.client
+        .channel("messages_live")
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: "public",
+          table: "messages",
+          callback: (payload) => unawaited(_onMessagesRealtime(ref, payload, generation)),
+        )
+        .subscribe((status, error) {
+          if (generation != _messagesGeneration) return;
+          final signal = _signalFor(status);
+          if (signal == LiveChannelSignal.subscribed) {
+            _messagesResubscribeAttempt = 0;
+            unawaited(_liveMessagesFor(ref).reload());
+            return;
+          }
+          if (signal != null && shouldResubscribeLiveChannel(signal)) {
+            debugPrint("[realtime messages] $status ${error ?? ""}");
+            _scheduleMessagesResubscribe(ref);
+          }
+        });
+    if (generation != _messagesGeneration) {
+      try {
+        SupabaseService.client.removeChannel(channel);
+      } catch (_) {}
+      return;
+    }
+    _messagesChannel = channel;
+  } catch (error) {
+    debugPrint("[realtime messages] subscribe failed: $error");
+    _scheduleMessagesResubscribe(ref);
+  }
+}
+
+LiveChannelSignal? _signalFor(RealtimeSubscribeStatus status) {
+  switch (status) {
+    case RealtimeSubscribeStatus.subscribed:
+      return LiveChannelSignal.subscribed;
+    case RealtimeSubscribeStatus.closed:
+      return LiveChannelSignal.closed;
+    case RealtimeSubscribeStatus.channelError:
+      return LiveChannelSignal.error;
+    case RealtimeSubscribeStatus.timedOut:
+      return LiveChannelSignal.timedOut;
+  }
+}
+
+void _scheduleMessagesResubscribe(Ref ref) {
+  if (_messagesResubscribe?.isActive ?? false) return;
+  final delay = resubscribeDelay(_messagesResubscribeAttempt);
+  _messagesResubscribeAttempt += 1;
+  _messagesResubscribe = Timer(delay, () {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    _bindMessagesChannel(ref);
+  });
+}
+
+Future<void> _onMessagesRealtime(Ref ref, PostgresChangePayload payload, int generation) async {
+  if (generation != _messagesGeneration) return;
+  final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
+  final clientId = row["client_id"] as String?;
+  if (clientId == null || clientId.isEmpty) return;
+  final loaded = ref.read(trainerClientRecordsProvider).containsKey(clientId);
+  await deliverRealtimeMessage(
+    clientId: clientId,
+    recordLoaded: loaded,
+    log: (error) => debugPrint("[realtime messages] $error"),
+    reload: () => _liveMessagesFor(ref).reload(),
+    patch: () async {
+      final thread = await SupabaseService.loadMessagesFor(clientId);
+      // Newest first, matching how every chat screen reads `comms`.
+      final ordered = thread.reversed.toList();
+      final before = _heldMessageIds(ref);
+      final applied = ref.read(trainerClientRecordsProvider.notifier).tryUpdate(
+            clientId,
+            (record) => record.copyWith(comms: mergeMessagesById(record.comms, ordered)),
+          );
+      if (!applied) throw StateError("no client record for $clientId");
+      _mergeSignedInClient(ref, clientId, ordered);
+      if (_messagesArmed) _announce(ref, before, {clientId: ordered});
+      unawaited(_refreshUnread(ref));
+      reloadMessageSurfaces();
+    },
+  );
+}
+
+void _applyLiveThread(Ref ref, String clientId, List<CommMessage> ordered) {
+  final before = _heldMessageIds(ref);
+  final applied = ref.read(trainerClientRecordsProvider.notifier).tryUpdate(
+        clientId,
+        (record) => record.copyWith(comms: mergeMessagesById(record.comms, ordered)),
+      );
+  if (!applied) {
+    debugPrint("[realtime messages] no client record for $clientId; reloading");
+    unawaited(_liveMessagesFor(ref).reload());
+    return;
+  }
+  _mergeSignedInClient(ref, clientId, ordered);
+  if (_messagesArmed) _announce(ref, before, {clientId: ordered});
+  unawaited(_refreshUnread(ref));
+  reloadMessageSurfaces();
+}
+
+void _onControllerLoaded(Ref ref, Map<String, List<CommMessage>> loaded, {required bool announce}) {
+  final before = _heldMessageIds(ref);
+  ref.read(trainerClientRecordsProvider.notifier).mergeComms(loaded);
+  final own = _signedInClientId(ref);
+  if (own != null) {
+    final thread = loaded[own];
+    if (thread != null) _mergeSignedInClient(ref, own, thread);
+  }
+  if (announce) _announce(ref, before, loaded);
+  unawaited(_refreshUnread(ref));
+  reloadMessageSurfaces();
+}
+
+void _deliverFetchedMessages(_Hold hold, Map<String, List<CommMessage>> byClient, String? own) {
+  final ref = _realtimeRef;
+  final before = ref == null ? const <String>{} : _heldMessageIds(ref);
+  hold.records.mergeComms(byClient);
+  final thread = own == null ? null : byClient[own];
+  if (thread != null && own != null) {
+    hold.ownRecord.update((record) => record.copyWith(comms: mergeMessagesById(record.comms, thread)));
+  }
+  if (_messagesArmed && ref != null) _announce(ref, before, byClient);
+  _messagesArmed = true;
+  if (ref != null) unawaited(_refreshUnread(ref));
+  reloadMessageSurfaces();
+}
+
+Iterable<CommMessage> _heldMessages(dynamic ref) sync* {
+  yield* ref.read(trainerClientRecordsProvider.notifier).cachedMessages();
+  final own = _signedInClientId(ref);
+  if (own != null) yield* ref.read(clientRecordProvider).comms;
+}
+
+Set<String> _heldMessageIds(dynamic ref) => {for (final message in _heldMessages(ref)) message.id};
+
+void _mergeSignedInClient(dynamic ref, String clientId, List<CommMessage> ordered) {
+  if (_signedInClientId(ref) != clientId) return;
+  ref.read(clientRecordProvider.notifier).update(
+        (record) => record.copyWith(comms: mergeMessagesById(record.comms, ordered)),
+      );
+}
+
+String? _signedInClientId(dynamic ref) {
+  try {
+    if (ref.read(roleProvider) != "client") return null;
+    if (ref.read(clientSignedInProvider) != true) return null;
+    final id = ref.read(clientInfoProvider).id;
+    if (id.isEmpty) return null;
+    return id;
+  } catch (_) {
+    return null;
+  }
+}
+
+ChatViewerKind? _viewerKind(dynamic ref) {
+  try {
+    if (ref.read(roleProvider) == "client" && ref.read(clientSignedInProvider) == true) {
+      return ChatViewerKind.client;
+    }
+    final auth = ref.read(trainerAuthProvider);
+    if (auth == null || auth.isEmpty) return null;
+    if (auth == "owner") return ChatViewerKind.owner;
+    return ChatViewerKind.coach;
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _trainerAuth(dynamic ref) {
+  try {
+    return ref.read(trainerAuthProvider);
+  } catch (_) {
+    return null;
+  }
+}
+
+String _bannerTitle(dynamic ref, ChatViewerKind kind, String clientId, CommMessage message) {
+  if (kind == ChatViewerKind.client) {
+    final trainer = message.trainerId;
+    final owners = ref.read(ownerDirectoryProvider);
+    final business = trainer == null || trainer.isEmpty || owners.any((owner) => owner.id == trainer);
+    String? coachName;
+    if (!business) {
+      for (final row in ref.read(trainersProvider)) {
+        if (row.id == trainer) {
+          coachName = row.coachName;
+          break;
+        }
+      }
+    }
+    return messageBannerTitle(clientFacingSenderLabel(businessThread: business, coachName: coachName));
+  }
+  String? name;
+  for (final client in ref.read(trainerRosterProvider)) {
+    if (client.id == clientId) {
+      name = client.name;
+      break;
+    }
+  }
+  return messageBannerTitle(staffFacingSenderLabel(name));
+}
+
+void _announce(dynamic ref, Set<String> before, Map<String, List<CommMessage>> loaded) {
+  final viewer = _viewerKind(ref);
+  if (viewer == null) return;
+  final plan = planIncomingMessages(
+    alreadyHeld: before,
+    alreadyClaimed: _announcedMessageIds,
+    loaded: loaded,
+    viewer: viewer,
+    trainerAuth: _trainerAuth(ref),
+    openThreadKey: OpenChatThread.key,
+    titleFor: (clientId, message) => _bannerTitle(ref, viewer, clientId, message),
+  );
+  _announcedMessageIds.addAll(plan.claimIds);
+  for (final key in plan.markReadKeys) {
+    _silenceThread(ref, key);
+  }
+  final banner = plan.banner;
+  if (banner == null) return;
+  try {
+    ref.read(unreadChatKeysProvider.notifier).noteUnread(banner.threadKey);
+  } catch (error) {
+    debugPrint("[messages] unread dot failed: $error");
+  }
+  final data = <String, dynamic>{
+    "type": "chat",
+    "title": banner.title,
+    "body": banner.body,
+    "message_id": banner.message.id,
+    "client_id": banner.clientId,
+    "open_key": banner.threadKey,
+  };
+  if (viewer == ChatViewerKind.client) data["thread_id"] = banner.threadKey;
+  if (viewer == ChatViewerKind.owner) {
+    final trainer = banner.message.trainerId;
+    data["coach_key"] = banner.message.routedTo == "business" || trainer == null || trainer.isEmpty
+        ? "business"
+        : trainer;
+  }
+  unawaited(LocalPush.present(data));
+}
+
+void _silenceThread(dynamic ref, String key) {
+  try {
+    ref.read(unreadChatKeysProvider.notifier).clear(key);
+  } catch (error) {
+    debugPrint("[messages] unread clear failed: $error");
+  }
+  try {
+    unawaited(SupabaseService.markChatRead(key));
+  } catch (error) {
+    debugPrint("[messages] mark read failed: $error");
+  }
+}
+
+Future<void> _refreshUnread(dynamic ref) async {
+  try {
+    await ref.read(unreadChatKeysProvider.notifier).refresh();
+  } catch (error) {
+    debugPrint("[messages] unread refresh failed: $error");
+  }
+}
+
+Map<String, dynamic>? _adaptForegroundBanner(Ref ref, Map<String, dynamic> data) {
+  if (!isLiveChatPush(data)) return data;
+  final id = (data["message_id"] ?? data["messageId"])?.toString() ?? "";
+  if (id.isNotEmpty && _announcedMessageIds.contains(id)) return null;
+  if (pushTargetsOpenThread(data, OpenChatThread.key)) {
+    if (id.isNotEmpty) _announcedMessageIds.add(id);
+    final key = OpenChatThread.key;
+    if (key != null) _silenceThread(ref, key);
+    return null;
+  }
+  if (id.isNotEmpty) _announcedMessageIds.add(id);
+  final type = (data["type"] ?? data["kind"] ?? "").toString().toLowerCase();
+  if (type == "team-chat" || type == "team-message" || type == "staff-chat") return data;
+  final viewer = _viewerKind(ref);
+  if (viewer == null) return data;
+  final title = _pushBannerTitle(ref, viewer, data);
+  if (title == null) return data;
+  return {...data, "title": title};
+}
+
+String? _pushBannerTitle(dynamic ref, ChatViewerKind viewer, Map<String, dynamic> data) {
+  if (viewer == ChatViewerKind.client) {
+    final thread = (data["thread_id"] ?? data["threadId"] ?? data["trainer_id"] ?? data["trainerId"] ?? "").toString();
+    final owners = ref.read(ownerDirectoryProvider);
+    final business = thread.isEmpty || thread == "business" || owners.any((owner) => owner.id == thread);
+    String? coachName;
+    if (!business) {
+      for (final row in ref.read(trainersProvider)) {
+        if (row.id == thread) {
+          coachName = row.coachName;
+          break;
+        }
+      }
+    }
+    return messageBannerTitle(clientFacingSenderLabel(businessThread: business, coachName: coachName));
+  }
+  final clientId = (data["client_id"] ?? data["clientId"] ?? "").toString();
+  String? name;
+  if (clientId.isNotEmpty) {
+    for (final client in ref.read(trainerRosterProvider)) {
+      if (client.id == clientId) {
+        name = client.name;
+        break;
+      }
+    }
+  }
+  return messageBannerTitle(staffFacingSenderLabel(name));
+}
 
 /// Fetches what the first screen needs and paints it, then loads the rest.
 ///
@@ -425,6 +820,9 @@ Future<void> loadAndSeedCoreData(
 }) async {
   _installSignOutHook();
   clearLoadedComms();
+  // A different account must not keep the previous person's socket, dot,
+  // or "already shown" message ids.
+  _resetChatSession(ref);
   final generation = ++_loadGeneration;
   _payGeneration = -1;
   _homeInflight = null;
@@ -1490,14 +1888,7 @@ void _startDeferred(_Hold hold, int generation, String? ownClientId) {
   later(SupabaseService.loadCoachPrEvents(), "coach PR events", hold.prEvents.setAll);
   final own = ownClientId;
   later(SupabaseService.loadAllMessages(), "messages", (Map<String, List<CommMessage>> byClient) {
-    hold.records.mergeComms(byClient);
-    final thread = own == null ? null : byClient[own];
-    if (thread != null) {
-      hold.ownRecord.update((r) {
-        final byId = {for (final m in r.comms) m.id: m, for (final m in thread) m.id: m};
-        return r.copyWith(comms: byId.values.toList()..sort((a, b) => b.sentAt.compareTo(a.sentAt)));
-      });
-    }
+    _deliverFetchedMessages(hold, byClient, own);
   });
 }
 
@@ -1562,6 +1953,8 @@ void _installSignOutHook() {
     _homeRecordStale = false;
     _clientHomeParts = null;
     clearLoadedComms();
+    final ref = _realtimeRef;
+    if (ref != null) _resetChatSession(ref);
   };
 }
 
@@ -1739,15 +2132,7 @@ Future<void> _loadSection(
       case GymSection.messages:
         final byClient = await SupabaseService.loadAllMessages();
         if (generation != _loadGeneration) return;
-        hold.records.mergeComms(byClient);
-        final own = hold.ownClientId;
-        final thread = own == null ? null : byClient[own];
-        if (thread != null) {
-          hold.ownRecord.update((r) {
-            final byId = {for (final m in r.comms) m.id: m, for (final m in thread) m.id: m};
-            return r.copyWith(comms: byId.values.toList()..sort((a, b) => b.sentAt.compareTo(a.sentAt)));
-          });
-        }
+        _deliverFetchedMessages(hold, byClient, hold.ownClientId);
       case GymSection.plans:
         var rows = await SupabaseService.fetchPlanRows();
         if (hold.ownClientId != null) {

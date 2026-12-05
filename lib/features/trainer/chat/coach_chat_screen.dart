@@ -1,9 +1,13 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "../../../core/notifications/push_prompt.dart";
+import "../../../core/chat/live_messages.dart";
+import "../../../core/chat/message_sync.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -30,6 +34,7 @@ import "../../../data/models/squad.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../shell/trainer_shell_state.dart";
 import "../../client/squad/squad_chat_tab.dart";
 import "broadcast_screen.dart";
 import "team_chat_screen.dart";
@@ -105,6 +110,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   /// picker is only reached deliberately via "New message".
   _ChatView _view = _ChatView.list;
   final Set<String> _pendingIds = {};
+  String? _messageSyncKey;
+  void Function()? _surfaceReload;
 
   /// Text outcomes for messages staff chose to also text (message id ->
   /// outcome), so the sender sees when and why a text was skipped.
@@ -145,6 +152,10 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     super.initState();
     _loadPrefs();
     _loadStaff();
+    _surfaceReload = () {
+      if (mounted) unawaited(_loadStaff());
+    };
+    registerMessageSurface(_surfaceReload!);
     // The trainer shell builds this page even when another tab is showing.
     // A test, or a moment before sign-in finishes, has no live client yet.
     // The thread still opens; the live staff list starts once the client is up.
@@ -315,6 +326,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
 
   @override
   void dispose() {
+    final reload = _surfaceReload;
+    if (reload != null) unregisterMessageSurface(reload);
+    OpenChatThread.shellKey = null;
     final sc = _staffChannel;
     if (sc != null) {
       try {
@@ -684,13 +698,30 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     return ChatEntryGate(child: _buildChat(context));
   }
 
+  void _syncLiveChat({required bool showingChat, required bool isOwner}) {
+    final open = showingChat && _view == _ChatView.thread && _recipientId != null;
+    OpenChatThread.shellKey = open
+        ? (isOwner ? ownerUnreadKey(_recipientId!, _ownerCoachKey ?? kOwnerBusinessKey) : _recipientId)
+        : null;
+    final wantsReload = showingChat && (_view == _ChatView.list || _view == _ChatView.thread);
+    final syncKey = wantsReload ? "${_view.name}|${_recipientId ?? ""}|${_ownerCoachKey ?? ""}" : "";
+    if (!wantsReload) {
+      _messageSyncKey = null;
+      return;
+    }
+    if (_messageSyncKey == syncKey) return;
+    _messageSyncKey = syncKey;
+    unawaited(requestMessageRefresh());
+  }
+
   Widget _buildChat(BuildContext context) {
+    final trainerAuth = ref.watch(trainerAuthProvider);
+    final isOwner = trainerAuth == "owner";
+    _syncLiveChat(showingChat: ref.watch(trainerModeProvider) == "chat", isOwner: isOwner);
     if (!_prefsLoaded) {
       return Center(child: Text("Loading your chats…", style: TextStyle(fontSize: 14, color: AppColors.txt)));
     }
 
-    final trainerAuth = ref.watch(trainerAuthProvider);
-    final isOwner = trainerAuth == "owner";
     final roster = ref.watch(trainerRosterProvider);
     final records = ref.watch(trainerClientRecordsProvider);
     final unreadKeys = ref.watch(unreadChatKeysProvider);

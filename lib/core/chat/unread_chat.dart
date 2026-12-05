@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "../supabase/supabase_service.dart";
@@ -31,6 +32,25 @@ class UnreadChatKeys extends Notifier<Set<String>> {
     if (!state.contains(listKey)) return;
     state = {...state}..remove(listKey);
   }
+
+  /// A message just arrived for this account. The server refresh replaces
+  /// this a moment later; the dot should not wait on that.
+  void noteUnread(String listKey) {
+    if (listKey.isEmpty || state.contains(listKey)) return;
+    state = {...state, listKey};
+  }
+
+  /// Sign-in and sign-out. Drops the previous account's keys and listens
+  /// again on the session that is current now.
+  void resetForSession() {
+    state = const {};
+    _stop();
+    _listen();
+    Future.microtask(refresh);
+  }
+
+  @visibleForTesting
+  void debugSeed(Set<String> keys) => state = keys;
 
   void _listen() {
     if (_listening) return;

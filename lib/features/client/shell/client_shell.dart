@@ -570,7 +570,13 @@ class _ClientShellState extends ConsumerState<ClientShell> {
           wide: wide,
           sidebar: PortalSidebar(
             entries: [
-              for (final item in _bottomItems) PortalNavEntry(item.key, item.label, item.icon),
+              for (final item in _bottomItems)
+                PortalNavEntry(
+                  item.key,
+                  item.label,
+                  item.icon,
+                  showUnread: item.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                ),
               for (final item in _drawerItems) PortalNavEntry(item.key, item.label, item.icon),
             ],
             selected: screen,
