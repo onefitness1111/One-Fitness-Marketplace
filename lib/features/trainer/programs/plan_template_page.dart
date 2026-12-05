@@ -10,7 +10,8 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "plan_template_flow.dart";
 
-/// The coach's structure templates. The owner sees every coach's list.
+/// Shared structure templates. Every coach sees every one. Only the coach
+/// who saved a template, or the owner, can rename or delete it.
 class PlanTemplatePage extends ConsumerStatefulWidget {
   const PlanTemplatePage({super.key});
 
@@ -94,16 +95,23 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
   Widget build(BuildContext context) {
     final open = _open;
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final viewerId = SupabaseService.currentUser?.id;
     if (open != null) {
+      final canManage = canManagePlanTemplate(
+        templateCoachId: open.coachId,
+        viewerId: viewerId,
+        isOwner: isOwner,
+      );
       return LocalBackScope(
         isOpen: true,
         onBack: () => setState(() => _openId = null),
         child: _Detail(
           template: open,
           isOwner: isOwner,
+          canManage: canManage,
           onBack: () => setState(() => _openId = null),
-          onRename: () => _rename(open),
-          onDelete: () => _delete(open),
+          onRename: canManage ? () => _rename(open) : null,
+          onDelete: canManage ? () => _delete(open) : null,
         ),
       );
     }
@@ -115,14 +123,6 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
         const SectionLabel("Workout templates"),
         const SizedBox(height: 4),
         Text(kTemplateListHelp, style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4)),
-        if (isOwner)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              "You can see every coach's templates.",
-              style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4),
-            ),
-          ),
         const SizedBox(height: 14),
         if (_error != null)
           Padding(
@@ -168,9 +168,8 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
   String _subtitle(PlanTemplate template, {required bool isOwner}) {
     final days = "${template.days.length} day${template.days.length == 1 ? "" : "s"}";
     final note = template.note == null ? "" : shownTemplateText(template.note!, isOwner: isOwner, empty: "");
-    final who = isOwner && (template.coachName ?? "").trim().isNotEmpty
-        ? shownTemplateText(template.coachName!, isOwner: true, empty: "")
-        : "";
+    final credit = templateCoachCredit(template.coachName);
+    final who = credit.isEmpty ? "" : shownTemplateText(credit, isOwner: isOwner, empty: "");
     return [
       days,
       "times and rest blank",
@@ -184,6 +183,7 @@ class _Detail extends StatelessWidget {
   const _Detail({
     required this.template,
     required this.isOwner,
+    required this.canManage,
     required this.onBack,
     required this.onRename,
     required this.onDelete,
@@ -191,13 +191,16 @@ class _Detail extends StatelessWidget {
 
   final PlanTemplate template;
   final bool isOwner;
+  final bool canManage;
   final VoidCallback onBack;
-  final VoidCallback onRename;
-  final VoidCallback onDelete;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final note = template.note == null ? "" : shownTemplateText(template.note!, isOwner: isOwner, empty: "");
+    final credit = templateCoachCredit(template.coachName);
+    final savedBy = credit.isEmpty ? "" : shownTemplateText(credit, isOwner: isOwner, empty: credit);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -217,10 +220,10 @@ class _Detail extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(note, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               ],
-              if (isOwner && (template.coachName ?? "").trim().isNotEmpty) ...[
+              if (savedBy.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  "Saved by ${shownTemplateText(template.coachName!, isOwner: true)}",
+                  "Saved by $savedBy",
                   style: TextStyle(fontSize: 12, color: AppColors.mute),
                 ),
               ],
@@ -233,17 +236,23 @@ class _Detail extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 8),
-              BtnGold(full: true, onPressed: onRename, child: const Text("Rename")),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: onDelete,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.errorText,
-                  side: BorderSide(color: AppColors.line),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+              if (canManage && onRename != null && onDelete != null) ...[
+                BtnGold(full: true, onPressed: onRename, child: const Text("Rename")),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: onDelete,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.errorText,
+                    side: BorderSide(color: AppColors.line),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text("Delete template"),
                 ),
-                child: const Text("Delete template"),
-              ),
+              ] else
+                Text(
+                  "Only the coach who saved this, or the owner, can rename or delete it.",
+                  style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4),
+                ),
             ],
           ),
         ),

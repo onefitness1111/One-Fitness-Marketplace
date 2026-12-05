@@ -25,9 +25,8 @@ String _coachName(WidgetRef ref) {
 /// Loads the signed-in coach's templates, or every template when the viewer
 /// is the owner. Returns a message when the load fails.
 Future<String?> refreshPlanTemplates(WidgetRef ref) async {
-  final owner = ref.read(trainerAuthProvider) == "owner";
   try {
-    final rows = await SupabaseService.loadPlanTemplates(owner: owner);
+    final rows = await SupabaseService.loadPlanTemplates();
     ref.read(planTemplatesProvider.notifier).setAll(rows);
     return null;
   } catch (error) {
@@ -98,7 +97,7 @@ Future<void> saveProgramDaysAsTemplate({
   );
 }
 
-/// Picks one of the coach's templates. Null when they dismiss the sheet.
+/// Picks any saved template. Null when they dismiss the sheet.
 Future<PlanTemplate?> pickPlanTemplate({
   required BuildContext context,
   required WidgetRef ref,
@@ -121,6 +120,16 @@ Future<PlanTemplate?> pickPlanTemplate({
       ),
     ),
   );
+}
+
+String _pickerLine(PlanTemplate template) {
+  final days = "${template.days.length} day${template.days.length == 1 ? "" : "s"}";
+  final who = templateCoachCredit(template.coachName);
+  return [
+    days,
+    "times and rest blank",
+    if (who.isNotEmpty) "by $who",
+  ].join(" · ");
 }
 
 class _TemplatePicker extends StatelessWidget {
@@ -158,7 +167,7 @@ class _TemplatePicker extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      "${template.days.length} day${template.days.length == 1 ? "" : "s"} · times and rest blank",
+                      _pickerLine(template),
                       style: TextStyle(fontSize: 11, color: AppColors.mute),
                     ),
                   ),

@@ -60,7 +60,7 @@ const String kTemplateUseHelp =
 
 /// Shown at the top of the template list.
 const String kTemplateListHelp =
-    "Blank structures you can reuse. Each coach sees their own. Open one to rename or delete it. A program already given to a client is a separate copy.";
+    "Blank structures every coach can reuse. The name shows who saved it. Only that coach, or the owner, can rename or delete it. A program already given to a client is a separate copy.";
 
 /// Shown on a client program that still has empty clocks.
 const String kTemplateFillIntro =
@@ -69,6 +69,25 @@ const String kTemplateFillIntro =
 /// Weights and distance are cleared but not required.
 const String kTemplateWeightHint =
     "Weight and distance are blank too. Add them if this client needs them. You can save without them.";
+
+/// The owner can rename or delete any template. A coach can rename or
+/// delete only the ones they saved. Anyone else cannot.
+bool canManagePlanTemplate({
+  required String templateCoachId,
+  required String? viewerId,
+  required bool isOwner,
+}) {
+  if (isOwner) return true;
+  final me = viewerId?.trim() ?? "";
+  return me.isNotEmpty && me == templateCoachId;
+}
+
+/// The coach's name for a template row. An id or an email is not a name.
+String templateCoachCredit(String? coachName) {
+  final name = (coachName ?? "").trim();
+  if (name.isEmpty || name.contains("@")) return "";
+  return name;
+}
 
 /// Null when [name] can be stored. A template has to be titled.
 String? templateNameError(String name) {

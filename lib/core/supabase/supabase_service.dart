@@ -6274,17 +6274,14 @@ class SupabaseService {
     await client.from("programs_library").delete().eq("id", id);
   }
 
-  /// Structure templates. Coaches load their own rows; the owner loads every
-  /// row. The database rules are the real boundary. This filter only keeps
-  /// a coach's request small.
-  static Future<List<PlanTemplate>> loadPlanTemplates({required bool owner}) async {
-    final me = currentUser?.id;
-    if (!owner && (me == null || me.isEmpty)) return [];
-    var query = client.from("workout_plan_templates").select(
-          "id, coach_id, coach_name, name, note, structure, created_at, updated_at",
-        );
-    if (!owner) query = query.eq("coach_id", me!);
-    final rows = await query.order("updated_at", ascending: false);
+  /// Structure templates. Every coach and the owner can read every row.
+  /// The select rule is what keeps clients out. Rename and delete stay
+  /// limited to the coach who saved the row, or the owner.
+  static Future<List<PlanTemplate>> loadPlanTemplates() async {
+    final rows = await client
+        .from("workout_plan_templates")
+        .select("id, coach_id, coach_name, name, note, structure, created_at, updated_at")
+        .order("updated_at", ascending: false);
     return [
       for (final row in rows)
         if (row is Map) _planTemplateFromRow(row.cast<String, dynamic>()),

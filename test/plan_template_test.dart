@@ -472,6 +472,34 @@ void main() {
     expect(templateFill([day]).blocking.any((line) => line.contains("round length")), isFalse);
   });
 
+  test("every coach can use a template, and only its author or the owner can change it", () {
+    expect(
+      canManagePlanTemplate(templateCoachId: "coach-1", viewerId: "coach-1", isOwner: false),
+      isTrue,
+    );
+    expect(
+      canManagePlanTemplate(templateCoachId: "coach-1", viewerId: "coach-2", isOwner: false),
+      isFalse,
+    );
+    expect(
+      canManagePlanTemplate(templateCoachId: "coach-1", viewerId: "coach-2", isOwner: true),
+      isTrue,
+    );
+    expect(
+      canManagePlanTemplate(templateCoachId: "coach-1", viewerId: null, isOwner: false),
+      isFalse,
+    );
+    expect(
+      canManagePlanTemplate(templateCoachId: "coach-1", viewerId: "  ", isOwner: false),
+      isFalse,
+    );
+    expect(templateCoachCredit("Coach Chris"), "Coach Chris");
+    expect(templateCoachCredit("  Owner  "), "Owner");
+    expect(templateCoachCredit(""), "");
+    expect(templateCoachCredit(null), "");
+    expect(templateCoachCredit("coach@gym.com"), "");
+  });
+
   test("template copy does not say AI", () {
     for (final text in [
       kTemplateSaveHelp,
