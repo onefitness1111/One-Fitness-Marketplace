@@ -1,26 +1,170 @@
 import "exercise_prescription.dart";
 
-/// Round length and the break after every round, set once for the whole
-/// boxing program. Not per drill.
+/// One stretch of rounds that share a round length and a rest.
+///
+/// A day saved before blocks existed has no list. It loads as one block
+/// covering every round.
+class BoxingBlock {
+  const BoxingBlock({
+    required this.rounds,
+    required this.roundSeconds,
+    required this.breakSeconds,
+    this.drillName,
+  });
+
+  final int rounds;
+  final int roundSeconds;
+  final int breakSeconds;
+
+  /// Optional name for every round in this block. Blank means the timer
+  /// uses the drill already on the round, or the word WORK.
+  final String? drillName;
+
+  BoxingBlock copyWith({
+    int? rounds,
+    int? roundSeconds,
+    int? breakSeconds,
+    String? drillName,
+    bool keepName = true,
+  }) =>
+      BoxingBlock(
+        rounds: rounds ?? this.rounds,
+        roundSeconds: roundSeconds ?? this.roundSeconds,
+        breakSeconds: breakSeconds ?? this.breakSeconds,
+        drillName: keepName ? this.drillName : _cleanName(drillName),
+      );
+
+  Map<String, dynamic> toJson() => {
+        "rounds": rounds,
+        "roundSeconds": roundSeconds,
+        "breakSeconds": breakSeconds,
+        if (drillName != null && drillName!.trim().isNotEmpty) "drillName": drillName!.trim(),
+      };
+
+  static BoxingBlock? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final rounds = _asInt(raw["rounds"]);
+    final round = _asInt(raw["roundSeconds"]);
+    final rest = _asInt(raw["breakSeconds"]);
+    if (rounds == null || round == null || rest == null) return null;
+    if (rounds < 1 || round < 1 || rest < 0) return null;
+    return BoxingBlock(
+      rounds: rounds,
+      roundSeconds: round,
+      breakSeconds: rest,
+      drillName: _cleanName(raw["drillName"] as String?),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BoxingBlock &&
+      other.rounds == rounds &&
+      other.roundSeconds == roundSeconds &&
+      other.breakSeconds == breakSeconds &&
+      other.drillName == drillName;
+
+  @override
+  int get hashCode => Object.hash(rounds, roundSeconds, breakSeconds, drillName);
+}
+
+String? _cleanName(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  // Keep the text as typed so a space between words is not eaten mid-entry.
+  // Saved JSON trims it.
+  return raw;
+}
+
+/// The rounds on a boxing day, split into blocks.
+///
+/// [roundSeconds] and [breakSeconds] are the first block. They stay in the
+/// saved JSON so a day written before blocks existed, and an older build of
+/// the app, still has one length to read. [blocks] is the schedule the timer
+/// follows. When [blocks] is empty, the day is one block of [totalRounds].
 class BoxingProgram {
   const BoxingProgram({
     required this.totalRounds,
     required this.roundSeconds,
     required this.breakSeconds,
+    this.blocks = const [],
   });
+
+  /// A program whose total is the sum of [blocks]. The first block is copied
+  /// onto [roundSeconds] and [breakSeconds] for older readers.
+  factory BoxingProgram.fromBlocks(List<BoxingBlock> blocks) {
+    final kept = [
+      for (final block in blocks)
+        if (block.rounds >= 1 && block.roundSeconds >= 1 && block.breakSeconds >= 0) block,
+    ];
+    final safe = kept.isEmpty
+        ? const [BoxingBlock(rounds: 1, roundSeconds: 180, breakSeconds: 60)]
+        : kept;
+    return BoxingProgram(
+      totalRounds: safe.fold<int>(0, (sum, block) => sum + block.rounds),
+      roundSeconds: safe.first.roundSeconds,
+      breakSeconds: safe.first.breakSeconds,
+      blocks: safe,
+    );
+  }
 
   final int totalRounds;
   final int roundSeconds;
   final int breakSeconds;
 
-  Map<String, dynamic> toJson() => {
-        "totalRounds": totalRounds,
-        "roundSeconds": roundSeconds,
-        "breakSeconds": breakSeconds,
-      };
+  /// Empty on a day saved before blocks existed.
+  final List<BoxingBlock> blocks;
+
+  /// The blocks the builder and the timer use. Never empty.
+  List<BoxingBlock> get effectiveBlocks {
+    if (blocks.isNotEmpty) return blocks;
+    final rounds = totalRounds < 1 ? 1 : totalRounds;
+    final work = roundSeconds < 1 ? 1 : roundSeconds;
+    final rest = breakSeconds < 0 ? 0 : breakSeconds;
+    return [BoxingBlock(rounds: rounds, roundSeconds: work, breakSeconds: rest)];
+  }
+
+  /// Work length for [programRound], counting from 1 across the whole day.
+  int roundSecondsFor(int programRound) => _span(programRound).roundSeconds;
+
+  /// Rest after [programRound]. The last round of the day still has a rest
+  /// on the block; the timer skips it when nothing follows.
+  int breakSecondsFor(int programRound) => _span(programRound).breakSeconds;
+
+  /// The name the coach typed for the block that owns [programRound].
+  /// Null when that block has no name of its own.
+  String? blockDrillName(int programRound) => _span(programRound).drillName;
+
+  BoxingBlock _span(int programRound) {
+    final list = effectiveBlocks;
+    var left = programRound < 1 ? 1 : programRound;
+    for (final block in list) {
+      if (left <= block.rounds) return block;
+      left -= block.rounds;
+    }
+    return list.last;
+  }
+
+  Map<String, dynamic> toJson() {
+    final list = effectiveBlocks;
+    return {
+      "totalRounds": list.fold<int>(0, (sum, block) => sum + block.rounds),
+      "roundSeconds": list.first.roundSeconds,
+      "breakSeconds": list.first.breakSeconds,
+      "blocks": [for (final block in list) block.toJson()],
+    };
+  }
 
   static BoxingProgram? tryParse(Object? raw) {
     if (raw is! Map) return null;
+    final parsed = <BoxingBlock>[];
+    final rawBlocks = raw["blocks"];
+    if (rawBlocks is List) {
+      for (final entry in rawBlocks) {
+        final block = BoxingBlock.tryParse(entry);
+        if (block != null) parsed.add(block);
+      }
+    }
+    if (parsed.isNotEmpty) return BoxingProgram.fromBlocks(parsed);
     final total = _asInt(raw["totalRounds"]);
     final round = _asInt(raw["roundSeconds"]);
     final rest = _asInt(raw["breakSeconds"]);

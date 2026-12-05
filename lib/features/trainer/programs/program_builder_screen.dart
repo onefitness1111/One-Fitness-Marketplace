@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/boxing/boxing_blocks.dart";
 import "../../../core/boxing/boxing_rounds.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -1103,7 +1104,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  "Round ${formatBoxingClock(activeDay.boxing!.roundSeconds)} · Break ${formatBoxingClock(activeDay.boxing!.breakSeconds)} · ${roundsUsed(activeDay.exercises)}/${activeDay.boxing!.totalRounds} rounds",
+                  "${boxingDayClockLine(activeDay.boxing!)} · ${roundsUsed(activeDay.exercises)}/${activeDay.boxing!.totalRounds} rounds",
                   style: TextStyle(fontSize: 13, color: AppColors.mute, fontWeight: FontWeight.w600),
                 ),
               ),

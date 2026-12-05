@@ -1,10 +1,12 @@
 import "package:flutter/material.dart";
 
+import "../../../core/boxing/boxing_blocks.dart";
 import "../../../core/boxing/boxing_rounds.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/boxing_program.dart";
 import "../../../data/models/exercise_prescription.dart";
+import "../boxing/boxing_blocks_editor.dart";
 
 /// What "Save" on the boxing setup applies to the day already open.
 class BoxingSetupResult {
@@ -14,7 +16,7 @@ class BoxingSetupResult {
   final List<ExercisePrescription> items;
 }
 
-/// Total rounds, round length, and the break, set once for the day.
+/// Total rounds and the blocks for the day already open.
 /// A saved template can fill this in. Saving does not create a new program.
 Future<BoxingSetupResult?> showBoxingSetupSheet(
   BuildContext context, {
@@ -31,7 +33,7 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(
-        height: keyboardSheetHeight(ctx),
+        height: keyboardSheetHeight(ctx, preferred: 720),
         child: _BoxingSetupBody(
           existing: existing,
           items: items,
@@ -61,15 +63,9 @@ class _BoxingSetupBody extends StatefulWidget {
 }
 
 class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
-  late final TextEditingController _rounds = TextEditingController(
-    text: widget.existing == null ? "15" : "${widget.existing!.totalRounds}",
-  );
-  late final TextEditingController _roundLength = TextEditingController(
-    text: widget.existing == null ? "3:00" : formatBoxingClock(widget.existing!.roundSeconds),
-  );
-  late final TextEditingController _breakLength = TextEditingController(
-    text: widget.existing == null ? "1:00" : formatBoxingClock(widget.existing!.breakSeconds),
-  );
+  late List<BoxingBlock> _blocks = widget.existing == null
+      ? const [BoxingBlock(rounds: 15, roundSeconds: 180, breakSeconds: 60)]
+      : List<BoxingBlock>.of(widget.existing!.effectiveBlocks);
   late final TextEditingController _templateName = TextEditingController();
   late List<ExercisePrescription> _items = [...widget.items];
   List<BoxingTemplate> _templates = const [];
@@ -99,44 +95,25 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
 
   @override
   void dispose() {
-    _rounds.dispose();
-    _roundLength.dispose();
-    _breakLength.dispose();
     _templateName.dispose();
     super.dispose();
   }
 
   BoxingProgram? _readProgram() {
-    final total = int.tryParse(_rounds.text.trim());
-    final round = parseBoxingClock(_roundLength.text);
-    final rest = parseBoxingClock(_breakLength.text);
-    if (total == null || total < 1) {
-      setState(() => _error = "Enter the total rounds, like 15.");
-      return null;
-    }
-    if (round == null || round < 1) {
-      setState(() => _error = "Enter the round length, like 3:00.");
-      return null;
-    }
-    if (rest == null) {
-      setState(() => _error = "Enter the break after every round, like 1:00.");
-      return null;
-    }
-    final over = roundsFitMessage(total: total, used: roundsUsed(_items));
+    final program = BoxingProgram.fromBlocks(_blocks);
+    final over = roundsFitMessage(total: program.totalRounds, used: roundsUsed(_items));
     if (over != null) {
       setState(() => _error = over);
       return null;
     }
     setState(() => _error = null);
-    return BoxingProgram(totalRounds: total, roundSeconds: round, breakSeconds: rest);
+    return program;
   }
 
   void _applyTemplate(BoxingTemplate template) {
     var n = 0;
     setState(() {
-      _rounds.text = "${template.program.totalRounds}";
-      _roundLength.text = formatBoxingClock(template.program.roundSeconds);
-      _breakLength.text = formatBoxingClock(template.program.breakSeconds);
+      _blocks = List<BoxingBlock>.of(template.program.effectiveBlocks);
       _items = [
         for (final item in template.items) item.toPrescription("tpl-${template.id}-${n++}"),
       ];
@@ -200,9 +177,8 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionLabel("Boxing program"),
-          const SizedBox(height: 4),
           Text(
-            "Set once for the whole day. Every drill and gym exercise on this day shares the round length and the break.",
+            "Split the rounds into blocks when the round length or the rest changes. The blocks always add up to the total.",
             style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -223,7 +199,7 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
                             children: [
                               Text(template.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                               Text(
-                                "${template.program.totalRounds} rounds · ${formatBoxingClock(template.program.roundSeconds)} · break ${formatBoxingClock(template.program.breakSeconds)}",
+                                boxingTemplateLine(template.program),
                                 style: TextStyle(fontSize: 12, color: AppColors.mute),
                               ),
                             ],
@@ -236,19 +212,12 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
                 )),
             const SizedBox(height: 8),
           ],
-          FieldLabeled(
-            label: "Total rounds",
-            child: AppField(kind: FieldKind.integer, controller: _rounds, placeholder: "15", onChanged: (_) => setState(() => _error = null)),
-          ),
-          const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Round length",
-            child: AppField(kind: FieldKind.measure, controller: _roundLength, placeholder: "3:00", onChanged: (_) => setState(() => _error = null)),
-          ),
-          const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Break after every round",
-            child: AppField(kind: FieldKind.measure, controller: _breakLength, placeholder: "1:00", onChanged: (_) => setState(() => _error = null)),
+          BoxingBlocksEditor(
+            blocks: _blocks,
+            onChanged: (next) => setState(() {
+              _blocks = next;
+              _error = null;
+            }),
           ),
           if (_items.isNotEmpty) ...[
             const SizedBox(height: 10),
