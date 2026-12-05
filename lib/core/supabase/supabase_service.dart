@@ -59,6 +59,7 @@ import "../../data/models/progress_goal.dart";
 import "../../data/models/progress_photo.dart";
 import "../../data/models/quiet_nudge.dart";
 import "../../data/models/report_range.dart";
+import "../../core/programs/plan_template.dart";
 import "../../data/models/saved_program.dart";
 import "../../data/models/signature.dart";
 import "../../data/models/squad.dart";
@@ -1679,21 +1680,27 @@ class SupabaseService {
         programNote: j["programNote"] as String?,
         suggestedNote: j["suggestedNote"] as String?,
         sourceLibraryId: j["sourceLibraryId"] as String?,
+        sourceTemplateId: j["sourceTemplateId"] as String?,
       );
 
-  static ProgramDay _programDayFromJson(Map<String, dynamic> j) => ProgramDay(
-    id: j["id"]?.toString() ?? "",
-    title: j["title"] as String? ?? "",
-    exercises: _safeMap(
-      ((j["exercises"] as List?) ?? const []).whereType<Map>(),
-      _exercisePrescriptionFromJson,
-    ),
-    // Anything that isn't explicitly "suggested" is a committed day, which
-    // is how every program written before suggested days existed reads back.
-    suggested: j["kind"] == "suggested",
-    rationale: j["rationale"] as String?,
-    boxing: BoxingProgram.tryParse(j["boxing"]),
-  );
+  static ProgramDay _programDayFromJson(Map<String, dynamic> j) {
+    final boxing = readBoxingDay(j["boxing"]);
+    return ProgramDay(
+      id: j["id"]?.toString() ?? "",
+      title: j["title"] as String? ?? "",
+      exercises: _safeMap(
+        ((j["exercises"] as List?) ?? const []).whereType<Map>(),
+        _exercisePrescriptionFromJson,
+      ),
+      // Anything that isn't explicitly "suggested" is a committed day, which
+      // is how every program written before suggested days existed reads back.
+      suggested: j["kind"] == "suggested",
+      rationale: j["rationale"] as String?,
+      boxing: boxing.program ?? BoxingProgram.tryParse(j["boxing"]),
+      boxingPayload: boxing.payload,
+      boxingClocksUnset: boxing.clocksUnset,
+    );
+  }
 
   static ExercisePrescription _exercisePrescriptionFromJson(
     Map<String, dynamic> j,
@@ -6121,6 +6128,7 @@ class SupabaseService {
     if (p.programNote != null) "programNote": p.programNote,
     if (p.suggestedNote != null) "suggestedNote": p.suggestedNote,
     if (p.sourceLibraryId != null) "sourceLibraryId": p.sourceLibraryId,
+    if (p.sourceTemplateId != null) "sourceTemplateId": p.sourceTemplateId,
   };
 
   static Map<String, dynamic> _programDayToJson(ProgramDay d) => {
@@ -6132,7 +6140,8 @@ class SupabaseService {
     // committed ones by round-tripping them through the builder.
     "kind": d.suggested ? "suggested" : "committed",
     if (d.rationale != null) "rationale": d.rationale,
-    if (d.boxing != null) "boxing": d.boxing!.toJson(),
+    if (d.boxing != null || (d.boxingPayload != null && d.boxingPayload!.isNotEmpty))
+      "boxing": boxingStorageMap(d),
   };
 
   /// Round-trip shape for one exercise row. Tests use this to prove a
@@ -6263,6 +6272,103 @@ class SupabaseService {
 
   static Future<void> deleteProgramLibraryEntry(String id) async {
     await client.from("programs_library").delete().eq("id", id);
+  }
+
+  /// Structure templates. Coaches load their own rows; the owner loads every
+  /// row. The database rules are the real boundary. This filter only keeps
+  /// a coach's request small.
+  static Future<List<PlanTemplate>> loadPlanTemplates({required bool owner}) async {
+    final me = currentUser?.id;
+    if (!owner && (me == null || me.isEmpty)) return [];
+    var query = client.from("workout_plan_templates").select(
+          "id, coach_id, coach_name, name, note, structure, created_at, updated_at",
+        );
+    if (!owner) query = query.eq("coach_id", me!);
+    final rows = await query.order("updated_at", ascending: false);
+    return [
+      for (final row in rows)
+        if (row is Map) _planTemplateFromRow(row.cast<String, dynamic>()),
+    ].whereType<PlanTemplate>().toList();
+  }
+
+  static PlanTemplate? _planTemplateFromRow(Map<String, dynamic> row) {
+    final id = row["id"]?.toString() ?? "";
+    final coachId = row["coach_id"]?.toString() ?? "";
+    final name = (row["name"] as String?)?.trim() ?? "";
+    if (id.isEmpty || coachId.isEmpty || name.isEmpty) return null;
+    final structure = row["structure"];
+    final days = <Map<String, dynamic>>[];
+    if (structure is List) {
+      for (final day in structure) {
+        if (day is Map) {
+          days.add(day.map((key, value) => MapEntry(key.toString(), value)));
+        }
+      }
+    }
+    final note = (row["note"] as String?)?.trim();
+    return PlanTemplate(
+      id: id,
+      coachId: coachId,
+      coachName: row["coach_name"] as String?,
+      name: name,
+      note: note == null || note.isEmpty ? null : note,
+      days: days,
+      createdAt: row["created_at"]?.toString(),
+      updatedAt: row["updated_at"]?.toString(),
+    );
+  }
+
+  static Future<void> insertPlanTemplate(PlanTemplate template) async {
+    final me = currentUser?.id;
+    if (me == null || me.isEmpty) {
+      throw StateError("Sign in again before saving a template.");
+    }
+    if (template.coachId != me) {
+      throw StateError("A template is saved on the signed-in coach.");
+    }
+    final error = templateNameError(template.name);
+    if (error != null) throw ArgumentError(error);
+    final now = DateTime.now().toUtc().toIso8601String();
+    await client.from("workout_plan_templates").insert({
+      "id": template.id,
+      "coach_id": template.coachId,
+      "coach_name": template.coachName,
+      "name": template.name,
+      "note": template.note,
+      "structure": template.days,
+      "created_at": now,
+      "updated_at": now,
+    });
+  }
+
+  /// Rename only. The stored structure is left as it was.
+  static Future<void> renamePlanTemplate({
+    required String id,
+    required String name,
+    String? note,
+  }) async {
+    final error = templateNameError(name);
+    if (error != null) throw ArgumentError(error);
+    final trimmed = note?.trim();
+    await client.from("workout_plan_templates").update({
+      "name": name.trim(),
+      "note": trimmed == null || trimmed.isEmpty ? null : trimmed,
+      "updated_at": DateTime.now().toUtc().toIso8601String(),
+    }).eq("id", id);
+  }
+
+  static Future<void> deletePlanTemplate(String id) async {
+    await client.from("workout_plan_templates").delete().eq("id", id);
+  }
+
+  /// Shown when the template table is not on this database yet.
+  static String planTemplateStoreMessage(Object error) {
+    final text = error.toString();
+    if (text.contains("workout_plan_templates") || text.contains("42P01") || text.contains("PGRST205")) {
+      return "Workout templates aren't available yet. The database update still needs to be applied.";
+    }
+    if (text.contains("Sign in again") || text.contains("Give the template")) return text;
+    return "Couldn't update templates. Check your connection and try again.";
   }
 
   /// Nutrition templates share programs_library with workouts, tagged

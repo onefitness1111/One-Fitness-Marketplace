@@ -178,6 +178,7 @@ ProgramWrite applyProgramEdit({
   String? newId,
   String? modifiedAt,
   String? createdAt,
+  String? sourceTemplateId,
 }) {
   if (explicitClear) {
     return ProgramWrite(programs: programs, days: const [], persistDays: true);
@@ -208,6 +209,7 @@ ProgramWrite applyProgramEdit({
       modifiedAt: modifiedAt,
       assignedClientId: clientId,
       assignedClientName: clientName,
+      sourceTemplateId: sourceTemplateId,
     );
     return ProgramWrite(
       programs: [...programs, createdProgram],

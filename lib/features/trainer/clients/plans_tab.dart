@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/programs/plan_template.dart";
 import "../../../core/programs/program_edit.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -20,6 +21,7 @@ import "../../../data/providers/program_edit_focus.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../dashboard/live_workouts_card.dart";
 import "../programs/nutrition_builder_screen.dart";
+import "../programs/plan_template_flow.dart";
 import "../programs/program_builder_screen.dart";
 import "../schedule/client_search_picker.dart";
 import "client_food_log_view.dart";
@@ -1038,6 +1040,9 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
   bool _cancelHydrate = false;
   bool _busy = false;
   String? _error;
+  List<ProgramDay>? _seedDays;
+  String? _seedTemplateId;
+  String? _seedName;
 
   ClientRecord? get _record => ref.watch(trainerClientRecordsProvider)[widget.clientId];
 
@@ -1096,7 +1101,45 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
             );
       }
     }
-    if (mounted) setState(() => _editing = true);
+    if (mounted) {
+      setState(() {
+        _seedDays = null;
+        _seedTemplateId = null;
+        _seedName = null;
+        _editing = true;
+      });
+    }
+  }
+
+  void _closeEditor() {
+    setState(() {
+      _editing = false;
+      _seedDays = null;
+      _seedTemplateId = null;
+      _seedName = null;
+    });
+  }
+
+  Future<void> _startFromTemplate() async {
+    final template = await pickPlanTemplate(context: context, ref: ref);
+    if (template == null || !mounted) return;
+    var n = 0;
+    final program = programFromPlanTemplate(
+      template: template,
+      programId: "pending",
+      newId: () => "copy-${DateTime.now().microsecondsSinceEpoch}-${n++}",
+    );
+    _cancelHydrate = true;
+    setState(() {
+      _seedDays = program.programDays;
+      _seedTemplateId = template.id;
+      _seedName = template.name;
+      _editing = true;
+    });
+  }
+
+  Future<void> _saveAsTemplate(List<ProgramDay> days) async {
+    await saveProgramDaysAsTemplate(context: context, ref: ref, days: days);
   }
 
   Future<bool> _confirm(String message, {String confirmLabel = "Confirm"}) async {
@@ -1263,12 +1306,20 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () => setState(() => _editing = false),
+              onPressed: _closeEditor,
               icon: Icon(Icons.chevron_left, color: AppColors.txt),
               label: Text("Program", style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
             ),
           ),
-          Expanded(child: ProgramBuilderScreen(clientId: widget.clientId)),
+          Expanded(
+            child: ProgramBuilderScreen(
+              key: ValueKey(_seedTemplateId ?? "current"),
+              clientId: widget.clientId,
+              seedDays: _seedDays,
+              seedTemplateId: _seedTemplateId,
+              seedName: _seedName,
+            ),
+          ),
         ],
       );
     }
@@ -1325,6 +1376,8 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                               _archive(named);
                             case "copy":
                               _copyElsewhere(named);
+                            case "template":
+                              _saveAsTemplate(days);
                             case "delete":
                               _delete(named);
                           }
@@ -1333,6 +1386,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                           const PopupMenuItem(value: "duplicate", child: Text("Duplicate")),
                           const PopupMenuItem(value: "archive", child: Text("Archive")),
                           const PopupMenuItem(value: "copy", child: Text("Copy to another client")),
+                          const PopupMenuItem(value: "template", child: Text("Save as template")),
                           PopupMenuItem(
                             value: "delete",
                             child: Text("Delete", style: TextStyle(color: AppColors.errorText)),
@@ -1364,9 +1418,9 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                   const SizedBox(height: 2),
                   Text(days[i].title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.gold)),
                   Text(
-                    days[i].boxing == null
+                    !days[i].isBoxingDay
                         ? "${days[i].exercises.length} exercise${days[i].exercises.length == 1 ? "" : "s"}"
-                        : "Boxing · ${days[i].boxing!.totalRounds} rounds",
+                        : "Boxing${days[i].boxing == null ? "" : " · ${days[i].boxing!.totalRounds} rounds"}${days[i].boxingClocksUnset ? " · times blank" : ""}",
                     style: TextStyle(fontSize: 12, color: AppColors.mute),
                   ),
                 ],
@@ -1378,6 +1432,20 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           onPressed: _busy ? null : () => _openEditor(named),
           child: Text(days.isEmpty && named == null ? "Build program" : "Edit"),
         ),
+        const SizedBox(height: 8),
+        BtnGhost(
+          full: true,
+          onPressed: _busy ? null : _startFromTemplate,
+          child: const Text("Start from template"),
+        ),
+        if (days.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          BtnGhost(
+            full: true,
+            onPressed: _busy ? null : () => _saveAsTemplate(days),
+            child: const Text("Save as template"),
+          ),
+        ],
         if (past.isNotEmpty) ...[
           const SizedBox(height: 22),
           const SectionLabel("Past programs"),
@@ -1417,6 +1485,8 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                           _makeCurrent(program);
                         case "copy":
                           _copyElsewhere(program);
+                        case "template":
+                          _saveAsTemplate(program.programDays);
                         case "delete":
                           _delete(program);
                       }
@@ -1427,6 +1497,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                         child: Text(program.status == "archived" ? "Restore" : "Make current"),
                       ),
                       const PopupMenuItem(value: "copy", child: Text("Copy to another client")),
+                      const PopupMenuItem(value: "template", child: Text("Save as template")),
                       PopupMenuItem(
                         value: "delete",
                         child: Text("Delete", style: TextStyle(color: AppColors.errorText)),

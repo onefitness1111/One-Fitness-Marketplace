@@ -16,6 +16,7 @@ class SavedProgram {
     this.programNote,
     this.suggestedNote,
     this.sourceLibraryId,
+    this.sourceTemplateId,
   });
 
   final String id;
@@ -53,12 +54,18 @@ class SavedProgram {
   /// is not [id]. Edits update that row in place instead of inserting another.
   final String? sourceLibraryId;
 
+  /// Structure template this program was copied from. The copy does not
+  /// share days with that template, and editing one does not write the other.
+  /// Null on programs that were not started from a template.
+  final String? sourceTemplateId;
+
   SavedProgram copyWith({
     String? name,
     String? status,
     List<ProgramDay>? programDays,
     String? modifiedAt,
     String? sourceLibraryId,
+    String? sourceTemplateId,
   }) =>
       SavedProgram(
         id: id,
@@ -74,5 +81,6 @@ class SavedProgram {
         programNote: programNote,
         suggestedNote: suggestedNote,
         sourceLibraryId: sourceLibraryId ?? this.sourceLibraryId,
+        sourceTemplateId: sourceTemplateId ?? this.sourceTemplateId,
       );
 }

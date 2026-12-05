@@ -22,6 +22,7 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
   required List<ExercisePrescription> items,
   required Future<List<BoxingTemplate>> Function() loadTemplates,
   required Future<String?> Function(BoxingTemplate template) saveTemplate,
+  bool clocksUnset = false,
 }) {
   return showModalBottomSheet<BoxingSetupResult>(
     context: context,
@@ -37,6 +38,7 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
           items: items,
           loadTemplates: loadTemplates,
           saveTemplate: saveTemplate,
+          clocksUnset: clocksUnset,
         ),
       ),
     ),
@@ -49,12 +51,14 @@ class _BoxingSetupBody extends StatefulWidget {
     required this.items,
     required this.loadTemplates,
     required this.saveTemplate,
+    required this.clocksUnset,
   });
 
   final BoxingProgram? existing;
   final List<ExercisePrescription> items;
   final Future<List<BoxingTemplate>> Function() loadTemplates;
   final Future<String?> Function(BoxingTemplate template) saveTemplate;
+  final bool clocksUnset;
 
   @override
   State<_BoxingSetupBody> createState() => _BoxingSetupBodyState();
@@ -65,10 +69,14 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
     text: widget.existing == null ? "15" : "${widget.existing!.totalRounds}",
   );
   late final TextEditingController _roundLength = TextEditingController(
-    text: widget.existing == null ? "3:00" : formatBoxingClock(widget.existing!.roundSeconds),
+    text: widget.existing == null
+        ? "3:00"
+        : (widget.clocksUnset ? "" : formatBoxingClock(widget.existing!.roundSeconds)),
   );
   late final TextEditingController _breakLength = TextEditingController(
-    text: widget.existing == null ? "1:00" : formatBoxingClock(widget.existing!.breakSeconds),
+    text: widget.existing == null
+        ? "1:00"
+        : (widget.clocksUnset ? "" : formatBoxingClock(widget.existing!.breakSeconds)),
   );
   late final TextEditingController _templateName = TextEditingController();
   late List<ExercisePrescription> _items = [...widget.items];

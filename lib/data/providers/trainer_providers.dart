@@ -17,6 +17,7 @@ import "../models/meal_def.dart";
 import "../models/nutrition_library_entry.dart";
 import "../models/coupon.dart";
 import "../models/product.dart";
+import "../../core/programs/plan_template.dart";
 import "../models/saved_program.dart";
 import "../models/waitlist_entry.dart";
 import "../models/waiver_doc.dart";
@@ -306,6 +307,24 @@ class ProgramsLibraryNotifier extends Notifier<List<SavedProgram>> {
 }
 
 final programsLibraryProvider = NotifierProvider<ProgramsLibraryNotifier, List<SavedProgram>>(ProgramsLibraryNotifier.new);
+
+/// Structure templates. Empty until the template screen loads them.
+class PlanTemplatesNotifier extends Notifier<List<PlanTemplate>> {
+  @override
+  List<PlanTemplate> build() => const [];
+
+  void setAll(List<PlanTemplate> next) => state = next;
+
+  void upsert(PlanTemplate template) => state = [
+        template,
+        for (final existing in state)
+          if (existing.id != template.id) existing,
+      ];
+
+  void remove(String id) => state = state.where((template) => template.id != id).toList();
+}
+
+final planTemplatesProvider = NotifierProvider<PlanTemplatesNotifier, List<PlanTemplate>>(PlanTemplatesNotifier.new);
 
 /// Reusable nutrition-program templates (ProgramsPanel.jsx's shared library).
 class NutritionLibraryNotifier extends Notifier<List<NutritionLibraryEntry>> {

@@ -10,6 +10,8 @@ class ProgramDay {
     this.suggested = false,
     this.rationale,
     this.boxing,
+    this.boxingPayload,
+    this.boxingClocksUnset = false,
   });
 
   final String id;
@@ -37,19 +39,45 @@ class ProgramDay {
   /// split. Null on every ordinary gym day.
   final BoxingProgram? boxing;
 
-  bool get isBoxingDay => boxing != null;
+  /// The boxing object as stored, including keys this build does not read
+  /// (a later list of round blocks, for example). [boxing] is the round-count
+  /// reading of the same object. Null on a gym day.
+  final Map<String, dynamic>? boxingPayload;
+
+  /// True when the round length and the break were saved blank. The typed
+  /// clocks are then only placeholders so the day still counts as boxing.
+  final bool boxingClocksUnset;
+
+  bool get isBoxingDay => boxing != null || (boxingPayload != null && boxingPayload!.isNotEmpty);
 
   ProgramDay copyWith({
     String? title,
     List<ExercisePrescription>? exercises,
     BoxingProgram? boxing,
     bool clearBoxing = false,
-  }) => ProgramDay(
-        id: id,
-        title: title ?? this.title,
-        exercises: exercises ?? this.exercises,
-        suggested: suggested,
-        rationale: rationale,
-        boxing: clearBoxing ? null : (boxing ?? this.boxing),
-      );
+    bool? boxingClocksUnset,
+    Map<String, dynamic>? boxingPayload,
+  }) {
+    final replacingBoxing = clearBoxing || boxing != null;
+    final Map<String, dynamic>? nextPayload;
+    if (clearBoxing) {
+      nextPayload = null;
+    } else if (boxingPayload != null) {
+      nextPayload = boxingPayload;
+    } else if (boxing != null) {
+      nextPayload = {...?this.boxingPayload, ...boxing.toJson()};
+    } else {
+      nextPayload = this.boxingPayload;
+    }
+    return ProgramDay(
+      id: id,
+      title: title ?? this.title,
+      exercises: exercises ?? this.exercises,
+      suggested: suggested,
+      rationale: rationale,
+      boxing: clearBoxing ? null : (boxing ?? this.boxing),
+      boxingPayload: nextPayload,
+      boxingClocksUnset: clearBoxing ? false : (boxingClocksUnset ?? (replacingBoxing ? false : this.boxingClocksUnset)),
+    );
+  }
 }
