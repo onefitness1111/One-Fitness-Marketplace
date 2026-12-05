@@ -3,6 +3,8 @@ import "dart:ui";
 import "../../data/models/boxing_program.dart";
 import "../../data/models/exercise_prescription.dart";
 import "../../data/models/program_day.dart";
+import "interval_cue.dart";
+import "timer_labels.dart";
 
 /// One work round in order. [programRound] counts across the whole program
 /// ("Round 3 of 15"), not inside the drill.
@@ -84,6 +86,13 @@ class BoxingTimerFrame {
     this.countdownNumber,
     this.drillName,
     this.roundLabel,
+    this.phaseWord = workFallbackLabel,
+    this.upNext = "",
+    this.roundNumber = 1,
+    this.roundCount = 1,
+    this.resting = false,
+    this.cue = IntervalCue.green,
+    this.intervalProgress = 0,
   });
 
   final BoxingFace face;
@@ -105,6 +114,25 @@ class BoxingTimerFrame {
 
   /// "Round 2 of 6", kept above the clock so it stays clear of the drill name.
   final String? roundLabel;
+
+  /// The big word: the drill name, WORK when nothing is named, or REST.
+  final String phaseWord;
+
+  /// "1:00 rest" or "2:15 work", under UP NEXT.
+  final String upNext;
+
+  /// 1-based round the work screen is on. A rest does not use this as a header.
+  final int roundNumber;
+  final int roundCount;
+
+  /// True during the break. Rest is not a round.
+  final bool resting;
+
+  /// Progress-bar color for the work round or the rest. Same rules for both.
+  final IntervalCue cue;
+
+  /// 0 at the start of this work round or this rest, 1 when it is over.
+  final double intervalProgress;
 
   bool get showRing => giant == null;
 }
@@ -212,12 +240,27 @@ class BoxingTimerRun {
 
   BoxingTimerFrame get frame => frameFor(this);
 
-  int get _roundMs => (program?.roundSeconds ?? 1) * 1000;
+  /// The round on screen, counting from 1 across the whole day.
+  int get _programRound {
+    if (steps.isEmpty) return 1;
+    final index = stepIndex.clamp(0, steps.length - 1);
+    final round = steps[index].programRound;
+    return round < 1 ? 1 : round;
+  }
 
-  int get _breakMs => (program?.breakSeconds ?? 0) * 1000;
+  /// Work and rest follow the block that owns the round on screen.
+  int get _roundMs {
+    final seconds = program?.roundSecondsFor(_programRound) ?? program?.roundSeconds ?? 1;
+    return (seconds < 1 ? 1 : seconds) * 1000;
+  }
+
+  int get _breakMs {
+    final seconds = program?.breakSecondsFor(_programRound) ?? program?.breakSeconds ?? 0;
+    return (seconds < 0 ? 0 : seconds) * 1000;
+  }
 
   void _maybeWarn(int before, int after, List<BoxingCue> cues) {
-    final roundSeconds = program?.roundSeconds ?? 0;
+    final roundSeconds = program?.roundSecondsFor(_programRound) ?? program?.roundSeconds ?? 0;
     if (_warned || roundSeconds <= 10) return;
     if (before > 10000 && after <= 10000) {
       _warned = true;
@@ -375,6 +418,33 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
   final clock = run.phase == BoxingPhase.countdown
       ? countdownLabel(run.countdownNumber)
       : formatTimerRemaining(run.remainingMs);
+  final resting = run.phase == BoxingPhase.breakTime;
+  final hasNext = run.stepIndex + 1 < run.steps.length;
+  final nextStep = hasNext ? run.steps[run.stepIndex + 1] : null;
+  final shownRound = resting && nextStep != null ? nextStep.programRound : (step?.programRound ?? 1);
+  final shownTotal = resting && nextStep != null ? nextStep.programTotal : (step?.programTotal ?? run.program?.totalRounds ?? 1);
+  final phaseWord = timerPhaseWord(
+    resting: resting,
+    preferredName: run.program?.blockDrillName(step?.programRound ?? 1),
+    fallbackName: step?.name,
+  );
+  final upNext = resting
+      ? (nextStep == null ? "" : restUpNext(round: nextStep.programRound, drillName: nextStep.name))
+      : workUpNext(
+          hasNext: hasNext,
+          restSeconds: run.program?.breakSecondsFor(step?.programRound ?? 1) ?? 0,
+        );
+  final timed = run.phase == BoxingPhase.work || run.phase == BoxingPhase.breakTime;
+  final cue = run.phase == BoxingPhase.timeUp
+      ? IntervalCue.screen
+      : timed
+          ? intervalCue(totalMs: segment, remainingMs: run.remainingMs)
+          : IntervalCue.green;
+  final progress = run.phase == BoxingPhase.timeUp
+      ? 1.0
+      : timed
+          ? intervalProgress(totalMs: segment, remainingMs: run.remainingMs)
+          : 0.0;
   return BoxingTimerFrame(
     face: face,
     background: backgroundFor(run),
@@ -387,6 +457,13 @@ BoxingTimerFrame frameFor(BoxingTimerRun run) {
     countdownNumber: run.phase == BoxingPhase.countdown ? run.countdownNumber : null,
     drillName: drillName,
     roundLabel: roundLabel,
+    phaseWord: phaseWord,
+    upNext: upNext,
+    roundNumber: shownRound,
+    roundCount: shownTotal < 1 ? 1 : shownTotal,
+    resting: resting,
+    cue: cue,
+    intervalProgress: progress,
   );
 }
 

@@ -1,14 +1,18 @@
 import "dart:async";
-import "dart:math" as math;
 
 import "package:flutter/material.dart";
+import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../../../core/boxing/interval_cue.dart";
 import "../../../core/boxing/boxing_sounds.dart";
 import "../../../core/boxing/boxing_timer_engine.dart";
 import "../../../core/boxing/screen_awake.dart";
 import "../../../core/boxing/shared_rounds.dart";
+import "../../../core/boxing/timer_labels.dart";
+import "../../../core/theme/app_colors.dart";
 import "../../../data/models/boxing_program.dart";
 import "countdown_pop.dart";
+import "round_clock_face.dart";
 
 /// What the shared clock finished. The caller writes each client's history.
 class SharedBoxingTimerResult {
@@ -148,51 +152,57 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
         if (!didPop && !_frozen) _finish(endedEarly: true);
       },
       child: Scaffold(
-        backgroundColor: frame.giant != null ? _countBg : frame.background,
+        backgroundColor: frame.giant != null ? _countBg : (frame.cue.screenRed ? intervalBarRed : const Color(0xFF000000)),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: Column(
               children: [
-                Text(
-                  _phaseLabel(frame),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4,
+                if (frame.giant != null) ...[
+                  Text(
+                    _phaseLabel(frame),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _headline(frame),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    height: 1.1,
-                    fontWeight: FontWeight.w900,
+                  const SizedBox(height: 4),
+                  Text(
+                    _headline(frame),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      height: 1.1,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
-                ),
-                SizedBox(
-                  height: frame.giant != null ? 220 : 148,
-                  child: frame.giant != null
-                      ? CountdownPop(
-                          label: frame.giant!,
-                          paused: frame.paused,
-                          frozen: _frozen,
-                          onBackdrop: (color) {
-                            if (!mounted || _countBg == color) return;
-                            setState(() => _countBg = color);
-                          },
-                        )
-                      : _RoundRing(
-                          fill: frame.fill,
-                          clock: frame.clock,
-                          pulsing: frame.face == BoxingFace.flashRed || frame.face == BoxingFace.flashYellow,
-                        ),
-                ),
+                  SizedBox(
+                    height: 180,
+                    child: CountdownPop(
+                      label: frame.giant!,
+                      paused: frame.paused,
+                      frozen: _frozen,
+                      onBackdrop: (color) {
+                        if (!mounted || _countBg == color) return;
+                        setState(() => _countBg = color);
+                      },
+                    ),
+                  ),
+                ] else
+                  RoundClockFace(
+                    compact: true,
+                    resting: frame.resting,
+                    roundLabel: frame.roundLabel ?? _headline(frame),
+                    phaseWord: _sharedPhaseWord(widget, frame, wide: wide, page: _page, round: _round),
+                    clock: frame.clock,
+                    cue: frame.cue,
+                    progress: frame.intervalProgress,
+                    upNext: _sharedUpNext(frame, widget, page: _page, round: _round),
+                  ),
                 if (frame.paused)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 6),
@@ -233,26 +243,22 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                         ),
                 ),
                 const SizedBox(height: 8),
+                _SharedPause(
+                  label: frame.paused ? "Resume" : "Pause",
+                  onTap: _frozen ? null : () => setState(_run.togglePause),
+                ),
                 Row(
                   children: [
                     Expanded(
-                      child: _TimerButton(
-                        label: frame.paused ? "Resume" : "Pause",
-                        onTap: _frozen ? null : () => setState(_run.togglePause),
+                      child: TextButton(
+                        onPressed: _frozen ? null : _skip,
+                        child: Text("Skip round", style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w700, fontSize: 13)),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Expanded(
-                      child: _TimerButton(
-                        label: "Skip round",
-                        onTap: _frozen ? null : _skip,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _TimerButton(
-                        label: "End session",
-                        onTap: _frozen ? null : () => _finish(endedEarly: true),
+                      child: TextButton(
+                        onPressed: _frozen ? null : () => _finish(endedEarly: true),
+                        child: Text("End session", style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800, fontSize: 13)),
                       ),
                     ),
                   ],
@@ -264,6 +270,26 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
       ),
     );
   }
+}
+
+String _sharedUpNext(BoxingTimerFrame frame, SharedBoxingTimerScreen screen, {required int page, required int round}) {
+  if (!frame.resting) return frame.upNext;
+  if (screen.plans.isEmpty) return frame.upNext;
+  final safePage = page.clamp(0, screen.plans.length - 1);
+  final drill = screen.plans[safePage].drillForRound(round);
+  if (drill == null) return "";
+  return restUpNext(round: round, drillName: drill.name);
+}
+
+String _sharedPhaseWord(SharedBoxingTimerScreen screen, BoxingTimerFrame frame, {required bool wide, required int page, required int round}) {
+  final resting = frame.nextLine != null || frame.face == BoxingFace.breakDim;
+  final safePage = screen.plans.isEmpty ? 0 : page.clamp(0, screen.plans.length - 1);
+  final drill = wide || screen.plans.isEmpty ? null : screen.plans[safePage].drillForRound(round)?.name;
+  return timerPhaseWord(
+    resting: resting,
+    preferredName: screen.program.blockDrillName(round),
+    fallbackName: drill,
+  );
 }
 
 String _phaseLabel(BoxingTimerFrame frame) {
@@ -375,7 +401,7 @@ class _ClientTile extends StatelessWidget {
                       child: _DrillRow(
                         index: index,
                         drill: plan.drills[index],
-                        active: !done && current?.id == plan.drills[index].id,
+                        active: !done && current.id == plan.drills[index].id,
                       ),
                     ),
                 ],
@@ -427,96 +453,32 @@ class _DrillRow extends StatelessWidget {
   }
 }
 
-class _RoundRing extends StatelessWidget {
-  const _RoundRing({required this.fill, required this.clock, required this.pulsing});
-  final double fill;
-  final String clock;
-  final bool pulsing;
+class _SharedPause extends StatelessWidget {
+  const _SharedPause({required this.label, required this.onTap});
 
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final size = math.min(constraints.maxWidth, constraints.maxHeight);
-      return Center(
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: CustomPaint(
-            painter: _RingPainter(fill: fill),
-            child: Center(
-              child: Text(
-                clock,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: pulsing ? 40 : 36,
-                  fontWeight: FontWeight.w900,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  shadows: const [Shadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 4))],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    });
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter({required this.fill});
-  final double fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2 - 8;
-    final track = Paint()
-      ..color = const Color(0x55FFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10;
-    final arc = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(center, radius, track);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -1.5707963267948966,
-      6.283185307179586 * fill.clamp(0.0, 1.0),
-      false,
-      arc,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter oldDelegate) => oldDelegate.fill != fill;
-}
-
-class _TimerButton extends StatelessWidget {
-  const _TimerButton({required this.label, required this.onTap});
   final String label;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0x33000000),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white, width: 1.4),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+    return SizedBox(
+      width: double.infinity,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(28),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(label == "Pause" ? LucideIcons.pause : LucideIcons.play, size: 16, color: Colors.black),
+                const SizedBox(width: 8),
+                Text(label, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800, fontSize: 16)),
+              ],
+            ),
           ),
         ),
       ),

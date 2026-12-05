@@ -303,7 +303,7 @@ void main() {
     await _saveShot(tester, "countdown-pop-gray");
   });
 
-  testWidgets("the drill name sits under the clock on a small and a large phone", (tester) async {
+  testWidgets("the drill name is one line above the clock on a small and a large phone", (tester) async {
     final bytes = File("assets/fonts/BebasNeue-Regular.ttf").readAsBytesSync();
     final loader = FontLoader(bebasNeueFamily)
       ..addFont(Future<ByteData>.value(ByteData.sublistView(Uint8List.fromList(bytes))));
@@ -326,28 +326,31 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       final name = tester.getRect(find.byKey(const Key("round-drill-name")));
-      final clock = tester.getRect(find.text("3:00"));
-      final round = tester.getRect(find.text("Round 1 of 6"));
+      final clock = tester.getRect(find.text("03:00"));
+      final round = tester.getRect(find.text("ROUND 1 OF 6"));
       final client = tester.getRect(find.text("Alex"));
       final controls = tester.getRect(find.text("End session"));
-      expect(name.top, greaterThanOrEqualTo(clock.bottom - 1));
-      expect(name.bottom, lessThanOrEqualTo(controls.top + 1));
-      expect(name.top, greaterThan(client.bottom));
+      expect(round.top, greaterThan(client.bottom));
+      expect(name.top, greaterThan(round.bottom - 1));
+      expect(clock.top, greaterThanOrEqualTo(name.bottom - 1));
+      expect(controls.top, greaterThan(clock.bottom));
       expect(name.overlaps(round), isFalse);
       expect(name.overlaps(clock), isFalse);
       expect(name.overlaps(controls), isFalse);
       final text = tester.widget<Text>(find.byKey(const Key("round-drill-name")));
-      expect(text.maxLines, 2);
+      expect(text.maxLines, 1);
+      expect(text.softWrap, isFalse);
       expect(text.textAlign, TextAlign.center);
       expect(text.style?.fontFamily, bebasNeueFamily);
       expect(text.style?.color, roundDrillNameColor);
+      expect(text.data, drill);
+      expect(text.data!.contains("\n"), isFalse);
+      expect(text.style?.fontSize, lessThanOrEqualTo(drillNameMaxSize));
       if (drill == "Power Punches") {
-        expect(text.style?.fontSize, roundDrillNameSize);
-        expect(text.data, "Power Punches");
+        expect(text.style?.fontSize, greaterThan(40));
       } else {
-        expect(text.style?.fontSize, lessThan(roundDrillNameSize));
+        expect(text.style?.fontSize, lessThan(40));
       }
-      expect(tester.widget<Text>(find.text("Round 1 of 6")).style?.fontSize, 22);
       await _saveShot(tester, fileName);
     }
 
@@ -433,9 +436,9 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text("ONE"), findsWidgets);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text("Round 1 of 6"), findsOneWidget);
+    expect(find.text("ROUND 1 OF 6"), findsOneWidget);
     expect(find.textContaining("Punches"), findsWidgets);
-    expect(find.text("0:20"), findsOneWidget);
+    expect(find.text("00:20"), findsOneWidget);
   });
 
   testWidgets("the training day shows the boxing setup, the rounds, and blocks 7/6", (tester) async {

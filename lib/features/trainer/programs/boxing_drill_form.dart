@@ -4,6 +4,7 @@ import "../../../core/boxing/boxing_drills.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/exercise_def.dart";
+import "../boxing/round_drill_name.dart";
 
 /// Title and description only. Stored the same way as a custom gym exercise.
 class BoxingDrillForm extends StatefulWidget {
@@ -84,6 +85,7 @@ class _BoxingDrillFormState extends State<BoxingDrillForm> {
             label: "Title",
             child: AppField(kind: FieldKind.name, controller: _title, onChanged: (_) => setState(() => _error = null)),
           ),
+          DrillNameCounter(text: _title.text),
           const SizedBox(height: 10),
           FieldLabeled(
             label: "Description",
