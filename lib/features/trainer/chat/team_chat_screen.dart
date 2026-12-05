@@ -1,6 +1,10 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../../../core/chat/live_messages.dart";
+import "../../../core/chat/message_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -93,6 +97,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
   final _scroll = ScrollController();
   Set<ChatChannel> _channels = {...defaultChatChannels};
   bool _sending = false;
+  void Function()? _surfaceReload;
 
   String get _me => SupabaseService.currentUser?.id ?? "";
 
@@ -117,6 +122,11 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
     final ch = widget.initialChannels;
     if (ch != null && ch.isNotEmpty) _channels = {...ch, ChatChannel.inapp};
     _load();
+    _surfaceReload = () {
+      if (mounted) unawaited(_load(quiet: true));
+    };
+    registerMessageSurface(_surfaceReload!);
+    _publishOpenThread();
     try {
       _channel = SupabaseService.client
           .channel("staff_messages_live")
@@ -134,6 +144,9 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
 
   @override
   void dispose() {
+    final reload = _surfaceReload;
+    if (reload != null) unregisterMessageSurface(reload);
+    OpenChatThread.routeKey = null;
     final c = _channel;
     if (c != null) {
       try {
@@ -238,8 +251,14 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
     return t.isEmpty ? null : (t.last["body"] as String?);
   }
 
+  void _publishOpenThread() {
+    final open = _open;
+    OpenChatThread.routeKey = open == null ? null : (open == "market" ? "staff:market" : "staff:$open");
+  }
+
   @override
   Widget build(BuildContext context) {
+    _publishOpenThread();
     if (_loading) return Center(child: CircularProgressIndicator(color: AppColors.gold));
     final key = _open;
     if (key == null) return _list();

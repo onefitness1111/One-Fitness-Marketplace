@@ -46,6 +46,12 @@ class PushService {
   /// would get no indication at all.
   static void Function(Map<String, dynamic> data)? onForegroundMessage;
 
+  /// Rewrites or drops the banner for a push that arrives while the app is
+  /// open. Return null to show nothing (the thread is already on screen, or
+  /// this message was already announced). Return the payload to show.
+  /// When this is null, the payload is shown as it arrived.
+  static Map<String, dynamic>? Function(Map<String, dynamic> data)? adaptForegroundBanner;
+
   /// Whether a received push should be delivered to [onOpenRoute] or
   /// [onForegroundMessage]. Beep Your Coach payloads are ignored while
   /// [kBeepYourCoachEnabled] is off.
@@ -66,8 +72,15 @@ class PushService {
     } else {
       onForegroundMessage?.call(data);
       // The OS shows nothing while the app is in front. A local banner is
-      // what the person taps to open the matching screen.
-      unawaited(LocalPush.present(data));
+      // what the person taps to open the matching screen. Chat can skip
+      // that banner when the thread is already open.
+      final adapt = adaptForegroundBanner;
+      if (adapt == null) {
+        unawaited(LocalPush.present(data));
+      } else {
+        final shown = adapt(data);
+        if (shown != null) unawaited(LocalPush.present(shown));
+      }
     }
   }
 

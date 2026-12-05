@@ -3279,9 +3279,27 @@ class SupabaseService {
   /// needs on load.
   static Future<Map<String, List<CommMessage>>> loadAllMessages() async {
     final rows = await client.from("messages").select(messageSelectColumns).order("created_at");
+    return _messagesByClient(rows as List);
+  }
+
+  /// Messages created at or after [since]. The caller merges by id, so the
+  /// row that shares [since] is not shown twice. Used by the foreground
+  /// timer; a resume still calls [loadAllMessages].
+  static Future<Map<String, List<CommMessage>>> loadMessagesSince(DateTime since) async {
+    final rows = await client
+        .from("messages")
+        .select(messageSelectColumns)
+        .gte("created_at", since.toUtc().toIso8601String())
+        .order("created_at");
+    return _messagesByClient(rows as List);
+  }
+
+  static Future<Map<String, List<CommMessage>>> _messagesByClient(List rows) async {
     final out = <String, List<CommMessage>>{};
-    for (final r in (rows as List).cast<Map<String, dynamic>>()) {
-      (out[r["client_id"] as String] ??= []).add(_messageFromRow(r));
+    for (final r in rows.cast<Map<String, dynamic>>()) {
+      final clientId = r["client_id"] as String?;
+      if (clientId == null || clientId.isEmpty) continue;
+      (out[clientId] ??= []).add(_messageFromRow(r));
     }
     final flat = out.values.expand((list) => list).toList();
     final withLikes = await _attachReactions(flat);

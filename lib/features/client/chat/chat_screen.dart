@@ -1,8 +1,12 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "../../../core/chat/client_recipients.dart";
+import "../../../core/chat/live_messages.dart";
+import "../../../core/chat/message_sync.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -26,6 +30,7 @@ import "../../../data/models/client_record.dart";
 import "../../../data/models/comm_message.dart";
 import "../../../data/models/trainer.dart";
 import "../../../data/providers/client_providers.dart";
+import "../shell/client_shell_state.dart";
 import "../sms/sms_opt_in_prompt.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 
@@ -84,6 +89,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   _ChatView _view = _ChatView.list;
   final Set<String> _pendingIds = {};
   bool _openedFromNotification = false;
+  String? _messageSyncKey;
 
   @override
   void initState() {
@@ -105,6 +111,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   void dispose() {
+    OpenChatThread.shellKey = null;
     _msgController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -364,7 +371,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return ChatEntryGate(child: _buildChat(context));
   }
 
+  void _syncLiveChat(bool showingChat) {
+    final open = showingChat && _view == _ChatView.thread && _recipientId != null;
+    OpenChatThread.shellKey = open ? _recipientId : null;
+    final wantsReload = showingChat && (_view == _ChatView.list || _view == _ChatView.thread);
+    final syncKey = wantsReload ? "${_view.name}|${_recipientId ?? ""}" : "";
+    if (!wantsReload) {
+      _messageSyncKey = null;
+      return;
+    }
+    if (_messageSyncKey == syncKey) return;
+    _messageSyncKey = syncKey;
+    unawaited(requestMessageRefresh());
+  }
+
   Widget _buildChat(BuildContext context) {
+    _syncLiveChat(ref.watch(clientScreenProvider) == "chat");
     if (!_prefsLoaded) {
       return Center(child: Text("Loading your chats…", style: TextStyle(fontSize: 14, color: AppColors.txt)));
     }
