@@ -31,6 +31,7 @@ import "../exercises/exercises_screen.dart";
 import "../memberships/manage_memberships_screen.dart";
 import "../memberships/manage_products_screen.dart";
 import "../memberships/manage_waivers_screen.dart";
+import "../programs/plan_template_page.dart";
 import "../programs/program_library_page.dart";
 import "../payments/collect_payments_screen.dart";
 import "../../../data/providers/coach_permissions_provider.dart";
@@ -84,6 +85,7 @@ List<PortalNavEntry> _trainerWideNav({
   add("exercises", "Exercises", LucideIcons.dumbbell);
   add("equipment", "Equipment Library", LucideIcons.wrench);
   add("challenges", "Challenges", LucideIcons.trophy);
+  add("planTemplates", "Workout templates", LucideIcons.clipboardList);
   if (isOwner) {
     add("builderWorkout", "Build Workout Program", LucideIcons.clipboardList);
     add("builderNutrition", "Build Nutrition Program", LucideIcons.apple);
@@ -145,6 +147,7 @@ const _titles = {
   "equipment": "Equipment Library",
   "builderWorkout": "Build Workout Program",
   "builderNutrition": "Build Nutrition Program",
+  "planTemplates": "Workout templates",
   "support": "Support",
 };
 
@@ -465,6 +468,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                       "equipment" => const EquipmentLibraryScreen(),
                       "builderWorkout" => const ProgramLibraryPage(kind: LibraryKind.workout),
                       "builderNutrition" => const ProgramLibraryPage(kind: LibraryKind.nutrition),
+                      "planTemplates" => const PlanTemplatePage(),
                       // Owner-only. The one Staff page (U7) is also where
                       // the coach approval code is generated, so a stale
                       // mode must never put it in front of a coach.
@@ -641,6 +645,7 @@ class _TrainerDrawer extends ConsumerWidget {
         "builderWorkout",
         true,
       ),
+      const _DrawerEntry(LucideIcons.clipboardList, "Workout templates", "planTemplates", true),
       _DrawerEntry(
         LucideIcons.apple,
         "Build Nutrition Program",
@@ -679,6 +684,7 @@ class _TrainerDrawer extends ConsumerWidget {
       _DrawerEntry(LucideIcons.clipboardList, "Requests", "requests", true),
       _DrawerEntry(LucideIcons.clock, "Waitlist", "waitlist", true),
       _DrawerEntry(LucideIcons.dumbbell, "Exercises", "exercises", true),
+      const _DrawerEntry(LucideIcons.clipboardList, "Workout templates", "planTemplates", true),
       _DrawerEntry(LucideIcons.wrench, "Equipment Library", "equipment", true),
       _DrawerEntry(LucideIcons.trophy, "Challenges", "challenges", true),
       _DrawerEntry(LucideIcons.user, "My Profile", "myprofile", true),

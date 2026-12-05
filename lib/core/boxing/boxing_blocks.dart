@@ -119,6 +119,36 @@ List<BoxingBlock> changeBlockRoundLength(List<BoxingBlock> blocks, int index, in
 List<BoxingBlock> changeBlockRest(List<BoxingBlock> blocks, int index, int steps) =>
     _changeTime(blocks, index, steps, work: false);
 
+/// The stepper on a template block whose length is still blank.
+///
+/// Plus and minus both land on the shortest round and clear the blank.
+/// A block that already has a length uses [changeBlockRoundLength].
+List<BoxingBlock> commitBlockRoundLength(List<BoxingBlock> blocks, int index, int steps) {
+  if (index < 0 || index >= blocks.length) return blocks;
+  final block = blocks[index];
+  if (!block.workUnset) return changeBlockRoundLength(blocks, index, steps);
+  return [
+    for (var i = 0; i < blocks.length; i++)
+      if (i == index)
+        block.copyWith(roundSeconds: boxingMinRoundSeconds, workUnset: false)
+      else
+        blocks[i],
+  ];
+}
+
+/// Plus on a blank rest becomes 0:15. Minus becomes 0:00, which is no rest.
+/// A block that already has a rest uses [changeBlockRest].
+List<BoxingBlock> commitBlockRest(List<BoxingBlock> blocks, int index, int steps) {
+  if (index < 0 || index >= blocks.length) return blocks;
+  final block = blocks[index];
+  if (!block.restUnset) return changeBlockRest(blocks, index, steps);
+  final seconds = steps < 0 ? boxingMinRestSeconds : boxingTimeStepSeconds;
+  return [
+    for (var i = 0; i < blocks.length; i++)
+      if (i == index) block.copyWith(breakSeconds: seconds, restUnset: false) else blocks[i],
+  ];
+}
+
 List<BoxingBlock> _changeTime(List<BoxingBlock> blocks, int index, int steps, {required bool work}) {
   if (index < 0 || index >= blocks.length || steps == 0) return blocks;
   final block = blocks[index];

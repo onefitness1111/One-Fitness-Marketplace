@@ -24,6 +24,7 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
   required List<ExercisePrescription> items,
   required Future<List<BoxingTemplate>> Function() loadTemplates,
   required Future<String?> Function(BoxingTemplate template) saveTemplate,
+  bool clocksUnset = false,
 }) {
   return showModalBottomSheet<BoxingSetupResult>(
     context: context,
@@ -39,6 +40,7 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
           items: items,
           loadTemplates: loadTemplates,
           saveTemplate: saveTemplate,
+          clocksUnset: clocksUnset,
         ),
       ),
     ),
@@ -51,21 +53,21 @@ class _BoxingSetupBody extends StatefulWidget {
     required this.items,
     required this.loadTemplates,
     required this.saveTemplate,
+    required this.clocksUnset,
   });
 
   final BoxingProgram? existing;
   final List<ExercisePrescription> items;
   final Future<List<BoxingTemplate>> Function() loadTemplates;
   final Future<String?> Function(BoxingTemplate template) saveTemplate;
+  final bool clocksUnset;
 
   @override
   State<_BoxingSetupBody> createState() => _BoxingSetupBodyState();
 }
 
 class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
-  late List<BoxingBlock> _blocks = widget.existing == null
-      ? const [BoxingBlock(rounds: 15, roundSeconds: 180, breakSeconds: 60)]
-      : List<BoxingBlock>.of(widget.existing!.effectiveBlocks);
+  late List<BoxingBlock> _blocks = _startingBlocks(widget.existing, widget.clocksUnset);
   late final TextEditingController _templateName = TextEditingController();
   late List<ExercisePrescription> _items = [...widget.items];
   List<BoxingTemplate> _templates = const [];
@@ -99,7 +101,23 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
     super.dispose();
   }
 
+  static List<BoxingBlock> _startingBlocks(BoxingProgram? existing, bool clocksUnset) {
+    if (existing == null) {
+      return const [BoxingBlock(rounds: 15, roundSeconds: 180, breakSeconds: 60)];
+    }
+    final list = List<BoxingBlock>.of(existing.effectiveBlocks);
+    if (!clocksUnset) return list;
+    return [
+      for (final block in list)
+        block.copyWith(roundSeconds: 0, breakSeconds: 0, workUnset: true, restUnset: true),
+    ];
+  }
+
   BoxingProgram? _readProgram() {
+    if (_blocks.any((block) => block.workUnset || block.restUnset)) {
+      setState(() => _error = "Enter the round length and the rest for each block.");
+      return null;
+    }
     final program = BoxingProgram.fromBlocks(_blocks);
     final over = roundsFitMessage(total: program.totalRounds, used: roundsUsed(_items));
     if (over != null) {

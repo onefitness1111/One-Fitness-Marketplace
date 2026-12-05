@@ -18,6 +18,7 @@ class MiniField extends StatelessWidget {
     required this.onChange,
     this.ph,
     this.kind = FieldKind.decimal,
+    this.attention = false,
   });
 
   final String label;
@@ -26,6 +27,9 @@ class MiniField extends StatelessWidget {
   final String? ph;
   final FieldKind kind;
 
+  /// Gold edge when a template left this box blank and it still needs a value.
+  final bool attention;
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -33,7 +37,12 @@ class MiniField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+          style: TextStyle(
+            fontSize: 10,
+            color: attention ? AppColors.gold : AppColors.mute,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
+          ),
         ),
         const SizedBox(height: 3),
         TextField(
@@ -57,8 +66,14 @@ class MiniField extends StatelessWidget {
             fillColor: AppColors.bg,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.line)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.line)),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: attention ? AppColors.gold : AppColors.line, width: attention ? 1.4 : 1),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: attention ? AppColors.gold : AppColors.line, width: attention ? 1.4 : 1),
+            ),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.gold)),
           ),
         ),

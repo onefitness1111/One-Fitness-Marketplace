@@ -19,11 +19,13 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/exercise_rationale.dart";
+import "../../../core/programs/plan_template.dart";
 import "../../../core/programs/program_edit.dart";
 import "../../../core/programs/rationale_queue.dart";
 import "../../../core/widgets/swipe_reveal.dart";
 import "../../../data/providers/program_edit_focus.dart";
 import "boxing_setup_sheet.dart";
+import "plan_template_flow.dart";
 import "exercise_picker_sheet.dart";
 import "exercise_prescription_editor.dart";
 
@@ -49,6 +51,8 @@ Future<String> persistBuiltProgram({
   required bool asNew,
   required String? programId,
   SavedProgram? libraryEntry,
+  String? sourceTemplateId,
+  bool forceNew = false,
 }) async {
   final trainerAuth = ref.read(trainerAuthProvider);
   final isOwner = trainerAuth == "owner";
@@ -85,7 +89,7 @@ Future<String> persistBuiltProgram({
     previousDays: (record?.programDays.isNotEmpty ?? false) ? record!.programDays : days,
     nextDays: days,
     preferredId: asNew ? null : (programId ?? libraryEntry?.id),
-    createNew: asNew,
+    createNew: asNew || forceNew,
     createIfMissing: true,
     publishLibrary: true,
     name: name,
@@ -95,6 +99,7 @@ Future<String> persistBuiltProgram({
     newId: _uid(),
     modifiedAt: now,
     createdAt: now,
+    sourceTemplateId: sourceTemplateId,
   );
   // Saving or activating a program always stores its days on the live split
   // in the same patch as the saved-program list.
@@ -131,7 +136,15 @@ Future<String> persistBuiltProgram({
 /// overflow menu so it is not the button next to Save. When [clientId] is
 /// null (drawer "Build Workout Program") it's a template-only builder.
 class ProgramBuilderScreen extends ConsumerStatefulWidget {
-  const ProgramBuilderScreen({super.key, this.clientId, this.libraryEntry, this.onSaved});
+  const ProgramBuilderScreen({
+    super.key,
+    this.clientId,
+    this.libraryEntry,
+    this.onSaved,
+    this.seedDays,
+    this.seedTemplateId,
+    this.seedName,
+  });
 
   final String? clientId;
 
@@ -143,16 +156,32 @@ class ProgramBuilderScreen extends ConsumerStatefulWidget {
   /// opened this builder can return to its list.
   final VoidCallback? onSaved;
 
+  /// Days copied from a structure template. Used only with [seedTemplateId].
+  /// They stay on this screen until Save, so the client's current program
+  /// is not replaced early.
+  final List<ProgramDay>? seedDays;
+
+  /// Set when this screen was opened with Start from template.
+  final String? seedTemplateId;
+
+  /// Title copied from the template. The coach can change it before saving.
+  final String? seedName;
+
   @override
   ConsumerState<ProgramBuilderScreen> createState() =>
       _ProgramBuilderScreenState();
 }
 
 class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
-  late List<ProgramDay> _days = _initialDays();
+  late List<ProgramDay> _days = widget.seedTemplateId != null
+      ? (widget.seedDays?.toList() ?? <ProgramDay>[])
+      : _initialDays();
   final _programName = TextEditingController();
   String? _saveError;
   bool _committing = false;
+
+  /// Structure template this edit was copied from. Null for an ordinary program.
+  String? _templateOrigin;
 
   /// True when the sheet opened from "Save as new program" rather than Save.
   bool _sheetAsNew = false;
@@ -225,6 +254,26 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       }
     }
     _programName.text = widget.libraryEntry?.name ?? _editingName() ?? "";
+    if (widget.seedTemplateId != null) {
+      _programId = null;
+      _templateOrigin = widget.seedTemplateId;
+      final seeded = widget.seedName?.trim() ?? "";
+      if (seeded.isNotEmpty) _programName.text = seeded;
+    } else {
+      _templateOrigin = _originFromRecord();
+    }
+  }
+
+  String? _originFromRecord() {
+    final clientId = widget.clientId;
+    if (clientId == null) return null;
+    final record = ref.read(trainerClientRecordsProvider)[clientId];
+    if (record == null) return null;
+    return currentProgram(
+      programs: record.savedPrograms,
+      liveDays: record.programDays,
+      preferredId: _programId,
+    )?.sourceTemplateId;
   }
 
   ProgramDay? get _activeDay {
@@ -241,6 +290,12 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   void _saveDays(List<ProgramDay> next, {bool explicitClear = false}) {
     final clientId = widget.clientId;
     if (clientId == null) {
+      setState(() => _days = next);
+      return;
+    }
+    // A template copy is not written onto the client until it has its own
+    // id and the blank times and rest have been filled in.
+    if (_templateOrigin != null && (_programId == null || !templateFill(next).canSave)) {
       setState(() => _days = next);
       return;
     }
@@ -287,7 +342,68 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       setState(() => _saveError = "Give the program a name first.");
       return;
     }
+    if (!_readyToSave()) return;
     await _commit(name: name, asNew: false);
+  }
+
+  bool _readyToSave() {
+    if (_templateOrigin == null) return true;
+    final fill = templateFill(_days);
+    if (fill.canSave) return true;
+    setState(() => _saveError = fill.summary);
+    return false;
+  }
+
+  bool _openField(String? value) =>
+      _templateOrigin != null && (value == null || value.trim().isEmpty);
+
+  bool _needsClock(String? value) => _openField(value);
+
+  bool _blankValue(String? value) => _openField(value);
+
+  String _dayCountLine(ProgramDay day) {
+    final count = day.exercises.length;
+    final noun = day.isBoxingDay ? "item" : "exercise";
+    final plural = count == 1 ? "" : "s";
+    if (!day.isBoxingDay) return "$count $noun$plural";
+    final rounds = day.boxing == null ? "" : " · ${day.boxing!.totalRounds} rounds";
+    final blank = day.boxingClocksUnset ? " · times blank" : "";
+    return "Boxing$rounds · $count $noun$plural$blank";
+  }
+
+  String _boxingSummary(ProgramDay day) {
+    final boxing = day.boxing;
+    final used = roundsUsed(day.exercises);
+    final clocksBlank = day.boxingClocksUnset ||
+        (boxing != null && boxing.blocks.any((block) => block.workUnset || block.restUnset));
+    if (boxing == null || clocksBlank) {
+      final total = boxing == null ? "" : "$used/${boxing.totalRounds} rounds · ";
+      return "${total}Round length and rest still blank";
+    }
+    return "${boxingDayClockLine(boxing)} · $used/${boxing.totalRounds} rounds";
+  }
+
+  Widget _templateBanner() {
+    if (_templateOrigin == null) return const SizedBox.shrink();
+    final text = templateFillBanner(templateFill(_days));
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.bg,
+          border: Border.all(color: AppColors.goldDim),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(text, style: TextStyle(fontSize: 12, color: AppColors.txt, height: 1.4)),
+      ),
+    );
+  }
+
+  Future<void> _saveAsTemplate() async {
+    await saveProgramDaysAsTemplate(context: context, ref: ref, days: _days);
   }
 
   Future<void> _promptSaveAsNew() async {
@@ -309,6 +425,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
     );
     controller.dispose();
     if (!mounted || name == null || name.isEmpty) return;
+    if (!_readyToSave()) return;
     await _commit(name: name, asNew: true);
   }
 
@@ -326,6 +443,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
         asNew: asNew,
         programId: asNew ? null : _programId,
         libraryEntry: asNew ? null : widget.libraryEntry,
+        sourceTemplateId: _templateOrigin,
+        forceNew: !asNew && _templateOrigin != null && _programId == null,
       );
       if (!mounted) return;
       setState(() {
@@ -575,6 +694,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       items: day.exercises,
       loadTemplates: _loadTemplates,
       saveTemplate: _saveTemplate,
+      clocksUnset: day.boxingClocksUnset,
     );
     if (result == null || !mounted) return;
     final current = _activeDay;
@@ -715,6 +835,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(_saveError!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
                     ),
+                  _templateBanner(),
                   const SizedBox(height: 14),
                 ],
                 const SectionLabel("Workout Split"),
@@ -773,9 +894,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                               ),
                                             ),
                                             Text(
-                                              day.boxing == null
-                                                  ? "${day.exercises.length} exercise${day.exercises.length == 1 ? '' : 's'}"
-                                                  : "Boxing · ${day.boxing!.totalRounds} rounds · ${day.exercises.length} item${day.exercises.length == 1 ? '' : 's'}",
+                                              _dayCountLine(day),
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: AppColors.mute,
@@ -884,7 +1003,12 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           tooltip: "More",
                           icon: Icon(LucideIcons.ellipsis, size: 18, color: AppColors.gold),
                           onSelected: (value) {
-                            if (value != "new" || _committing) return;
+                            if (_committing) return;
+                            if (value == "template") {
+                              _saveAsTemplate();
+                              return;
+                            }
+                            if (value != "new") return;
                             if (widget.clientId != null) {
                               _promptSaveAsNew();
                               return;
@@ -894,8 +1018,10 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                               _saving = true;
                             });
                           },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(value: "new", child: Text("Save as new program")),
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(value: "new", child: Text("Save as new program")),
+                            if (widget.clientId != null)
+                              const PopupMenuItem(value: "template", child: Text("Save as template")),
                           ],
                         ),
                         const SizedBox(width: 8),
@@ -1100,19 +1226,26 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                 ],
               ),
             const SizedBox(height: 4),
-            if (activeDay.boxing != null)
+            if (activeDay.isBoxingDay)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  "${boxingDayClockLine(activeDay.boxing!)} · ${roundsUsed(activeDay.exercises)}/${activeDay.boxing!.totalRounds} rounds",
-                  style: TextStyle(fontSize: 13, color: AppColors.mute, fontWeight: FontWeight.w600),
+                  _boxingSummary(activeDay),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: activeDay.boxingClocksUnset ? AppColors.gold : AppColors.mute,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
+            _templateBanner(),
             if (activeDay.exercises.isEmpty)
               HintBox(
-                text: activeDay.boxing == null
+                text: !activeDay.isBoxingDay
                     ? 'No exercises yet for ${activeDay.title}. Tap "Add exercise" to pull from the library.'
-                    : 'No drills yet. Tap "Add exercise" and choose gym exercises or boxing drills. Each one takes some of the ${activeDay.boxing!.totalRounds} rounds.',
+                    : activeDay.boxing == null
+                        ? 'No drills yet. Open Boxing setup to set the rounds, the round length, and the rest.'
+                        : 'No drills yet. Tap "Add exercise" and choose gym exercises or boxing drills. Each one takes some of the ${activeDay.boxing!.totalRounds} rounds.',
               ),
             if (activeDay.exercises.isNotEmpty && widget.clientId != null)
               Padding(
@@ -1360,7 +1493,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           child: MiniField(kind: FieldKind.measure,
                             label: "Weight",
                             value: ex.weight ?? "",
-                            ph: "lbs",
+                            ph: _blankValue(ex.weight) ? "Add weight" : "lbs",
+                            attention: _blankValue(ex.weight),
                             onChange: (v) => _updateItem(
                               ex.id,
                               (e) => e.copyWith(weight: v),
@@ -1376,7 +1510,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           child: MiniField(kind: FieldKind.measure,
                             label: "Time",
                             value: ex.time ?? "",
-                            ph: "30s or 5m",
+                            ph: _needsClock(ex.time) ? "Needed" : "30s or 5m",
+                            attention: _needsClock(ex.time),
                             onChange: (v) =>
                                 _updateItem(ex.id, (e) => e.copyWith(time: v)),
                           ),
@@ -1386,7 +1521,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           child: MiniField(kind: FieldKind.measure,
                             label: "Distance",
                             value: ex.distance ?? "",
-                            ph: "e.g. 1 mi",
+                            ph: _blankValue(ex.distance) ? "Add distance" : "e.g. 1 mi",
+                            attention: _blankValue(ex.distance),
                             onChange: (v) => _updateItem(
                               ex.id,
                               (e) => e.copyWith(distance: v),
@@ -1398,7 +1534,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           child: MiniField(kind: FieldKind.measure,
                             label: "Rest",
                             value: ex.rest ?? "",
-                            ph: "60s or 3m",
+                            ph: _needsClock(ex.rest) ? "Needed" : "60s or 3m",
+                            attention: _needsClock(ex.rest),
                             onChange: (v) =>
                                 _updateItem(ex.id, (e) => e.copyWith(rest: v)),
                           ),
@@ -1524,7 +1661,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        activeDay.boxing == null ? "+ New boxing program" : "Boxing setup",
+                        activeDay.isBoxingDay ? "Boxing setup" : "+ New boxing program",
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),

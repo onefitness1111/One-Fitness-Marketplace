@@ -10,6 +10,8 @@ class BoxingBlock {
     required this.roundSeconds,
     required this.breakSeconds,
     this.drillName,
+    this.workUnset = false,
+    this.restUnset = false,
   });
 
   final int rounds;
@@ -20,18 +22,31 @@ class BoxingBlock {
   /// uses the drill already on the round, or the word WORK.
   final String? drillName;
 
+  /// True when a structure template left the round length blank. A saved
+  /// program never has this set. The stepper shows the blank until the
+  /// coach picks a length.
+  final bool workUnset;
+
+  /// True when a structure template left the rest blank. Zero rest is a
+  /// real choice the coach makes; it is not this flag.
+  final bool restUnset;
+
   BoxingBlock copyWith({
     int? rounds,
     int? roundSeconds,
     int? breakSeconds,
     String? drillName,
     bool keepName = true,
+    bool? workUnset,
+    bool? restUnset,
   }) =>
       BoxingBlock(
         rounds: rounds ?? this.rounds,
         roundSeconds: roundSeconds ?? this.roundSeconds,
         breakSeconds: breakSeconds ?? this.breakSeconds,
         drillName: keepName ? this.drillName : _cleanName(drillName),
+        workUnset: workUnset ?? this.workUnset,
+        restUnset: restUnset ?? this.restUnset,
       );
 
   Map<String, dynamic> toJson() => {
@@ -62,10 +77,12 @@ class BoxingBlock {
       other.rounds == rounds &&
       other.roundSeconds == roundSeconds &&
       other.breakSeconds == breakSeconds &&
-      other.drillName == drillName;
+      other.drillName == drillName &&
+      other.workUnset == workUnset &&
+      other.restUnset == restUnset;
 
   @override
-  int get hashCode => Object.hash(rounds, roundSeconds, breakSeconds, drillName);
+  int get hashCode => Object.hash(rounds, roundSeconds, breakSeconds, drillName, workUnset, restUnset);
 }
 
 String? _cleanName(String? raw) {

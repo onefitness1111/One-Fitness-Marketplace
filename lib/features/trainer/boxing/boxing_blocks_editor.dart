@@ -149,27 +149,29 @@ class _BlockCard extends StatelessWidget {
             onMinus: () => onChanged(changeBlockRounds(blocks, index, -1)),
             onPlus: () => onChanged(changeBlockRounds(blocks, index, 1)),
           ),
-          const _FieldLabel("Round length"),
+          _FieldLabel("Round length", needed: block.workUnset),
           _Stepper(
             id: workId,
-            value: formatBoxingClock(block.roundSeconds),
-            minusEnabled: block.roundSeconds > boxingMinRoundSeconds,
-            plusEnabled: block.roundSeconds < boxingMaxClockSeconds,
+            value: block.workUnset ? "Needed" : formatBoxingClock(block.roundSeconds),
+            needed: block.workUnset,
+            minusEnabled: block.workUnset || block.roundSeconds > boxingMinRoundSeconds,
+            plusEnabled: block.workUnset || block.roundSeconds < boxingMaxClockSeconds,
             minusLabel: "Shorter round",
             plusLabel: "Longer round",
-            onMinus: () => onChanged(changeBlockRoundLength(blocks, index, -1)),
-            onPlus: () => onChanged(changeBlockRoundLength(blocks, index, 1)),
+            onMinus: () => onChanged(commitBlockRoundLength(blocks, index, -1)),
+            onPlus: () => onChanged(commitBlockRoundLength(blocks, index, 1)),
           ),
-          const _FieldLabel("Rest"),
+          _FieldLabel("Rest", needed: block.restUnset),
           _Stepper(
             id: restId,
-            value: formatBoxingClock(block.breakSeconds),
-            minusEnabled: block.breakSeconds > boxingMinRestSeconds,
-            plusEnabled: block.breakSeconds < boxingMaxClockSeconds,
+            value: block.restUnset ? "Needed" : formatBoxingClock(block.breakSeconds),
+            needed: block.restUnset,
+            minusEnabled: block.restUnset || block.breakSeconds > boxingMinRestSeconds,
+            plusEnabled: block.restUnset || block.breakSeconds < boxingMaxClockSeconds,
             minusLabel: "Shorter rest",
             plusLabel: "Longer rest",
-            onMinus: () => onChanged(changeBlockRest(blocks, index, -1)),
-            onPlus: () => onChanged(changeBlockRest(blocks, index, 1)),
+            onMinus: () => onChanged(commitBlockRest(blocks, index, -1)),
+            onPlus: () => onChanged(commitBlockRest(blocks, index, 1)),
           ),
         ],
       ),
@@ -178,9 +180,10 @@ class _BlockCard extends StatelessWidget {
 }
 
 class _FieldLabel extends StatelessWidget {
-  const _FieldLabel(this.text);
+  const _FieldLabel(this.text, {this.needed = false});
 
   final String text;
+  final bool needed;
 
   @override
   Widget build(BuildContext context) {
@@ -189,7 +192,7 @@ class _FieldLabel extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          color: AppColors.mute,
+          color: needed ? AppColors.gold : AppColors.mute,
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
@@ -208,12 +211,14 @@ class _Stepper extends StatelessWidget {
     required this.plusLabel,
     required this.onMinus,
     required this.onPlus,
+    this.needed = false,
   });
 
   final String id;
   final String value;
   final bool minusEnabled;
   final bool plusEnabled;
+  final bool needed;
   final String minusLabel;
   final String plusLabel;
   final VoidCallback onMinus;
@@ -225,7 +230,7 @@ class _Stepper extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.bg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.line),
+        border: Border.all(color: needed ? AppColors.gold : AppColors.line, width: needed ? 1.4 : 1),
       ),
       child: Row(
         children: [
@@ -242,7 +247,7 @@ class _Stepper extends StatelessWidget {
               key: boxingStepperValueKey(id),
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: AppColors.txt,
+                color: needed ? AppColors.gold : AppColors.txt,
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
                 fontFeatures: const [FontFeature.tabularFigures()],
