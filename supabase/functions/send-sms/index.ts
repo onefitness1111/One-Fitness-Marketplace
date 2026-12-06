@@ -3,8 +3,10 @@
 // Proposed replacement. Not deployed until you deploy this function.
 // The previous version let any signed-in person text any number.
 //
-// The number is looked up from the member's profile. A client cannot call
-// this. Replies still land in app chat through the existing Twilio webhook.
+// The number is looked up from the member's profile and sent through the
+// shared sender, so a stored 10-digit number goes out as +1 E.164. A client
+// cannot call this. Replies still land in app chat through the existing
+// Twilio webhook.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { hasSmsConsent } from "../_shared/chatRouting.mjs";
 import { requireCoachPermission } from "../_shared/coachPermissions.ts";
@@ -17,6 +19,8 @@ import {
   memberById,
   requireStaff,
 } from "../_shared/messagingGuard.ts";
+import { sendSmsDetailed } from "../_shared/sendSms.ts";
+import { staffSmsError } from "../_shared/smsOutbound.mjs";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
@@ -58,7 +62,7 @@ serve(async (req) => {
       smsConsentAt: gate?.sms_consent_at,
       smsOptIn: clientRow?.sms_opt_in === true,
     });
-    if (optedOut) throw new Error("That person has opted out of text messages. The app chat still works.");
+    if (optedOut) throw new Error(staffSmsError("opted out"));
     if (!consented) throw new Error("That person hasn't agreed to text messages yet. The app chat still works.");
 
     const supplied = String(body.to ?? "").replace(/\D/g, "");
@@ -70,22 +74,20 @@ serve(async (req) => {
     const sid = Deno.env.get("TWILIO_ACCOUNT_SID");
     const token = Deno.env.get("TWILIO_AUTH_TOKEN");
     const from = Deno.env.get("TWILIO_FROM_NUMBER");
-    if (!sid || !token || !from) throw new Error("SMS isn't set up yet — the gym needs to add its Twilio details.");
+    if (!sid || !token || !from) throw new Error(staffSmsError("not configured"));
 
     await enforceRateLimit(admin, userId, "sms");
 
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${btoa(`${sid}:${token}`)}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ To: member.phone, From: from, Body: text }).toString(),
-    });
-    if (!res.ok) {
-      const detail = await res.text();
-      console.error(`send-sms: Twilio ${res.status}: ${detail}`);
-      throw new Error("The SMS couldn't be sent — check the number and try again.");
+    // Same sender as every other text: 10 digits on file become +1 E.164,
+    // StatusCallback is set when TWILIO_STATUS_CALLBACK_URL is https, and
+    // the result is written to sms_log. Consent was already checked above.
+    // sms_phone_status still runs inside the sender and is not changed here.
+    const result = await sendSmsDetailed(member.phone, text, { kind: "staff" });
+    if (!result.ok) {
+      console.error(
+        `send-sms: refused for ${member.id} (${result.skipped ?? "unknown"}${result.errorCode ? ` ${result.errorCode}` : ""})`,
+      );
+      throw new Error(staffSmsError(result.skipped, result.errorCode));
     }
 
     console.log(`send-sms: ${userId} (${role}) -> ${member.id}`);

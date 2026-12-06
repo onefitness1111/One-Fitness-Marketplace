@@ -16,7 +16,8 @@
 // Delivery reports are opt-in: they are requested only when the secret
 // TWILIO_STATUS_CALLBACK_URL is set (Coach Chris has to okay that first).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { phoneTail, textableNumber, TWILIO_OPTED_OUT, TWILIO_UNDELIVERABLE } from "./phoneRules.mjs";
+import { phoneTail, TWILIO_OPTED_OUT, TWILIO_UNDELIVERABLE } from "./phoneRules.mjs";
+import { smsOutboundFields } from "./smsOutbound.mjs";
 
 export type SmsResult = {
   ok: boolean;
@@ -89,11 +90,17 @@ export async function sendSmsDetailed(to: string, body: string, opts: { kind?: s
   const kind = opts.kind ?? "sms";
   if (!sid || !token || !from || !to) return { ok: false, skipped: "not configured" };
 
-  const e164 = textableNumber(to);
-  if (!e164) {
+  const fields = smsOutboundFields({
+    to,
+    from,
+    body,
+    statusCallback: Deno.env.get("TWILIO_STATUS_CALLBACK_URL") ?? "",
+  });
+  if (!fields) {
     console.log(`sendSms: skipped …${phoneTail(to)} (not a textable number)`);
     return { ok: false, skipped: "invalid number" };
   }
+  const e164 = String(fields.To);
   const status = await phoneStatus(e164);
   if (status.optedOut) {
     console.log(`sendSms: skipped …${phoneTail(e164)} (replied STOP)`);
@@ -104,9 +111,7 @@ export async function sendSmsDetailed(to: string, body: string, opts: { kind?: s
     return { ok: false, skipped: "undeliverable" };
   }
 
-  const params = new URLSearchParams({ To: e164, From: from, Body: body });
-  const callback = (Deno.env.get("TWILIO_STATUS_CALLBACK_URL") ?? "").trim();
-  if (callback.startsWith("https://")) params.set("StatusCallback", callback);
+  const params = new URLSearchParams(fields);
 
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
     method: "POST",
