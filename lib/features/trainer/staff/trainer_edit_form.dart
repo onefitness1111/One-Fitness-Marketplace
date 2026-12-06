@@ -1,8 +1,11 @@
+import "dart:async";
 import "dart:convert";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/supabase/contact_reads.dart";
+import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/domain_labels.dart";
@@ -17,6 +20,10 @@ import "unavailability_section.dart";
 import "../../../core/utils/phone_guard.dart";
 
 const _largeGroupDisciplines = {"hike", "outdoor-hiit"};
+
+/// Shown when profile_contact_for does not come back. Save stays off so the
+/// form does not blame the coach for an empty required field.
+const trainerContactLoadError = "Couldn't load your contact info. Pull to refresh.";
 
 bool _isRegularDiscipline(String d) => !_largeGroupDisciplines.contains(d);
 
@@ -54,11 +61,17 @@ class TrainerEditForm extends StatefulWidget {
     required this.onCancel,
     required this.onSave,
     this.onDelete,
+    this.loadContact,
   });
 
   final Trainer? initial;
   final bool isOwnerEditing; // whether commission rate + delete are shown
   final VoidCallback onCancel;
+
+  /// Contact read for an existing coach whose email or phone is not in
+  /// memory yet. Defaults to profile_contact_for, which answers only for
+  /// that coach or the owner. Tests pass their own.
+  final Future<ProfileContact> Function(String profileId)? loadContact;
 
   /// [password] is only ever non-null on the create-new-trainer path
   /// (`initial == null`) — editing an existing trainer never passes one.
@@ -119,6 +132,59 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
   String _tab = "profile"; // "profile" | "availability"
   _BlockEditRequest? _editingBlock;
   String? _error;
+  bool _contactLoading = false;
+  bool _contactFailed = false;
+
+  bool get _contactMissing =>
+      widget.initial != null && (_email.text.trim().isEmpty || _phone.text.trim().isEmpty);
+
+  bool get _saveBlocked => _contactLoading || _contactFailed;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_contactMissing) {
+      _contactLoading = true;
+      unawaited(_loadMissingContact());
+    }
+  }
+
+  /// Fills a blank email or phone before Save is allowed. A failed read
+  /// keeps Save off and does not report the fields as "required".
+  Future<void> _loadMissingContact() async {
+    final id = widget.initial?.id;
+    if (id == null || id.isEmpty) return;
+    if (!_contactLoading) {
+      setState(() {
+        _contactLoading = true;
+        if (_error == trainerContactLoadError) _error = null;
+      });
+    }
+    try {
+      final load = widget.loadContact ?? SupabaseService.loadProfileContact;
+      final contact = await load(id);
+      if (!mounted) return;
+      setState(() {
+        _contactLoading = false;
+        _contactFailed = false;
+        if (_email.text.trim().isEmpty && (contact.email ?? "").isNotEmpty) {
+          _email.text = contact.email!;
+        }
+        if (_phone.text.trim().isEmpty && (contact.phone ?? "").isNotEmpty) {
+          _phone.text = contact.phone!;
+        }
+        if (_error == trainerContactLoadError) _error = null;
+      });
+    } catch (e) {
+      debugPrint("[TrainerEditForm] profile_contact_for failed: $e");
+      if (!mounted) return;
+      setState(() {
+        _contactLoading = false;
+        _contactFailed = true;
+        _error = trainerContactLoadError;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -169,6 +235,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
   }
 
   void _submit() {
+    if (_saveBlocked) return;
     final name = _name.text.trim();
     final email = _email.text.trim();
     final phone = _phone.text.trim();
@@ -271,7 +338,9 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
         .where((st) => !isRetiredSessionType(st))
         .toList();
 
-    return SingleChildScrollView(
+    final form = SingleChildScrollView(
+      key: const Key("trainer-edit-scroll"),
+      physics: _contactFailed ? const AlwaysScrollableScrollPhysics() : null,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,24 +460,50 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
             ),
           ],
           const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Email *",
-            child: AppField(
-              controller: _email,
-              placeholder: "name@email.com",
-              keyboardType: TextInputType.emailAddress,
-              onChanged: (_) => setState(() => _error = null),
+          if (_contactLoading)
+            Padding(
+              key: const Key("trainer-contact-loading"),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.gold),
+                  ),
+                  const SizedBox(width: 8),
+                  Text("Loading contact info…", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                ],
+              ),
+            )
+          else if (_contactFailed)
+            Text(
+              trainerContactLoadError,
+              key: const Key("trainer-contact-error"),
+              style: TextStyle(color: AppColors.errorText, fontSize: 12, height: 1.4),
+            )
+          else ...[
+            FieldLabeled(
+              label: "Email *",
+              child: AppField(
+                key: const Key("trainer-email"),
+                controller: _email,
+                placeholder: "name@email.com",
+                keyboardType: TextInputType.emailAddress,
+                onChanged: (_) => setState(() => _error = null),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          FieldLabeled(
-            label: "Phone *",
-            child: AppField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              onChanged: (_) => setState(() => _error = null),
+            const SizedBox(height: 10),
+            FieldLabeled(
+              label: "Phone *",
+              child: AppField(
+                key: const Key("trainer-phone"),
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                onChanged: (_) => setState(() => _error = null),
+              ),
             ),
-          ),
+          ],
           // Directly under the contact details, where someone dealing with a
           // locked-out coach will look for it.
           PasswordActions(
@@ -906,7 +1001,8 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
             children: [
               Expanded(
                 child: BtnGold(
-                  onPressed: _submit,
+                  key: const Key("trainer-save"),
+                  onPressed: _saveBlocked ? null : _submit,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -935,6 +1031,12 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
           ],
         ],
       ),
+    );
+    if (!_contactFailed) return form;
+    return RefreshIndicator(
+      color: AppColors.gold,
+      onRefresh: _loadMissingContact,
+      child: form,
     );
   }
 }

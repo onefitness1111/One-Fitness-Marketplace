@@ -110,6 +110,24 @@ void main() {
     expect(kept.referralCommissionPercent, 5);
   });
 
+  test("a directory refresh without contact does not wipe email or phone already on screen", () {
+    final onScreen = Trainer(
+      id: "will",
+      name: legal,
+      coachName: publicTitle,
+      email: email,
+      phone: phone,
+      payoutMode: "perHour",
+      payoutRateCents: 4500,
+    );
+    final fresh = Trainer(id: "will", name: legal, coachName: publicTitle);
+    final kept = trainersKeepingPay([fresh], [onScreen]).single;
+    expect(kept.email, email);
+    expect(kept.phone, phone);
+    expect(kept.payoutMode, "perHour");
+    expect(kept.payoutRateCents, 4500);
+  });
+
   test("the owner staff lines put the legal name above the public title", () {
     final coach = ownerCoach();
     expect(coach.ownerStaffCardName.headline, legal);

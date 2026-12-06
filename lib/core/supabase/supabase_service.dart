@@ -708,6 +708,18 @@ class SupabaseService {
     }
   }
 
+  /// Email and phone for one profile. profile_contact_for answers only for
+  /// the signed-in person or the owner. Throws when that row does not come
+  /// back, so the caller can say the contact did not load.
+  static Future<ProfileContact> loadProfileContact(String profileId) async {
+    final rows = await client.rpc("profile_contact_for", params: {"p_ids": [profileId]});
+    final contact = profileContactFromRows(rows, profileId);
+    if (contact == null) {
+      throw Exception("profile_contact_for returned no row for $profileId");
+    }
+    return contact;
+  }
+
   static Future<void> attachContacts(List<Map<String, dynamic>> profiles) => _attachContacts(profiles);
 
   static Future<void> attachBilling(List<Map<String, dynamic>> clients) => _attachBilling(clients);

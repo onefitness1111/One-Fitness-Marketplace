@@ -240,13 +240,18 @@ class Trainer {
 
   /// Keeps this coach's profile and swaps in pay fields from [source].
   /// Used when a fresh directory load must not wipe rates already on screen.
-  Trainer withPayFrom(Trainer source) => Trainer(
+  /// A blank email or phone is filled from [source], so a refresh that missed
+  /// the contact read does not clear a value already on screen.
+  Trainer withPayFrom(Trainer source) {
+    final nextEmail = (email ?? "").trim().isEmpty && (source.email ?? "").trim().isNotEmpty ? source.email : email;
+    final nextPhone = (phone ?? "").trim().isEmpty && (source.phone ?? "").trim().isNotEmpty ? source.phone : phone;
+    return Trainer(
         id: id,
         name: name,
         title: title,
         photo: photo,
-        phone: phone,
-        email: email,
+        phone: nextPhone,
+        email: nextEmail,
         locationName: locationName,
         locationAddress: locationAddress,
         locations: locations,
@@ -268,6 +273,7 @@ class Trainer {
         firstName: firstName,
         lastName: lastName,
       );
+  }
 
   /// Only availability is routinely replaced in place (the owner creating
   /// a one-off session, a coach editing their week); everything else goes

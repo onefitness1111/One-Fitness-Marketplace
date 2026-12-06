@@ -1366,8 +1366,10 @@ Future<void> _staffBehind(
     final nextRoster = SupabaseService.rosterFromParts(copies, clientRows);
     hold.roster.setAll(nextRoster);
     // The first paint already merged contacts. This refresh keeps pay that
-    // loaded in between, then replaces the coach list so email and phone
-    // stay on the cards.
+    // loaded in between, then replaces the coach list. My Profile and the
+    // Staff editor read email and phone off these trainers; a blank one is
+    // kept from the coach already on screen so a missed contact read cannot
+    // wipe a value the form just loaded.
     final nextTrainers = trainersKeepingPay(
       SupabaseService.trainersFromParts(copies, trainerRows),
       hold.trainers.snapshot(),

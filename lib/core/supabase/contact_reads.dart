@@ -3,6 +3,41 @@
 /// Phone comes back from profile_contact_for. Chat intro and SMS consent
 /// come back from my_messaging_prefs, which only returns the signed-in row.
 
+/// Email and phone for one person, from profile_contact_for.
+///
+/// Either value may be null when that person has not entered it. A missing
+/// row is not this object — the caller did not get a contact for that id.
+class ProfileContact {
+  const ProfileContact({this.email, this.phone});
+
+  final String? email;
+  final String? phone;
+}
+
+String? _contactText(dynamic value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+/// The contact row for [id], or null when this read did not include them.
+ProfileContact? profileContactFromRows(dynamic rows, String id) {
+  final list = rows is List
+      ? rows
+      : rows is Map
+          ? [rows]
+          : const [];
+  for (final raw in list) {
+    if (raw is! Map) continue;
+    if (raw["id"]?.toString() != id) continue;
+    return ProfileContact(
+      email: _contactText(raw["email"]),
+      phone: _contactText(raw["phone"]),
+    );
+  }
+  return null;
+}
+
 String? phoneFromContactRows(dynamic rows) {
   final row = firstRpcRow(rows);
   final phone = row?["phone"];
