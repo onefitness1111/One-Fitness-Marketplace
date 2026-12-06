@@ -379,6 +379,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
             ];
             final isNew = !t.reviewedByOwner;
             final open = _openId == t.id;
+            final cardName = t.ownerStaffCardName;
             return AppCard(
               onTap: () {
                 setState(() => _openId = open ? null : t.id);
@@ -389,7 +390,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                 children: [
                   Row(
                     children: [
-                      Avatar(src: t.photo, name: t.name, size: 36),
+                      Avatar(src: t.photo, name: cardName.headline, size: 36),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -397,7 +398,14 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                           children: [
                             Row(
                               children: [
-                                Flexible(child: Text(t.displayTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14), overflow: TextOverflow.ellipsis)),
+                                Flexible(
+                                  child: Text(
+                                    cardName.headline,
+                                    key: Key("staff-coach-name-${t.id}"),
+                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                                 if (isNew) ...[
                                   const SizedBox(width: 6),
                                   Container(
@@ -408,11 +416,13 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                                 ],
                               ],
                             ),
-                            // The coach's title, set in the same weight and
-                            // colour as the name so the two read as one
-                            // identity — "Muhammad afnan / Coach".
-                            if ((t.title ?? "").trim().isNotEmpty)
-                              Text(t.title!.trim(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14), overflow: TextOverflow.ellipsis),
+                            if (cardName.publicTitle != null)
+                              Text(
+                                cardName.publicTitle!,
+                                key: Key("staff-coach-title-${t.id}"),
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppColors.mute),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             Text("${myRoster.length} client${myRoster.length == 1 ? '' : 's'}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
                           ],
                         ),

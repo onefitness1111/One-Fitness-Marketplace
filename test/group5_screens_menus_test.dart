@@ -235,7 +235,7 @@ void main() {
       expect(find.byKey(const Key("staff-add-trainer")), findsOneWidget);
 
       final coach = c.read(trainersProvider).first;
-      await tester.tap(find.text(coach.displayTitle).first);
+      await tester.tap(find.byKey(Key("staff-coach-name-${coach.id}")));
       await tester.pumpAndSettle();
       expect(find.text("Remove coach"), findsOneWidget);
       expect(find.textContaining("Coach Merit Badges"), findsOneWidget);

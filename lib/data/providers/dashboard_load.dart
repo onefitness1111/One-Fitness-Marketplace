@@ -39,18 +39,29 @@ int coldLaunchWaves({required bool bootstrapRpc}) => bootstrapRpc ? 1 : 2;
 ///
 /// A client needs one parallel round (their row, the booking window, plans).
 /// A coach or the owner needs a second round because client and trainer rows
-/// are filtered by ids from the directory. Contacts, billing, and program
-/// blobs are not counted: they do not hold the dashboard.
+/// are filtered by ids from the directory. That same round also waits for
+/// profile_contact_for, started in parallel, so the owner Staff page can
+/// paint email and phone. Billing and program blobs still do not hold
+/// the dashboard.
 int blockingSignInRounds(String role) => role == "client" ? 1 : 2;
 
 /// Reads that must finish before the dashboard is shown.
 Set<String> blockingSignInReads(String role) {
   if (role == "client") return const {"clients", "bookings", "membership_plans"};
-  return const {"profile_directory", "bookings", "clients", "trainers", "membership_plans"};
+  return const {
+    "profile_directory",
+    "bookings",
+    "clients",
+    "trainers",
+    "membership_plans",
+    "profile_contact_for",
+  };
 }
 
 /// Started beside the blocking reads, or just after the dashboard is up.
-/// None of these are allowed to delay navigation.
+/// None of these are allowed to delay navigation. A client's contact read
+/// stays here. Staff contacts are in [blockingSignInReads] so the first
+/// Staff paint has email and phone.
 Set<String> backgroundSignInReads(String role) {
   if (role == "client") {
     return const {
@@ -64,7 +75,6 @@ Set<String> backgroundSignInReads(String role) {
     };
   }
   return const {
-    "profile_contact_for",
     "client_records_programs",
     "waiver_docs",
     "platform_settings",
