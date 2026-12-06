@@ -164,6 +164,28 @@ class TrainerUnavailability {
   }
 }
 
+/// The two lines on the owner Staff card.
+///
+/// [headline] is the legal name when the owner can see one. [publicTitle]
+/// is the public coach title under it, and only when that title adds a
+/// different name. Clients and other coaches never read this.
+class OwnerStaffCardName {
+  const OwnerStaffCardName({required this.headline, this.publicTitle});
+
+  final String headline;
+  final String? publicTitle;
+}
+
+/// Profile fields come from [fresh]. Pay fields stay with the coach already
+/// on screen, so a contact refresh does not wipe rates that have loaded.
+List<Trainer> trainersKeepingPay(List<Trainer> fresh, Iterable<Trainer> loaded) {
+  final previous = {for (final t in loaded) t.id: t};
+  return [
+    for (final t in fresh)
+      if (previous[t.id] == null) t else t.withPayFrom(previous[t.id]!),
+  ];
+}
+
 /// Mirrors a trainer/coach record (App.jsx `trainers`) — trimmed to the
 /// fields the client-facing Chat and Booking screens need.
 class Trainer {
@@ -218,13 +240,18 @@ class Trainer {
 
   /// Keeps this coach's profile and swaps in pay fields from [source].
   /// Used when a fresh directory load must not wipe rates already on screen.
-  Trainer withPayFrom(Trainer source) => Trainer(
+  /// A blank email or phone is filled from [source], so a refresh that missed
+  /// the contact read does not clear a value already on screen.
+  Trainer withPayFrom(Trainer source) {
+    final nextEmail = (email ?? "").trim().isEmpty && (source.email ?? "").trim().isNotEmpty ? source.email : email;
+    final nextPhone = (phone ?? "").trim().isEmpty && (source.phone ?? "").trim().isNotEmpty ? source.phone : phone;
+    return Trainer(
         id: id,
         name: name,
         title: title,
         photo: photo,
-        phone: phone,
-        email: email,
+        phone: nextPhone,
+        email: nextEmail,
         locationName: locationName,
         locationAddress: locationAddress,
         locations: locations,
@@ -246,6 +273,7 @@ class Trainer {
         firstName: firstName,
         lastName: lastName,
       );
+  }
 
   /// Only availability is routinely replaced in place (the owner creating
   /// a one-off session, a coach editing their week); everything else goes
@@ -315,6 +343,31 @@ class Trainer {
       if (second.isNotEmpty) second,
     ];
     return parts.join(" · ");
+  }
+
+  /// Owner Staff card. Legal name on the first line, public title under it.
+  ///
+  /// A blank legal name falls back to the public coach title, then the older
+  /// title field. The generic "your coach" fallback is not repeated under a
+  /// real name. Clients keep using [displayTitle] and never this.
+  OwnerStaffCardName get ownerStaffCardName {
+    final legal = name.trim();
+    final chosen = (coachName ?? "").trim();
+    final legacy = (title ?? "").trim();
+    final generic = coachPublicName();
+    final realPublic = chosen.isNotEmpty && chosen != generic ? chosen : "";
+    final titled = realPublic.isNotEmpty
+        ? realPublic
+        : (legacy.isNotEmpty && legacy != generic ? legacy : "");
+    if (legal.isNotEmpty) {
+      return OwnerStaffCardName(
+        headline: legal,
+        publicTitle: titled.isNotEmpty && titled != legal ? titled : null,
+      );
+    }
+    if (titled.isNotEmpty) return OwnerStaffCardName(headline: titled);
+    final fallback = displayTitle.trim();
+    return OwnerStaffCardName(headline: fallback.isEmpty ? generic : fallback);
   }
   final String? locationAddress;
 

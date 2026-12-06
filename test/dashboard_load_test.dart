@@ -52,7 +52,7 @@ void main() {
     expect(blockingSignInRounds("owner"), 2);
   });
 
-  test("the sign-in button does not wait on the duplicate directory, contacts, or program blobs", () {
+  test("the sign-in button does not wait on the duplicate directory, billing, or program blobs", () {
     final client = blockingSignInReads("client");
     expect(client.contains("profile_directory"), isFalse);
     expect(client.contains("profile_contact_for"), isFalse);
@@ -64,8 +64,15 @@ void main() {
 
     final staff = blockingSignInReads("coach");
     expect(staff.contains("profile_directory"), isTrue);
-    expect(staff.contains("profile_contact_for"), isFalse);
-    expect(backgroundSignInReads("owner").contains("profile_contact_for"), isTrue);
+    // Staff waits on contacts in the same second round, so the owner Staff
+    // page can paint email and phone. It is not an extra round, and it is
+    // not a background read anymore.
+    expect(staff.contains("profile_contact_for"), isTrue);
+    expect(blockingSignInReads("owner"), contains("profile_contact_for"));
+    expect(blockingSignInRounds("owner"), 2);
+    expect(backgroundSignInReads("owner").contains("profile_contact_for"), isFalse);
+    expect(backgroundSignInReads("owner").contains("client_billing_for"), isTrue);
+    expect(staff.contains("client_billing_for"), isFalse);
     expect(backgroundSignInReads("coach").contains("client_records_programs"), isTrue);
   });
 

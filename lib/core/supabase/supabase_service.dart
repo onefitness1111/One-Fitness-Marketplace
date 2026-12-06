@@ -1,6 +1,6 @@
 import "dart:convert";
 import "dart:typed_data";
-import "package:flutter/foundation.dart" show kIsWeb;
+import "package:flutter/foundation.dart" show debugPrint, kIsWeb;
 import "package:http/http.dart" as http;
 import "package:supabase_flutter/supabase_flutter.dart";
 import "../auth/password_rules.dart";
@@ -675,11 +675,49 @@ class SupabaseService {
     try {
       final rows = await client.rpc(name, params: params);
       return rows is List ? rows : const [];
-    } catch (e) {
-      // ignore: avoid_print
-      print("[SupabaseService] $name unavailable: $e");
+    } catch (e, st) {
+      // The screen still paints. Email and phone stay blank when the
+      // contact read is the call that failed.
+      debugPrint("[SupabaseService] $name unavailable: $e");
+      if (name == "profile_contact_for") {
+        LaunchQueryLog.note("profile_contact_for failed; email and phone stay blank. $e");
+        debugPrint("[SupabaseService] profile_contact_for $st");
+      }
       return const [];
     }
+  }
+
+  /// Copies email and phone from profile_contact_for rows onto [profiles].
+  ///
+  /// A missing row is left untouched. The RPC only returns a person to
+  /// themselves or the owner, so this never fills in anyone else.
+  static void mergeProfileContacts(
+    List<Map<String, dynamic>> profiles,
+    List<dynamic> contactRows,
+  ) {
+    final byId = <String, Map<String, dynamic>>{
+      for (final raw in contactRows)
+        if (raw is Map && raw["id"] is String)
+          raw["id"] as String: Map<String, dynamic>.from(raw),
+    };
+    for (final p in profiles) {
+      final extra = byId[p["id"]];
+      if (extra == null) continue;
+      p["email"] = extra["email"];
+      p["phone"] = extra["phone"];
+    }
+  }
+
+  /// Email and phone for one profile. profile_contact_for answers only for
+  /// the signed-in person or the owner. Throws when that row does not come
+  /// back, so the caller can say the contact did not load.
+  static Future<ProfileContact> loadProfileContact(String profileId) async {
+    final rows = await client.rpc("profile_contact_for", params: {"p_ids": [profileId]});
+    final contact = profileContactFromRows(rows, profileId);
+    if (contact == null) {
+      throw Exception("profile_contact_for returned no row for $profileId");
+    }
+    return contact;
   }
 
   static Future<void> attachContacts(List<Map<String, dynamic>> profiles) => _attachContacts(profiles);
@@ -690,16 +728,7 @@ class SupabaseService {
     if (profiles.isEmpty) return;
     final ids = [for (final p in profiles) p["id"]].whereType<String>().toList();
     final rows = await _rpcList("profile_contact_for", {"p_ids": ids});
-    final byId = <String, Map<String, dynamic>>{
-      for (final raw in rows)
-        if (raw is Map && raw["id"] is String) raw["id"] as String: raw.cast<String, dynamic>(),
-    };
-    for (final p in profiles) {
-      final extra = byId[p["id"]];
-      if (extra == null) continue;
-      p["email"] = extra["email"];
-      p["phone"] = extra["phone"];
-    }
+    mergeProfileContacts(profiles, rows);
   }
 
   static Future<void> _attachBilling(List<Map<String, dynamic>> clients) async {

@@ -414,7 +414,7 @@ void main() {
       c.read(coachPermissionsProvider.notifier).setAll({});
       final first = c.read(trainersProvider).first;
       expect(find.byKey(Key("perm-section-${first.id}")), findsNothing, reason: "closed until tapped");
-      await tester.tap(find.text(first.displayTitle).first);
+      await tester.tap(find.byKey(Key("staff-coach-name-${first.id}")));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.byKey(Key("perm-section-${first.id}")), 200, scrollable: find.byType(Scrollable).first);
       expect(find.byKey(Key("perm-section-${first.id}")), findsOneWidget);

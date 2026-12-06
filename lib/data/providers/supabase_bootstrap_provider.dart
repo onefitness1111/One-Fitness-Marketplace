@@ -1149,6 +1149,9 @@ Future<void> _openStaff({
       if (p["role"] == "coach" && p["id"] is String) p["id"] as String,
   ];
   // Bookings and plans have been in flight since the directory started.
+  // Contacts start with the row reads so the first paint already has email
+  // and phone. The RPC still returns a row only to that person or the owner.
+  final contactCopies = [for (final p in directory) Map<String, dynamic>.from(p)];
   final rows = await Future.wait<List<Map<String, dynamic>>>([
     _timed(
       "client-rows",
@@ -1160,6 +1163,11 @@ Future<void> _openStaff({
       SupabaseService.fetchTrainerRows(coachIds, columns: dashboardTrainerColumns),
       <Map<String, dynamic>>[],
     ),
+    _timed(
+      "profile_contact_for",
+      SupabaseService.attachContacts(contactCopies).then((_) => contactCopies),
+      contactCopies,
+    ),
   ]);
   final bookingRows = await bookingF;
   final planRows = await planF;
@@ -1167,8 +1175,9 @@ Future<void> _openStaff({
   if (generation != _loadGeneration) return;
   final clientRows = rows[0];
   final trainerRows = rows[1];
-  final roster = SupabaseService.rosterFromParts(directory, clientRows);
-  final trainers = SupabaseService.trainersFromParts(directory, trainerRows);
+  final withContacts = rows[2];
+  final roster = SupabaseService.rosterFromParts(withContacts, clientRows);
+  final trainers = SupabaseService.trainersFromParts(withContacts, trainerRows);
   final bookings = SupabaseService.bookingsFromRows(bookingRows);
   final plans = SupabaseService.plansFromRows(planRows);
   final settings = SupabaseService.settingsFromJson(settingsJson);
@@ -1200,7 +1209,7 @@ Future<void> _openStaff({
   _applyWhenReady(hold, generation, settingsF, waiverF);
   _rememberScreen(
     userId: userId,
-    directory: directory,
+    directory: withContacts,
     clientRows: clientRows,
     trainerRows: trainerRows,
     bookingRows: bookingRows,
@@ -1211,7 +1220,7 @@ Future<void> _openStaff({
     settings: settingsJson,
     isClient: false,
   );
-  unawaited(_staffBehind(hold, generation, userId, directory, clientRows, trainerRows, bookingRows, planRows, settingsJson, roster, trainers, bookings));
+  unawaited(_staffBehind(hold, generation, userId, withContacts, clientRows, trainerRows, bookingRows, planRows, settingsJson, roster, bookings));
   _loadExtras(hold, generation, userId);
   // The owner used to download the rest of the gym before the home screen
   // could open. It still starts now, after the schedule is visible.
@@ -1220,7 +1229,7 @@ Future<void> _openStaff({
     _startDeferred(hold, generation, null);
   }
   unawaited(prefetchNetworkImages(_aboveFoldPhotos(
-    profile: profile,
+    profile: SupabaseService.sessionProfileIn(withContacts) ?? profile,
     roster: roster,
     trainers: trainers,
     bookings: bookings,
@@ -1346,7 +1355,6 @@ Future<void> _staffBehind(
   List<Map<String, dynamic>> planRows,
   Map<String, dynamic>? settingsJson,
   List<ClientInfo> roster,
-  List<Trainer> trainers,
   List<Booking> bookings,
 ) async {
   try {
@@ -1357,6 +1365,17 @@ Future<void> _staffBehind(
     if (generation != _loadGeneration) return;
     final nextRoster = SupabaseService.rosterFromParts(copies, clientRows);
     hold.roster.setAll(nextRoster);
+    // The first paint already merged contacts. This refresh keeps pay that
+    // loaded in between, then replaces the coach list. My Profile and the
+    // Staff editor read email and phone off these trainers; a blank one is
+    // kept from the coach already on screen so a missed contact read cannot
+    // wipe a value the form just loaded.
+    final nextTrainers = trainersKeepingPay(
+      SupabaseService.trainersFromParts(copies, trainerRows),
+      hold.trainers.snapshot(),
+    );
+    hold.paintedTrainers = nextTrainers;
+    hold.trainers.setAll(nextTrainers);
     final recordRows = await _timed(
       "program-records",
       SupabaseService.fetchRecordRowsOffMain(staffDetailRecordColumns),
@@ -1382,7 +1401,7 @@ Future<void> _staffBehind(
     unawaited(prefetchNetworkImages(_aboveFoldPhotos(
       profile: SupabaseService.sessionProfileIn(copies),
       roster: nextRoster,
-      trainers: trainers,
+      trainers: nextTrainers,
       bookings: bookings,
     )));
   } catch (e) {
@@ -1763,11 +1782,7 @@ void _paint(
 }) {
   var next = trainers;
   if (keepPay && hold.pay.ready) {
-    final previous = {for (final t in hold.trainers.snapshot()) t.id: t};
-    next = [
-      for (final t in trainers)
-        if (previous[t.id] == null) t else t.withPayFrom(previous[t.id]!),
-    ];
+    next = trainersKeepingPay(trainers, hold.trainers.snapshot());
   }
   hold.paintedTrainers = next;
   hold.roster.setAll(roster);
@@ -2214,8 +2229,16 @@ Future<void> _loadPay(_Hold hold, int generation) async {
   }
   _payGeneration = generation;
   try {
-    final updated = await SupabaseService.attachTrainerPay(hold.paintedTrainers);
+    final paid = await SupabaseService.attachTrainerPay(hold.paintedTrainers);
     if (generation != _loadGeneration) return;
+    // Contacts can land while this read is in flight. Keep the names,
+    // email, and phone now on screen, and take pay from this read.
+    final latest = hold.paintedTrainers;
+    final payById = {for (final t in paid) t.id: t};
+    final updated = [
+      for (final t in latest)
+        if (payById[t.id] == null) t else t.withPayFrom(payById[t.id]!),
+    ];
     hold.paintedTrainers = updated;
     hold.trainers.setAll(updated);
     hold.markPay(true);
