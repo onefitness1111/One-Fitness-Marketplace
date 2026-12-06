@@ -31,6 +31,13 @@ String staffLabel(Map<String, dynamic>? p) {
   return name;
 }
 
+/// Snackbar when the SMS chip fails. The in-app message is already saved.
+String staffTextSendError(Object error) {
+  final reason = error.toString().replaceFirst("Exception: ", "").trim();
+  if (reason.isEmpty) return "Text didn't send.";
+  return "Text didn't send: $reason";
+}
+
 /// People offered when starting a new staff chat.
 ///
 /// A coach keeps the business contact and other coaches. They do not get a
@@ -233,7 +240,14 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
           ).catchError((Object e) {});
         }
         if (!toMarket && chosen.contains(ChatChannel.sms)) {
-          SupabaseService.sendSms(profileId: t["id"] as String, text: "$myName: $body").catchError((Object e) {});
+          // The in-app message is already saved above. A failed text should
+          // say why, and must not remove that message.
+          SupabaseService.sendSms(profileId: t["id"] as String, text: "$myName: $body").catchError((Object e) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(staffTextSendError(e))),
+            );
+          });
         }
       }
       await _load(quiet: true);
