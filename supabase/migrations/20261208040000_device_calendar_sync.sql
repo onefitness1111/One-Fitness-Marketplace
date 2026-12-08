@@ -118,13 +118,38 @@ create trigger profiles_guard_device_calendar_sync
   for each row
   execute function public.profiles_guard_device_calendar_sync();
 
+-- anon already has table-level UPDATE on profiles. That privilege covers
+-- every column, so has_column_privilege reports UPDATE on this new flag
+-- even though this file never granted the column. Row rules still stop
+-- anon from changing a row. This revoke removes a column grant only. It
+-- does not take away anon's table-level UPDATE, or any other grant.
+revoke select (device_calendar_sync, device_calendar_sync_updated_at),
+       update (device_calendar_sync, device_calendar_sync_updated_at)
+  on table public.profiles
+  from anon;
+
 -- Fail this file if it opened a contact column, or if the new flag is
--- missing for a signed-in user. anon never receives it.
+-- missing for a signed-in user. The anon check looks at pg_attribute.attacl,
+-- which is an explicit column grant. information_schema.column_privileges
+-- also lists table-level UPDATE, so it cannot tell those apart.
 do $check$
+declare
+  anon_column_grant text;
 begin
-  if has_column_privilege('anon', 'public.profiles'::regclass, 'device_calendar_sync', 'SELECT')
-     or has_column_privilege('anon', 'public.profiles'::regclass, 'device_calendar_sync', 'UPDATE') then
-    raise exception 'anon must not read or write device_calendar_sync';
+  select string_agg(a.attname || ' ' || acl.privilege_type, ', ' order by a.attname, acl.privilege_type)
+    into anon_column_grant
+  from pg_attribute a
+  join pg_class c on c.oid = a.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(a.attacl) acl
+  join pg_roles r on r.oid = acl.grantee
+  where n.nspname = 'public'
+    and c.relname = 'profiles'
+    and a.attname in ('device_calendar_sync', 'device_calendar_sync_updated_at')
+    and r.rolname = 'anon'
+    and acl.privilege_type in ('SELECT', 'UPDATE');
+  if anon_column_grant is not null then
+    raise exception 'anon must not have a column grant on device_calendar_sync: %', anon_column_grant;
   end if;
   if not has_column_privilege('authenticated', 'public.profiles'::regclass, 'device_calendar_sync', 'SELECT') then
     raise exception 'device_calendar_sync must be readable by the signed-in user';
