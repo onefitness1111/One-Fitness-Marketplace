@@ -42,6 +42,7 @@ import "../../../data/providers/trainer_providers.dart";
 import "../../client/booking/date_strip.dart";
 import "../../shared/session_logger_view.dart";
 import "attention_group_section.dart";
+import "needs_attention_section.dart";
 import "live_workouts_card.dart";
 import "../beep/coach_beep_alerts.dart";
 import "../../../core/widgets/session_timer.dart";
@@ -49,8 +50,9 @@ import "../shell/trainer_shell_state.dart";
 import "../../../core/utils/chat_channels.dart";
 
 /// Mirrors TrainerHome.jsx — the coach/owner dashboard: greeting header,
-/// owner-only stat row, collapsible "Needs Attention" groups, a collapsible day calendar,
-/// and that day's sessions grouped by time with inline attendance actions.
+/// owner-only stat row, a collapsible Needs Attention section (each group
+/// still opens on its own), a collapsible day calendar, and that day's
+/// sessions grouped by time with inline attendance actions.
 /// "Start Session" runs the same SessionLoggerView a client uses to log
 /// their own session (see workout_tab.dart) — picking a client first if
 /// the slot has more than one, then logging on their behalf
@@ -750,56 +752,58 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 ],
               ),
             )),
-          stag(const SectionLabel("Needs Attention")),
-          if (!detailsReady)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Skeleton(height: 14, width: 160),
-                  SizedBox(height: 8),
-                  Skeleton(height: 52),
-                  SizedBox(height: 8),
-                  Skeleton(height: 52),
-                ],
-              ),
-            )
-          else if (needsAttention.isEmpty)
-            const HintBox(text: "Nothing needs your attention right now ✓", bordered: false)
-          else
-            KeyedSubtree(
-              key: const Key("needs-attention-groups"),
-              child: _AttentionColumns(
-                wide: wide,
-                children: [
-                  for (final entry in grouped.entries)
-                    AttentionGroupSection(
-                      key: ValueKey(entry.key),
-                      label: entry.key,
-                      items: entry.value,
-                      roster: roster,
-                      onOpen: (item, client) {
-                        if (item.bookingId != null) {
-                          setState(() {
-                            _viewDate = item.date!;
-                            _calendarOpen = true;
-                          });
-                        } else {
-                          if (item.key == "coach-code-used") {
-                            ref.read(trainerRosterProvider.notifier).update(
-                                  client.id,
-                                  (info) => info.copyWith(coachCodeAlertSeen: true),
-                                );
-                            SupabaseService.markCoachCodeAlertSeen(client.id).catchError((Object _) {});
-                          }
-                          openClient(client.id);
-                        }
-                      },
+          NeedsAttentionSection(
+            userId: trainerAuth,
+            count: detailsReady ? needsAttention.length : null,
+            child: !detailsReady
+                ? const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Skeleton(height: 14, width: 160),
+                        SizedBox(height: 8),
+                        Skeleton(height: 52),
+                        SizedBox(height: 8),
+                        Skeleton(height: 52),
+                      ],
                     ),
-                ],
-              ),
-            ),
+                  )
+                : needsAttention.isEmpty
+                    ? const HintBox(text: "Nothing needs your attention right now ✓", bordered: false)
+                    : KeyedSubtree(
+                        key: const Key("needs-attention-groups"),
+                        child: _AttentionColumns(
+                          wide: wide,
+                          children: [
+                            for (final entry in grouped.entries)
+                              AttentionGroupSection(
+                                key: ValueKey(entry.key),
+                                label: entry.key,
+                                items: entry.value,
+                                roster: roster,
+                                onOpen: (item, client) {
+                                  if (item.bookingId != null) {
+                                    setState(() {
+                                      _viewDate = item.date!;
+                                      _calendarOpen = true;
+                                    });
+                                  } else {
+                                    if (item.key == "coach-code-used") {
+                                      ref.read(trainerRosterProvider.notifier).update(
+                                            client.id,
+                                            (info) => info.copyWith(coachCodeAlertSeen: true),
+                                          );
+                                      SupabaseService.markCoachCodeAlertSeen(client.id).catchError((Object _) {});
+                                    }
+                                    openClient(client.id);
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+          ),
           TapHighlight(
             onTap: () => setState(() => _calendarOpen = !_calendarOpen),
             child: Container(

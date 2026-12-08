@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../../../core/motion/motion.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/attention_utils.dart";
 import "../../../core/utils/date_utils.dart";
@@ -11,9 +12,9 @@ import "../../../data/models/client_info.dart";
 ///
 /// The header shows the group's label, the client count, and a chevron.
 /// It starts collapsed. Tapping the header opens that group only; a second
-/// tap closes it. The open/closed choice lives on this widget, so it lasts
-/// for the current visit and starts closed again the next time the screen
-/// is created.
+/// tap closes it. The list and the chevron animate. The open/closed choice
+/// lives on this widget, so it lasts for the current visit and starts
+/// closed again the next time the screen is created. It is not stored.
 class AttentionGroupSection extends StatefulWidget {
   const AttentionGroupSection({
     super.key,
@@ -45,6 +46,8 @@ class _AttentionGroupSectionState extends State<AttentionGroupSection> {
   @override
   Widget build(BuildContext context) {
     final count = widget.items.length;
+    final reduce = reduceMotionOf(context);
+    final duration = reduce ? const Duration(milliseconds: 80) : motionExpand;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
@@ -72,20 +75,36 @@ class _AttentionGroupSectionState extends State<AttentionGroupSection> {
                         ),
                       ),
                     ),
-                    Icon(
-                      _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                      size: 16,
-                      color: AppColors.mute,
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: duration,
+                      curve: Curves.easeOut,
+                      child: Icon(
+                        LucideIcons.chevronDown,
+                        size: 16,
+                        color: AppColors.mute,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
           ),
-          if (_open) ...[
-            const SizedBox(height: 6),
-            for (final item in widget.items) _row(item),
-          ],
+          AnimatedSize(
+            duration: duration,
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.hardEdge,
+            child: _open
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 6),
+                      for (final item in widget.items) _row(item),
+                    ],
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
         ],
       ),
     );
