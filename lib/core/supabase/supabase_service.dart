@@ -15,6 +15,7 @@ import "../utils/image_shrink.dart";
 import "../coach/coach_public_stats.dart";
 import "../coach/review_prompt.dart";
 import "../programs/program_edit.dart";
+import "../calendar/calendar_sync_hooks.dart";
 import "../utils/date_utils.dart";
 import "../../data/models/activity_entry.dart";
 import "../../data/models/availability_block.dart";
@@ -4235,7 +4236,9 @@ class SupabaseService {
       "duration_min": b.durationMin,
     };
     final data = await client.from("bookings").insert(row).select().single();
-    return _bookingFromRow(data);
+    final saved = _bookingFromRow(data);
+    CalendarSyncHooks.bookingSaved(saved);
+    return saved;
   }
 
   /// Cancels a booking and hands the freed slot to whoever is next on the
@@ -4269,6 +4272,7 @@ class SupabaseService {
     }
 
     await client.from("bookings").delete().eq("id", id);
+    CalendarSyncHooks.bookingRemoved(id);
 
     if (slot != null) {
       try {
@@ -4293,6 +4297,7 @@ class SupabaseService {
   /// [deleteBooking] instead.
   static Future<void> discardBooking(String id) async {
     await client.from("bookings").delete().eq("id", id);
+    CalendarSyncHooks.bookingRemoved(id);
   }
 
   static WaitlistEntry _waitlistFromRow(Map<String, dynamic> row) =>
@@ -4405,6 +4410,7 @@ class SupabaseService {
         .from("bookings")
         .update({"attendance_status": status})
         .eq("id", id);
+    CalendarSyncHooks.attendanceSet(id, status);
     if (status == "checked-in") {
       try {
         final row = await client.from("bookings").select("client_id").eq("id", id).maybeSingle();

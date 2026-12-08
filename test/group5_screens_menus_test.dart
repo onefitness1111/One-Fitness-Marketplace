@@ -318,6 +318,7 @@ void main() {
         const Booking(id: "b", clientId: "c1", trainerId: "coach-2", date: "2026-11-26", slot: 600, sessionType: "private", discipline: "strength"),
         const Booking(id: "c", clientId: "c1", trainerId: "owner-1", date: "2026-11-20", slot: 600, sessionType: "private", discipline: "strength"),
         const Booking(id: "d", clientId: "c1", trainerId: "owner-1", date: "2026-11-26", slot: 540, sessionType: "private", discipline: "strength"),
+        const Booking(id: "e", clientId: "c1", trainerId: "owner-1", date: "2026-11-28", slot: 600, sessionType: "private", discipline: "strength", attendanceStatus: "early-cancel"),
       ];
       expect(calendarFeedPreview(rows, trainerId: "owner-1", today: today).map((b) => b.id), ["d", "a"]);
       expect(calendarFeedPreview(rows, trainerId: null, today: today), isEmpty);
@@ -340,7 +341,8 @@ void main() {
         child: const MaterialApp(home: Scaffold(body: CalendarSyncPage(ownerProfileIdOverride: "owner-1"))),
       ));
       await tester.pumpAndSettle();
-      expect(find.text("Sync to Calendar"), findsOneWidget);
+      expect(find.text("Add to this phone"), findsOneWidget);
+      expect(find.text("Subscribe (other devices, updates slower)"), findsOneWidget);
       expect(find.byKey(const Key("calendar-preview-own")), findsOneWidget);
       expect(find.byKey(const Key("calendar-preview-theirs")), findsNothing);
     });

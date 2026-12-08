@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "balance_booking_warning.dart";
 import "../../../core/theme/app_colors.dart";
@@ -247,6 +248,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
       if (reason != null) draft = draft.withOwnerOverride(reason);
       final saved = await SupabaseService.insertBooking(draft);
       ref.read(allBookingsProvider.notifier).addBooking(saved);
+      pokeDeviceCalendar(ref);
       if (!mounted) return;
       Navigator.of(context).pop();
     }
@@ -339,6 +341,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
         final made = await SupabaseService.loadBookingById(out.bookingId!);
         if (made != null) {
           ref.read(allBookingsProvider.notifier).addBooking(made);
+          pokeDeviceCalendar(ref);
         }
         if (!mounted) return;
         Navigator.of(context).pop();

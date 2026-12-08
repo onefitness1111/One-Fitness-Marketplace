@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "balance_booking_warning.dart";
 import "../../../core/theme/app_colors.dart";
@@ -63,6 +64,7 @@ class _WaitlistScreenState extends ConsumerState<WaitlistScreen> {
           discipline: w.discipline ?? "",
         ));
         ref.read(allBookingsProvider.notifier).addBooking(saved);
+        pokeDeviceCalendar(ref);
       }
       await SupabaseService.deleteWaitlistEntry(w.id);
       ref.read(waitlistProvider.notifier).remove(w.id);

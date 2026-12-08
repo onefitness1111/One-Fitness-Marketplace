@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/motion/booked_screen.dart";
 import "coach_profile_screen.dart";
 import "../../../core/navigation/local_back_stack.dart";
@@ -288,6 +289,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
       if (saved != null) {
         ref.read(allBookingsProvider.notifier).addBooking(saved);
         ref.read(clientBookingsProvider.notifier).addBooking(saved);
+        pokeDeviceCalendar(ref);
         SupabaseService.sendBookingConfirmation([saved.id]);
       }
       SupabaseService.clientNotify("booking-confirmed", {
@@ -955,6 +957,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
           SupabaseService.clientNotify("low-sessions", {"remaining": remaining});
         }
       }
+      pokeDeviceCalendar(ref);
       setState(() {
         _busy = false;
         _picking = null;

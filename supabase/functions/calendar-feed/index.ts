@@ -15,6 +15,7 @@ import {
   CACHE_CONTROL,
   businessTimeZone,
   clientLabelForStaff,
+  bookingLeavesCalendar,
   calendarFeedScopeColumn,
   calendarSyncAllowed,
   esc,
@@ -57,13 +58,15 @@ serve(async (req) => {
     const since = new Date(Date.now() - PAST_DAYS * 86400000).toISOString().slice(0, 10);
     const isStaff = profile.role === "coach" || profile.role === "owner";
     const { data: bookings } = await admin.from("bookings")
-      .select("id, date, slot_min, duration_min, session_type, discipline, location, client_id, trainer_id, updated_at")
+      .select("id, date, slot_min, duration_min, session_type, discipline, location, client_id, trainer_id, updated_at, attendance_status, cancelled_at")
       .eq(calendarFeedScopeColumn(profile.role), profile.id)
       .gte("date", since)
       .is("cancelled_at", null)
       .order("date");
 
-    const rows = bookings ?? [];
+    // cancelled_at is already excluded. A cancel attendance mark (early,
+    // late, coach) stays on the row and has to be left out here too.
+    const rows = (bookings ?? []).filter((b) => !bookingLeavesCalendar(b));
     const otherIds = [...new Set(rows.map((b) => (isStaff ? b.client_id : b.trainer_id)).filter(Boolean))];
     const names = new Map<string, string>();
     if (otherIds.length && isStaff) {

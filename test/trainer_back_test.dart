@@ -164,7 +164,8 @@ void main() {
     await tester.tap(find.text("Calendar Sync"));
     await tester.pumpAndSettle();
     expect(mode(), "calendarsync");
-    expect(find.text("Sync to Calendar"), findsOneWidget);
+    expect(find.text("Add to this phone"), findsOneWidget);
+    expect(find.text("Subscribe (other devices, updates slower)"), findsOneWidget);
     expect(find.text("Only sessions you run yourself are added — not every coach's."), findsOneWidget);
   });
 

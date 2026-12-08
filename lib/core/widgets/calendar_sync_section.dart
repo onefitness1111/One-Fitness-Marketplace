@@ -1,30 +1,28 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:url_launcher/url_launcher.dart";
+import "../calendar/calendar_sync_engine.dart";
+import "../calendar/calendar_sync_ui.dart";
+import "../calendar/device_calendar_sync.dart";
 import "../platform/host_platform.dart";
 import "../supabase/supabase_service.dart";
 import "../theme/app_colors.dart";
 import "../../data/providers/trainer_providers.dart";
 import "widgets.dart";
 
-/// "Sync to Google Calendar" — one button that hands the client's own
-/// schedule to whatever calendar they use, and keeps it current on its own.
+/// Phone calendar sync, plus the older subscribed feed.
 ///
-/// Shared by clients (Profile Settings), coaches and the owner (Calendar
-/// Sync in the staff menu / Schedule card): the feed
-/// scopes itself to whoever the token belongs to, so a client gets the
-/// sessions they booked, and a coach or the owner gets the sessions they're
-/// running themselves — nothing here needs to know which is which.
+/// The phone writes each session as soon as it's booked. The feed is the
+/// slower option for another device: calendar apps refresh a subscription
+/// on their own schedule.
 ///
-/// The link itself is deliberately not shown. Google can be handed a
-/// subscription URL directly (calendar.google.com/calendar/r?cid=…), which
-/// opens Calendar with an "add this calendar?" prompt already loaded — so
-/// there's nothing to copy, paste, or read instructions about. The raw URL is
-/// still reachable behind "Set it up manually" for anyone using a calendar
-/// app that isn't Google.
+/// Clients get the sessions they booked. Coaches and the owner get the
+/// sessions they run. The feed scopes itself the same way.
 class CalendarSyncSection extends ConsumerStatefulWidget {
   const CalendarSyncSection({super.key});
 
@@ -33,19 +31,82 @@ class CalendarSyncSection extends ConsumerStatefulWidget {
 }
 
 class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
+  final DeviceCalendarSync _sync = DeviceCalendarSync.instance;
   String? _url;
   bool _busy = false;
   bool _manual = false;
   String? _error;
 
-  /// Fetched lazily on first use so the common path is a single tap: the
-  /// token is minted, then Google is opened, without a preparatory step the
-  /// client has to know to press.
+  @override
+  void initState() {
+    super.initState();
+    _sync.status.addListener(_onSync);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_sync.refresh());
+    });
+  }
+
+  @override
+  void dispose() {
+    _sync.status.removeListener(_onSync);
+    super.dispose();
+  }
+
+  void _onSync() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _turnOn() async {
+    if (!_sync.supported) {
+      _showMessage("Phone calendar sync works in the ONE Fitness app on iPhone and Android.");
+      return;
+    }
+    final wasOn = _sync.status.value.accountOn;
+    final ok = await runCalendarChoice(context, warnAboutFeed: !wasOn);
+    if (!ok && mounted && _sync.status.value.message != null) {
+      _showMessage(_sync.status.value.message!);
+    }
+  }
+
+  Future<void> _change() async {
+    await runCalendarChoice(context);
+  }
+
+  Future<void> _turnOff() async {
+    final remove = await showTurnOffCalendarDialog(context);
+    if (remove == null || !mounted) return;
+    final error = await _sync.turnOff(removeEvents: remove);
+    if (!mounted) return;
+    if (error != null) _showMessage(error);
+  }
+
+  Future<void> _fix() async {
+    final issue = _sync.status.value.issue;
+    if (issue == DeviceCalendarIssue.permission) {
+      final access = await _sync.requestAccess();
+      if (!mounted) return;
+      if (access == CalendarAccess.granted) {
+        await _sync.refresh();
+        final ref = this.ref;
+        pokeDeviceCalendar(ref);
+        return;
+      }
+      await _sync.openSystemSettings();
+      return;
+    }
+    await _turnOn();
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<String?> _ensureUrl() async {
     if (_url != null) return _url;
     try {
       final url = await SupabaseService.getCalendarFeedUrl();
       if (mounted) setState(() => _url = url);
+      unawaited(_sync.noteFeedUsed());
       return url;
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));
@@ -53,12 +114,9 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
     }
   }
 
-  /// True on an iPhone/iPad, where Apple Calendar is a real second option.
-  /// Elsewhere Google is the only calendar worth offering directly, so
-  /// there is nothing to choose between and the sheet is skipped.
   bool get _offersAppleCalendar => !kIsWeb && hostIsIOS;
 
-  Future<void> _sync() async {
+  Future<void> _syncFeed() async {
     setState(() {
       _busy = true;
       _error = null;
@@ -74,9 +132,7 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
       final choice = await showModalBottomSheet<String>(
         context: context,
         backgroundColor: AppColors.card,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
@@ -84,24 +140,21 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  "Which calendar?",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt),
-                ),
+                Text("Which calendar?", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt)),
                 const SizedBox(height: 4),
                 Text(
-                  "Your sessions will keep themselves up to date either way.",
+                  "This subscription updates on the calendar app's own schedule.",
                   style: TextStyle(fontSize: 12, color: AppColors.mute),
                 ),
                 const SizedBox(height: 14),
-                _CalendarChoice(
+                _FeedChoice(
                   icon: LucideIcons.calendar,
                   label: "Google Calendar",
                   hint: "Opens Google Calendar to confirm.",
                   onTap: () => Navigator.pop(ctx, "google"),
                 ),
                 const SizedBox(height: 8),
-                _CalendarChoice(
+                _FeedChoice(
                   icon: LucideIcons.apple,
                   label: "Apple Calendar",
                   hint: "Subscribes on this iPhone.",
@@ -120,13 +173,13 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
     }
 
     try {
-      // webcal:// is what iOS hands to Apple Calendar as a *subscription*
-      // rather than a one-off download — an https link would just open the
-      // raw feed in Safari.
       final target = useApple
           ? Uri.parse(url.replaceFirst(RegExp(r"^https?://"), "webcal://"))
           : Uri.parse("https://calendar.google.com/calendar/r?cid=${Uri.encodeComponent(url)}");
       await launchUrl(target, mode: LaunchMode.externalApplication);
+      if (_sync.status.value.accountOn && mounted) {
+        await showOldFeedNote(context);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = useApple
@@ -155,7 +208,7 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
         backgroundColor: AppColors.card,
         title: const Text("Disconnect this calendar?"),
         content: const Text(
-          "Your sessions stop updating in any calendar you've added them to. You can sync again afterwards, but you'll "
+          "Your sessions stop updating in any calendar you've subscribed. You can subscribe again afterwards, but you'll "
           "need to add it back.",
         ),
         actions: [
@@ -174,7 +227,7 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
       if (mounted) {
         setState(() => _url = url);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Disconnected. Tap Sync to set it up again.")),
+          const SnackBar(content: Text("Disconnected. Tap Subscribe to set it up again.")),
         );
       }
     } catch (e) {
@@ -186,8 +239,10 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
 
   @override
   Widget build(BuildContext context) {
-    // U13: the owner syncs the sessions they run themselves.
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final isStaff = ref.watch(trainerAuthProvider) != null;
+    final phone = _sync.status.value;
+    final on = phone.accountOn && phone.calendarName != null && !phone.needsAttention;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,25 +258,65 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
           ),
           const SizedBox(height: 6),
           Text(
-            isOwner
-                ? "Add the sessions you run yourself to the calendar you already use. New bookings, reschedules and "
-                    "cancellations all follow automatically."
-                : "Add your sessions to the calendar you already use. New bookings, reschedules and cancellations all follow "
-                    "automatically.",
+            isStaff
+                ? "Sessions you run are added to the calendar you pick, right away. Reschedules move them and "
+                    "cancellations take them off."
+                : "Sessions you book are added to the calendar you pick, right away. Reschedules move them and "
+                    "cancellations take them off.",
             style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.4),
           ),
-          const SizedBox(height: 12),
-          BtnGold(
+          if (isOwner) ...[
+            const SizedBox(height: 4),
+            Text(
+              "Only sessions you run yourself — not every coach's.",
+              style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.4),
+            ),
+          ],
+          if (phone.message != null) ...[
+            const SizedBox(height: 8),
+            Text(phone.message!, style: TextStyle(color: AppColors.errorText, fontSize: 12, height: 1.35)),
+          ],
+          if (on) ...[
+            const SizedBox(height: 10),
+            Text(
+              "On · ${phone.calendarName}",
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            TextButton(
+              onPressed: _change,
+              style: TextButton.styleFrom(foregroundColor: AppColors.gold, padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+              child: const Text("Change calendar", style: TextStyle(fontSize: 12)),
+            ),
+            TextButton(
+              onPressed: _turnOff,
+              style: TextButton.styleFrom(foregroundColor: AppColors.mute, padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+              child: const Text("Turn off", style: TextStyle(fontSize: 12)),
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            BtnGold(
+              full: true,
+              onPressed: phone.needsAttention ? _fix : _turnOn,
+              child: Text(phone.needsAttention ? "Fix calendar access" : "Add to this phone"),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            "Subscribe (other devices, updates slower)",
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.txt),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            "Apple and Google refresh a subscribed calendar on their own, often many minutes later.",
+            style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.4),
+          ),
+          const SizedBox(height: 8),
+          BtnGhost(
             full: true,
-            onPressed: _busy ? null : _sync,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(LucideIcons.calendar, size: 15),
-                const SizedBox(width: 8),
-                Text(_busy ? "Working…" : "Sync to Calendar"),
-              ],
+            onPressed: _busy ? null : _syncFeed,
+            child: Text(
+              _busy ? "Working…" : "Subscribe",
+              textAlign: TextAlign.center,
             ),
           ),
           if (_error != null) ...[
@@ -288,15 +383,8 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
   }
 }
 
-
-/// One calendar option on the iOS chooser sheet.
-class _CalendarChoice extends StatelessWidget {
-  const _CalendarChoice({
-    required this.icon,
-    required this.label,
-    required this.hint,
-    required this.onTap,
-  });
+class _FeedChoice extends StatelessWidget {
+  const _FeedChoice({required this.icon, required this.label, required this.hint, required this.onTap});
 
   final IconData icon;
   final String label;

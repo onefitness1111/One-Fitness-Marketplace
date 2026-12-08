@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   CACHE_CONTROL,
   businessTimeZone,
+  attendanceCancelsSession,
+  bookingLeavesCalendar,
   calendarFeedScopeColumn,
   calendarSyncAllowed,
   coachLabelForClient,
@@ -81,6 +83,26 @@ test("U13: both edge functions use the shared rule and no longer refuse the owne
   assert.ok(link.includes("calendarSyncAllowed(profile?.role)"));
   assert.equal(link.includes('profile?.role === "owner"'), false);
   assert.ok(feed.includes("calendarFeedScopeColumn(profile.role)"));
+});
+
+test("a cancel mark leaves the feed, a no-show stays", () => {
+  assert.equal(attendanceCancelsSession("early-cancel"), true);
+  assert.equal(attendanceCancelsSession("late-cancel"), true);
+  assert.equal(attendanceCancelsSession("coach-cancelled"), true);
+  assert.equal(attendanceCancelsSession("no-show"), false);
+  assert.equal(attendanceCancelsSession(null), false);
+  assert.equal(bookingLeavesCalendar({ cancelled_at: "2026-12-01T00:00:00Z" }), true);
+  assert.equal(bookingLeavesCalendar({ status: "cancelled" }), true);
+  assert.equal(bookingLeavesCalendar({ attendance_status: "late-cancel" }), true);
+  assert.equal(bookingLeavesCalendar({ attendance_status: "no-show" }), false);
+  assert.equal(bookingLeavesCalendar({ attendance_status: null, cancelled_at: null }), false);
+});
+
+test("the feed function drops cancel attendance, not only cancelled_at", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const feed = await readFile(new URL("../calendar-feed/index.ts", import.meta.url), "utf8");
+  assert.ok(feed.includes("bookingLeavesCalendar"));
+  assert.ok(feed.includes("attendance_status"));
 });
 
 test("the feed is not cacheable by a shared cache", () => {

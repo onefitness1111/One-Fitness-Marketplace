@@ -17,6 +17,21 @@ export function calendarFeedScopeColumn(role) {
   return role === "coach" || role === "owner" ? "trainer_id" : "client_id";
 }
 
+/// early-cancel, late-cancel, coach-cancelled, and any later cancel mark.
+/// A no-show is not a cancel.
+export function attendanceCancelsSession(status) {
+  return String(status ?? "").toLowerCase().includes("cancel");
+}
+
+/// Leave the session off the feed. cancelled_at, a cancelled status, or a
+/// cancel attendance mark all count. A row with no attendance stays.
+export function bookingLeavesCalendar(row) {
+  if (!row) return true;
+  if (row.cancelled_at) return true;
+  if (String(row.status ?? "") === "cancelled") return true;
+  return attendanceCancelsSession(row.attendance_status);
+}
+
 export function businessTimeZone(data) {
   const workouts = data?.workouts;
   return workouts?.businessTimeZone || data?.businessTimeZone || DEFAULT_TIME_ZONE;
