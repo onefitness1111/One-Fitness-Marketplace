@@ -91,31 +91,31 @@ void main() {
     });
   });
 
-  group("U3 Coach Chats", () {
+  group("U3 Staff Chat", () {
     test("is a filter in the owner's Chat and the dead teamchat key is gone", () {
       expect(ownerCoachFilters(const []).map((o) => o.label), [
         "All coaches",
-        "Coach Chats",
+        "Staff Chat",
         "Squad chats",
         kOneFitnessBusinessLabel,
       ]);
       expect(kSquadChatLabel, "Squad chats");
-      expect(kTeamChatLabel, "Coach Chats");
+      expect(kTeamChatLabel, "Staff Chat");
       final shell = _code("lib/features/trainer/shell/trainer_shell.dart");
       expect(shell.contains('"teamchat"'), isFalse);
       expect(_code("lib/data/providers/dashboard_load.dart").contains('"teamchat"'), isFalse);
       expect(sectionsForStaffScreen("teamchat"), isEmpty);
     });
 
-    test("a coach's Chat list has a Coach Chats filter, not a tab", () {
+    test("a coach's Chat list has a Staff Chat filter, not a tab", () {
       // The chat page sits behind a phone-number gate that needs live
       // Supabase, so this checks the shipped list code directly.
       final src = _code("lib/features/trainer/chat/coach_chat_screen.dart");
       expect(src, contains('key: const Key("coach-chat-filter")'));
       expect(src, contains('labels: const ["All chats", kTeamChatLabel]'));
-      expect(kTeamChatLabel, "Coach Chats");
+      expect(kTeamChatLabel, "Staff Chat");
       final shell = _code("lib/features/trainer/shell/trainer_shell.dart");
-      expect(shell.contains("TeamChatScreen"), isFalse, reason: "no separate Coach Chats tab/page");
+      expect(shell.contains("TeamChatScreen"), isFalse, reason: "no separate Staff Chat tab/page");
     });
   });
 

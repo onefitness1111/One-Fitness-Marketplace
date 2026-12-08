@@ -94,7 +94,7 @@ String messageBannerTitle(String senderLabel) {
 }
 
 /// The thread currently on screen. [routeKey] is a chat pushed on top
-/// (Coach Chats). [shellKey] is the thread inside the Chat tab. A list,
+/// (Staff Chat). [shellKey] is the thread inside the Chat tab. A list,
 /// another tab, or a signed-out app leaves both empty.
 class OpenChatThread {
   static String? shellKey;
@@ -215,7 +215,7 @@ Duration resubscribeDelay(int attempt) {
   return Duration(seconds: 1 << shift);
 }
 
-/// True when a push payload is a chat message (client thread or Coach Chats).
+/// True when a push payload is a chat message (client thread or Staff Chat).
 bool isLiveChatPush(Map<String, dynamic> data) {
   final type = (data["type"] ?? data["kind"] ?? "").toString().trim().toLowerCase();
   if (_liveChatTypes.contains(type)) return true;
