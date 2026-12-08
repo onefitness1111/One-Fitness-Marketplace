@@ -4,6 +4,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/legal/sms_opt_in_prompt.dart";
 import "../../../core/navigation/local_back_stack.dart";
@@ -858,6 +859,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
               ),
               const SessionRatingHost(),
               const ClientMoments(),
+              const DeviceCalendarSyncHost(),
             ],
           ),
         ),

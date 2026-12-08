@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
@@ -64,6 +65,7 @@ class _DayDetailScreenState extends ConsumerState<DayDetailScreen> {
       // Also the gym-wide list the booking slots read, so the cancelled
       // session stops showing as booked.
       ref.read(allBookingsProvider.notifier).cancelBooking(b.id);
+      pokeDeviceCalendar(ref);
       // A client cancelling their own booking can only ever be "free" or
       // "late" — a no-show is by definition something the client never
       // reported, so self-cancel never produces one (see cancelWindow).

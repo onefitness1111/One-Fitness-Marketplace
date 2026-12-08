@@ -52,6 +52,12 @@
 		<!-- image_picker links the camera API even when only the gallery is
 		     offered, and App Store Connect rejects the upload (ITMS-90683)
 		     if any linked API lacks its purpose string. -->
+		<key>NSCalendarsUsageDescription</key>
+		<string>ONE Fitness adds your booked sessions to your calendar.</string>
+		<key>NSCalendarsFullAccessUsageDescription</key>
+		<string>ONE Fitness adds your booked sessions to your calendar.</string>
+		<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+		<string>ONE Fitness adds your booked sessions to your calendar.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>ONE Fitness uses your camera to take profile and progress photos.</string>
 		<key>NSMicrophoneUsageDescription</key>

@@ -4,6 +4,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/chat/unread_dot.dart";
 import "../../../core/live_log/live_log_store.dart";
@@ -393,6 +394,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
               // width of zero, and the page below then collapses.
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const DeviceCalendarSyncHost(),
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.bg,

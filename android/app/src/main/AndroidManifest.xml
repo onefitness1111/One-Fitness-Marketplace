@@ -3,6 +3,10 @@
          runtime; FirebaseMessaging.requestPermission() prompts for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Phone calendar sync: list the person's writable calendars, then
+         add, move, and remove the sessions ONE Fitness booked. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <!-- Log food scans a package barcode, and plate photos use the camera. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:uuid/uuid.dart";
+import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
@@ -417,6 +418,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
         skipped++;
       }
     }
+    pokeDeviceCalendar(ref);
     // One confirmation email for everything booked in this submit.
     SupabaseService.sendBookingConfirmation(bookedIds);
     final first = firstBooked;

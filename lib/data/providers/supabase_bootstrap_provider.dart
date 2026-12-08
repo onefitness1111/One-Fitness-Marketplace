@@ -15,6 +15,7 @@ import "../../core/session/login_prompts.dart";
 import "../../core/session/prompt_data.dart";
 import "../../core/utils/tour_seen.dart";
 import "../../core/startup/launch_timing.dart";
+import "../../core/calendar/device_calendar_sync.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/utils/charges_due.dart";
 import "../../core/utils/date_utils.dart";
@@ -358,6 +359,7 @@ void _subscribeRealtimeUpdates(Ref ref) {
   _bookingsLifecycle = AppLifecycleListener(
     onResume: () {
       unawaited(refreshBookings());
+      unawaited(DeviceCalendarSync.instance.reconcileFrom(ref, verify: true));
       // Messages too. A phone that slept through the socket still shows a
       // reply within this reload, without a force-quit.
       _liveMessagesFor(ref).onResume();
@@ -387,6 +389,14 @@ void _subscribeRealtimeUpdates(Ref ref) {
   };
   PushService.adaptForegroundBanner = (data) => _adaptForegroundBanner(ref, data);
   unawaited(_refreshUnread(ref));
+
+  // Phone calendar. The listener covers bookings made on this phone and
+  // ones that arrive over realtime. Resume checks that the events are
+  // still on the calendar the person picked.
+  ref.listen<List<Booking>>(allBookingsProvider, (_, _) {
+    unawaited(DeviceCalendarSync.instance.reconcileFrom(ref));
+  });
+  unawaited(DeviceCalendarSync.instance.reconcileFrom(ref, verify: true));
 
   // Live sessions and Beep Your Coach. These have their own subscriber
   // because they carry state as well as a stream — which session is running,

@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/calendar/calendar_sessions.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
@@ -97,7 +98,7 @@ List<Booking> calendarFeedPreview(
 }) {
   if (trainerId == null || trainerId.isEmpty) return const [];
   final rows = bookings
-      .where((b) => b.trainerId == trainerId && b.status != "cancelled" && b.date.compareTo(today) >= 0)
+      .where((b) => b.trainerId == trainerId && !bookingLeavesCalendar(b) && b.date.compareTo(today) >= 0)
       .toList()
     ..sort((a, b) {
       final d = a.date.compareTo(b.date);
