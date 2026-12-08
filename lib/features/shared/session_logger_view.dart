@@ -1340,21 +1340,32 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                     ),
                   if (_live != null)
                     LiveSyncBanner(otherParty: widget.loggedBy == "client" ? "your coach" : "your client"),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 6,
-                    children: [
-                      _LegendDot(
-                        color: AppColors.grn,
-                        label: "Hit target reps",
-                      ),
-                      _LegendDot(color: AppColors.statusGreen, label: "Weight PR"),
-                      _LegendDot(color: AppColors.mute, label: "Same weight"),
-                      _LegendDot(
-                        color: AppColors.danger,
-                        label: "Weight dropped",
-                      ),
-                    ],
+                  // One line on a phone. A Wrap dropped the last key onto a
+                  // second line at 390 wide. Scale down only when the row
+                  // is wider than the screen, so a wide layout stays full size.
+                  // Shared by the client logger and the coach logger.
+                  FittedBox(
+                    key: const Key("weight-legend"),
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _LegendDot(
+                          color: AppColors.grn,
+                          label: "Hit target reps",
+                        ),
+                        const SizedBox(width: 10),
+                        _LegendDot(color: AppColors.statusGreen, label: "Weight PR"),
+                        const SizedBox(width: 10),
+                        _LegendDot(color: AppColors.mute, label: "Same weight"),
+                        const SizedBox(width: 10),
+                        _LegendDot(
+                          color: AppColors.danger,
+                          label: "Weight dropped",
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
                   // Everyone logging a workout gets both layouts. Group
@@ -1500,6 +1511,8 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                             if (widget.exerciseFooterBuilder != null)
                               widget.exerciseFooterBuilder!(prog, activeDay, _shown(ex)),
                             const SizedBox(height: 14),
+                            // Previous is wider than half of a 320-wide phone.
+                            // Scale the label down instead of overflowing the button.
                             Row(
                               children: [
                                 Expanded(
@@ -1510,14 +1523,17 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                             setState(() => _focusIndex = index - 1);
                                             _scrollPlaceToTop();
                                           },
-                                    child: const Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(LucideIcons.chevronLeft, size: 15),
-                                        SizedBox(width: 4),
-                                        Text("Previous"),
-                                      ],
+                                    child: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(LucideIcons.chevronLeft, size: 15),
+                                          SizedBox(width: 4),
+                                          Text("Previous"),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1530,14 +1546,17 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                             setState(() => _focusIndex = index + 1);
                                             _scrollPlaceToTop();
                                           },
-                                    child: const Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text("Next"),
-                                        SizedBox(width: 4),
-                                        Icon(LucideIcons.chevronRight, size: 15),
-                                      ],
+                                    child: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text("Next"),
+                                          SizedBox(width: 4),
+                                          Icon(LucideIcons.chevronRight, size: 15),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1664,7 +1683,7 @@ class _LegendDot extends StatelessWidget {
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 3),
         Text(
           label,
           style: TextStyle(fontSize: 10, color: AppColors.mute),
