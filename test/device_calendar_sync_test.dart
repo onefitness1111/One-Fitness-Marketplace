@@ -272,6 +272,13 @@ void main() {
     expect(sql, contains("grant update (device_calendar_sync) on table public.profiles to authenticated"));
     expect(sql, contains("where p.id = (select auth.uid())"));
     expect(sql, contains("where id = (select auth.uid())"));
+    expect(sql, contains("revoke select (device_calendar_sync, device_calendar_sync_updated_at)"));
+    expect(sql, contains("update (device_calendar_sync, device_calendar_sync_updated_at)"));
+    expect(sql, contains("aclexplode(a.attacl)"));
+    expect(sql, contains("r.rolname = 'anon'"));
+    expect(sql.contains("has_column_privilege('anon'"), isFalse);
+    expect(sql.toLowerCase().contains("revoke update on table public.profiles from anon"), isFalse);
+    expect(sql.toLowerCase().contains("revoke update on public.profiles from anon"), isFalse);
     expect(sql.toLowerCase().contains("grant select (email"), isFalse);
     expect(sql.toLowerCase().contains("grant select (phone"), isFalse);
     expect(sql.toLowerCase().contains("grant select (name"), isFalse);
