@@ -279,6 +279,43 @@ void main() {
     await tester.pump();
     expect(find.text(_hint), findsNothing);
   });
+
+  testWidgets("removing a partly swiped tile throws nothing", (tester) async {
+    var confirmed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SlideToConfirmTile(
+            right: SlideConfirmAction(
+              label: "Same as last set",
+              colorFor: sameSetSlideColor,
+              onConfirmed: () => confirmed++,
+            ),
+            child: const SizedBox(
+              height: 72,
+              width: double.infinity,
+              child: Text("Bench Press"),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text("Bench Press")),
+    );
+    await gesture.moveBy(
+      const Offset(120, 0),
+      timeStamp: const Duration(milliseconds: 200),
+    );
+    await tester.pump();
+    await gesture.up(timeStamp: const Duration(milliseconds: 280));
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(confirmed, 0);
+  });
 }
 
 Future<void> _fullSwipe(
