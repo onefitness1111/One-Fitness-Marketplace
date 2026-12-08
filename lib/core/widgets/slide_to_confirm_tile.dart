@@ -95,18 +95,31 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   double _offset = 0;
   double _width = 1;
   bool _crossed = false;
-  late final AnimationController _spring = AnimationController.unbounded(
-    vsync: this,
-  )..addListener(_followSpring);
+  AnimationController? _spring;
+
+  @override
+  void initState() {
+    super.initState();
+    // Created while the element is active. A late field would build this
+    // controller on the first read, which is often dispose().
+    _spring = AnimationController.unbounded(vsync: this)..addListener(_followSpring);
+  }
 
   void _followSpring() {
-    if (!mounted) return;
-    setState(() => _offset = _spring.value);
+    final spring = _spring;
+    if (!mounted || spring == null) return;
+    setState(() => _offset = spring.value);
   }
 
   @override
   void dispose() {
-    _spring.dispose();
+    final spring = _spring;
+    _spring = null;
+    if (spring != null) {
+      spring.removeListener(_followSpring);
+      spring.stop();
+      spring.dispose();
+    }
     super.dispose();
   }
 
@@ -130,7 +143,8 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   }
 
   void _onStart(DragStartDetails details) {
-    _spring.stop();
+    if (!mounted) return;
+    _spring?.stop();
     _crossed = false;
     final box = context.findRenderObject();
     if (box is RenderBox && box.hasSize && box.size.width > 0) {
@@ -161,6 +175,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   }
 
   void _onUpdate(DragUpdateDetails details) {
+    if (!mounted) return;
     final dx = details.primaryDelta ?? details.delta.dx;
     final maxRight = widget.right == null ? 0.0 : _width;
     final maxLeft = widget.left == null ? 0.0 : _width;
@@ -174,6 +189,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   }
 
   void _onEnd(DragEndDetails details) {
+    if (!mounted) return;
     final velocity = details.primaryVelocity ?? 0;
     var direction = slideConfirmDirection(
       offset: _offset,
@@ -194,7 +210,10 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   }
 
   void _springHome() {
-    _spring.stop();
+    if (!mounted) return;
+    final spring = _spring;
+    if (spring == null) return;
+    spring.stop();
     final from = _offset;
     if (from == 0) return;
     final simulation = SpringSimulation(
@@ -206,8 +225,8 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
       0,
       0,
     );
-    _spring.animateWith(simulation).whenComplete(() {
-      if (!mounted) return;
+    spring.animateWith(simulation).whenComplete(() {
+      if (!mounted || _spring == null) return;
       setState(() => _offset = 0);
     });
   }

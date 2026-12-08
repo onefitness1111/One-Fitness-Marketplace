@@ -17,29 +17,42 @@ class StaggerIn extends StatefulWidget {
 }
 
 class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: motionEnter);
+  AnimationController? _c;
   Timer? _wait;
 
   @override
   void initState() {
     super.initState();
+    // Created while the element is active. Reading a late controller from
+    // dispose() — before the delay timer has run — looks up a deactivated
+    // ancestor.
+    _c = AnimationController(vsync: this, duration: motionEnter);
     final delay = Duration(milliseconds: (widget.index * 40).clamp(0, 200));
     _wait = Timer(delay, () {
-      if (mounted) _c.forward();
+      if (!mounted) return;
+      _c?.forward();
     });
   }
 
   @override
   void dispose() {
     _wait?.cancel();
-    _c.dispose();
+    _wait = null;
+    final c = _c;
+    _c = null;
+    if (c != null) {
+      c.stop();
+      c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (reduceMotionOf(context)) return widget.child;
-    final t = CurvedAnimation(parent: _c, curve: Curves.easeOut);
+    final c = _c;
+    if (c == null) return widget.child;
+    final t = CurvedAnimation(parent: c, curve: Curves.easeOut);
     return AnimatedBuilder(
       animation: t,
       builder: (context, child) {

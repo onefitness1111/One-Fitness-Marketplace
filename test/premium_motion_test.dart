@@ -88,6 +88,29 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets("unmounting before the stagger delay throws nothing", (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: StaggerIn(index: 5, child: Text("Day 3")),
+      ),
+    ));
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("unmounting a reduced-motion stagger throws nothing", (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: Scaffold(body: StaggerIn(index: 4, child: Text("Day 3"))),
+      ),
+    ));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets("you're booked shows the details and Done immediately", (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: BookedScreen(when: "Mon at 9:00 AM", coach: "Coach Chris", place: "Burbank, CA"),
