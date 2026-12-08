@@ -7,7 +7,7 @@ const SECTIONS = [
   "WEEKLY VOLUME",
   "MOVEMENT PATTERN COVERAGE",
   "EXERCISE ORDER",
-  "CHOOSING SETS, REPS AND EFFORT",
+  "MATCH SETS, REPS AND REST TO THE CLIENT'S GOAL",
   "MATCH THE EXERCISES TO EXPERIENCE",
   "SUPERSETS",
   "DESCRIBE INTENSITY BY FEEL",
@@ -58,6 +58,34 @@ test("focus muscles are twice a week and every other muscle is once", () => {
   assert.equal(focus.includes("must ALSO hit at least 2x/week"), false);
 });
 
+test("sets and reps follow the client's goal, and beginners keep that range", () => {
+  const reps = both;
+  assert.match(reps, /Toning \/ Leaning Out/);
+  assert.match(reps, /Fat Loss/);
+  assert.match(reps, /15-20/);
+  assert.match(reps, /18-25/);
+  assert.match(reps, /20-30/);
+  assert.match(reps, /8-10/);
+  assert.match(reps, /8-12/);
+  assert.match(reps, /4-6/);
+  assert.match(reps, /12-15/);
+  assert.match(reps, /20-25/);
+  assert.match(reps, /6-10/);
+  assert.match(reps, /12-25/);
+  assert.match(reps, /10-15/);
+  assert.match(reps, /18, 20, 25 and 30/);
+  assert.match(reps, /Never lower the reps/);
+  assert.match(reps, /shortening rest or using supersets/);
+  assert.match(reps, /Strength main lifts sit at that 2-minute cap/);
+  assert.match(reps, /ONLY those focus muscles are trained 2x across the week, and every other muscle group is trained once/);
+  assert.match(reps, /When no focus muscles are given, every major muscle group is trained at least 2x across the week/);
+  assert.equal(both.includes("8-12 on most work"), false);
+  assert.equal(both.includes("toward the middle"), false);
+  assert.equal(both.includes("never the heavy low-rep end"), false);
+  assert.equal(both.includes("General fitness, fat loss, or health goals"), false);
+  assert.match(both, /One number per exercise does not mean the same number for every exercise/);
+});
+
 test("exercise order puts a stated focus first while fresh", () => {
   const order = paragraph("EXERCISE ORDER");
   assert.match(order, /when a focus muscle was given, train that focus first while fresh/);
@@ -85,12 +113,19 @@ test("the two missing-intake lines appear only for the form that is missing", ()
 
 test("the function still sends the same client data and keeps the output fields", () => {
   const src = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const goalSrc = readFileSync(new URL("./goal_reps.mjs", import.meta.url), "utf8");
   assert.match(src, /system: workoutProgramSystemPrompt\(\{ hasTraining, hasPhysical \}\)/);
   assert.match(src, /if \(!hasTraining\)/);
   assert.match(src, /Personal Training Intake answers/);
   assert.match(src, /Physical Assessment \(coach-conducted\)/);
   assert.match(src, /Exercise catalog \(only use these ids\)/);
   assert.match(src, /DAY COUNTS FOR THIS CLIENT/);
+  assert.match(goalSrc, /CLIENT GOAL \(from the intake\)/);
+  assert.match(src, /\$\{clientGoalText\}/);
+  assert.match(src, /deriveClientGoal/);
+  assert.match(src, /repsFromModel/);
+  assert.match(src, /repMismatchWarning/);
+  assert.match(src, /repGoalWarning/);
   for (const field of ["programNote", "rationale", "notes", "time", "distance", "supersetGroup"]) {
     assert.match(src, new RegExp(`${field}:`), field);
   }

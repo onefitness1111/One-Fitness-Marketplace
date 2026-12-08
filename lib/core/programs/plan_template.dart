@@ -116,6 +116,7 @@ const Set<String> _personalKeys = {
   "purposeExerciseName",
   "programNote",
   "suggestedNote",
+  "repGoalWarning",
   "workoutLogs",
   "logs",
   "clientNoteText",

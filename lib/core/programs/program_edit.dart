@@ -145,6 +145,7 @@ AssignedProgram assignLibraryProgram({
     assignedClientName: clientName ?? template.assignedClientName,
     programNote: template.programNote,
     suggestedNote: template.suggestedNote,
+    repGoalWarning: template.repGoalWarning,
     sourceLibraryId: template.id,
   );
   return AssignedProgram(

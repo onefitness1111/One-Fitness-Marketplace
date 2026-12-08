@@ -742,6 +742,35 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                     style: TextStyle(fontSize: 12, color: AppColors.mute),
                   );
                 }),
+                if (p.repGoalWarning != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: Key("rep-goal-warning-${p.id}"),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.gold.withValues(alpha: 0.14),
+                      border: Border.all(color: AppColors.gold),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(LucideIcons.triangleAlert, size: 14, color: AppColors.gold),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            p.repGoalWarning!,
+                            style: TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.txt),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (p.programNote != null) ...[
                   const SizedBox(height: 8),
                   _DraftNote(icon: LucideIcons.info, text: p.programNote!),

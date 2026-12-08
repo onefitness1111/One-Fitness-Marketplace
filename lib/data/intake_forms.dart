@@ -54,6 +54,7 @@ const kTrainingIntakeSchema = IntakeSchema(
           "Strength",
           "Athletic Performance",
           "Endurance",
+          "Toning / Leaning Out",
           "Mobility/Flexibility",
           "General Health",
           "Injury Recovery",

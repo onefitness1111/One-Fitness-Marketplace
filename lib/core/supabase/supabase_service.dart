@@ -1709,6 +1709,7 @@ class SupabaseService {
         assignedClientName: j["assignedClientName"] as String?,
         programNote: j["programNote"] as String?,
         suggestedNote: j["suggestedNote"] as String?,
+        repGoalWarning: j["repGoalWarning"] as String?,
         sourceLibraryId: j["sourceLibraryId"] as String?,
         sourceTemplateId: j["sourceTemplateId"] as String?,
       );
@@ -6162,6 +6163,7 @@ class SupabaseService {
     // draft doesn't strip the explanation of how it was built.
     if (p.programNote != null) "programNote": p.programNote,
     if (p.suggestedNote != null) "suggestedNote": p.suggestedNote,
+    if (p.repGoalWarning != null) "repGoalWarning": p.repGoalWarning,
     if (p.sourceLibraryId != null) "sourceLibraryId": p.sourceLibraryId,
     if (p.sourceTemplateId != null) "sourceTemplateId": p.sourceTemplateId,
   };
