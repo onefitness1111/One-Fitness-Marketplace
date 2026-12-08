@@ -124,8 +124,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   /// Squad open from the Squad chats filter. Staff view it read-only.
   String? _openSquadId;
 
-  /// Coach (non-owner) list filter: 0 = everything, 1 = Coach Chats only
-  /// (staff-to-staff threads). U3: Coach Chats is a filter, not a tab.
+  /// Coach (non-owner) list filter: 0 = everything, 1 = Staff Chat only
+  /// (staff-to-staff threads). U3: Staff Chat is a filter, not a tab.
   int _coachFilter = 0;
   String _ownerQuery = "";
   String? _ownerCoachKey;
@@ -897,7 +897,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                 ..._pairConversations(),
               ]..sort((a, b) => b.at.compareTo(a.at)),
               emptyText: _coachFilter == 1
-                  ? "No coach chats yet. Start one with New message below."
+                  ? "No staff chats yet. Start one with New message below."
                   : "No conversations yet. Start one with a client below — everything you send is timestamped and logged.",
               onOpen: (clientId) {
                 if (clientId.startsWith("pair:")) {

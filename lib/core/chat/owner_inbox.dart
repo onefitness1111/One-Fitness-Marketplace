@@ -19,9 +19,9 @@ const kOneFitnessLabel = kMarketplaceName;
 const kOneFitnessBusinessLabel = "$kMarketplaceName (business)";
 
 /// Staff-to-staff threads, when any exist. Also the name of the filter that
-/// shows only those threads (U3: Coach Chats is a filter inside Chat, not a
+/// shows only those threads (U3: Staff Chat is a filter inside Chat, not a
 /// tab or a separate screen).
-const kTeamChatLabel = "Coach Chats";
+const kTeamChatLabel = "Staff Chat";
 
 /// Filter value for staff-to-staff threads only.
 const kOwnerCoachChatsKey = "coach-chats";
@@ -116,7 +116,7 @@ String ownerUnreadKey(String clientId, String coachKey) => "owner:$clientId:$coa
   return (clientId: rest.substring(0, split), coachKey: rest.substring(split + 1));
 }
 
-/// All coaches, Coach Chats (staff-to-staff threads only), Squad chats,
+/// All coaches, Staff Chat (staff-to-staff threads only), Squad chats,
 /// each coach by coach name, then the business.
 ///
 /// Coach names come from [Trainer.displayTitle]. A legal name is never used.

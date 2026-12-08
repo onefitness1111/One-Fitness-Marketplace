@@ -126,10 +126,10 @@ void main() {
     expect(filterOwnerInbox(all, coachKey: kOwnerBusinessKey).map((row) => row.clientId), ["jordan"]);
     expect(filterOwnerInbox(all, coachKey: kOwnerFilterAll, query: "jor").single.clientId, "jordan");
     expect(filterOwnerInbox(all, coachKey: kOwnerCoachChatsKey).map((row) => row.title), ["Coach Chris ↔ Coach Avery"]);
-    expect(kTeamChatLabel, "Coach Chats");
+    expect(kTeamChatLabel, "Staff Chat");
     expect(ownerCoachFilters(coaches).map((option) => option.label), [
       "All coaches",
-      "Coach Chats",
+      "Staff Chat",
       "Squad chats",
       "Coach Avery",
       "Coach Chris",
