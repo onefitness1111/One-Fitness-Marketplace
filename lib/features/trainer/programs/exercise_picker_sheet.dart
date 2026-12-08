@@ -13,7 +13,18 @@ import "boxing_drill_form.dart";
 ///
 /// [boxingToggle] adds Gym exercises | Boxing drills at the top. Add
 /// exercise on a training day passes true. Swapping one lift does not.
-Future<ExerciseDef?> showExercisePickerSheet(BuildContext context, {bool boxingToggle = false}) {
+///
+/// [initialMuscle] selects that chip to start. All and the other muscles
+/// stay available. [excludeId] and [excludeName] leave out the exercise
+/// being replaced. [note] sits under the title.
+Future<ExerciseDef?> showExercisePickerSheet(
+  BuildContext context, {
+  bool boxingToggle = false,
+  String? initialMuscle,
+  String? excludeId,
+  String? excludeName,
+  String? note,
+}) {
   return showModalBottomSheet<ExerciseDef>(
     context: context,
     isScrollControlled: true,
@@ -23,16 +34,32 @@ Future<ExerciseDef?> showExercisePickerSheet(BuildContext context, {bool boxingT
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(
         height: keyboardSheetHeight(ctx),
-        child: _ExercisePickerBody(boxingToggle: boxingToggle),
+        child: _ExercisePickerBody(
+          boxingToggle: boxingToggle,
+          initialMuscle: initialMuscle,
+          excludeId: excludeId,
+          excludeName: excludeName,
+          note: note,
+        ),
       ),
     ),
   );
 }
 
 class _ExercisePickerBody extends ConsumerStatefulWidget {
-  const _ExercisePickerBody({required this.boxingToggle});
+  const _ExercisePickerBody({
+    required this.boxingToggle,
+    this.initialMuscle,
+    this.excludeId,
+    this.excludeName,
+    this.note,
+  });
 
   final bool boxingToggle;
+  final String? initialMuscle;
+  final String? excludeId;
+  final String? excludeName;
+  final String? note;
 
   @override
   ConsumerState<_ExercisePickerBody> createState() => _ExercisePickerBodyState();
@@ -46,6 +73,40 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
   bool _creatingDrill = false;
   final _customName = TextEditingController();
   String _customGroup = kMuscleGroups.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _muscleFilter = _chipFor(widget.initialMuscle);
+  }
+
+  /// The chip label for [raw], so the list opens on that muscle and the
+  /// person can still tap All or any other group.
+  String? _chipFor(String? raw) {
+    final muscle = raw?.trim();
+    if (muscle == null || muscle.isEmpty) return null;
+    for (final group in kMuscleGroups) {
+      if (group.toLowerCase() == muscle.toLowerCase()) return group;
+    }
+    return muscle;
+  }
+
+  bool _excluded(ExerciseDef exercise) {
+    final skipId = widget.excludeId;
+    if (skipId != null && skipId.isNotEmpty && exercise.id == skipId) return true;
+    final skipName = widget.excludeName?.trim().toLowerCase();
+    if (skipName != null && skipName.isNotEmpty && exercise.name.trim().toLowerCase() == skipName) return true;
+    return false;
+  }
+
+  List<Widget> _note() {
+    final note = widget.note?.trim();
+    if (note == null || note.isEmpty) return const [];
+    return [
+      Text(note, style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.4)),
+      const SizedBox(height: 10),
+    ];
+  }
 
   @override
   void dispose() {
@@ -141,6 +202,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
     final q = _search.text.trim().toLowerCase();
     if (_boxing) {
       final drills = boxingDrillLibrary(catalog).where((e) {
+        if (_excluded(e)) return false;
         if (q.isEmpty) return true;
         return e.name.toLowerCase().contains(q) || (e.description ?? "").toLowerCase().contains(q);
       }).toList();
@@ -166,6 +228,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
                 ),
               ],
             ),
+            ..._note(),
             AppField(kind: FieldKind.search, controller: _search, placeholder: "Search drills…", onChanged: (_) => setState(() {})),
             const SizedBox(height: 8),
             Expanded(
@@ -194,7 +257,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
     }
 
     final visible = catalog.where((e) {
-      if (e.isBoxingDrill) return false;
+      if (e.isBoxingDrill || _excluded(e)) return false;
       if (_muscleFilter != null && e.primaryMuscle != _muscleFilter) return false;
       if (q.isEmpty) return true;
       return e.name.toLowerCase().contains(q) || e.movementPattern.toLowerCase().contains(q) || e.primaryMuscle.toLowerCase().contains(q) || e.equipment.any((eq) => eq.toLowerCase().contains(q));
@@ -223,6 +286,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
               TextButton(onPressed: () => setState(() => _custom = true), child: Text("Custom", style: TextStyle(color: AppColors.gold, fontSize: 12))),
             ],
           ),
+          ..._note(),
           AppField(kind: FieldKind.search, controller: _search, placeholder: "Search…", onChanged: (_) => setState(() {})),
           const SizedBox(height: 8),
           SizedBox(

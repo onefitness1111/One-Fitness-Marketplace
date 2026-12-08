@@ -31,6 +31,8 @@ LastPerformance? lastTimeFor(List<WorkoutLogEntry> logs, String exerciseName, in
 }
 
 /// Other exercises that work the same muscle. The current exercise is left out.
+///
+/// The live session swap no longer uses this list. It opens the full library.
 List<ExerciseDef> sameMuscleAlternatives(List<ExerciseDef> catalog, {required String? exerciseId, required String name, required String muscle}) {
   final group = muscle.trim().toLowerCase();
   if (group.isEmpty) return const [];

@@ -1,8 +1,11 @@
+import "dart:async";
+
 import "../../../core/programs/exercise_rationale.dart";
 import "../../../core/widgets/tap_highlight.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "package:shared_preferences/shared_preferences.dart";
 import "../../../core/live_log/live_log_store.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -10,8 +13,9 @@ import "../../../core/utils/plate_math.dart";
 import "../../../core/utils/program_utils.dart";
 import "../../../core/utils/weight_suggestion.dart";
 import "../../../core/utils/workout_logging.dart";
-import "../../../core/widgets/app_buttons.dart";
 import "../../../core/widgets/exercise_video.dart";
+import "../../../core/widgets/slide_to_confirm_tile.dart";
+import "../../trainer/programs/exercise_picker_sheet.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/models/exercise_def.dart";
@@ -49,12 +53,16 @@ class ExerciseSetGrid extends StatefulWidget {
     this.clientId = "",
     this.coachLed = false,
     this.onSwap,
+    this.showSwipeHint = false,
     this.showsPr,
     this.rationalePending = false,
   });
 
   /// Today's session only. The program is not rewritten.
   final void Function(ExerciseDef replacement)? onSwap;
+
+  /// The first exercise in a workout shows the swipe hint once.
+  final bool showSwipeHint;
 
   final ExercisePrescription exercise;
   final ClientRecord client;
@@ -94,6 +102,7 @@ class ExerciseSetGrid extends StatefulWidget {
 
 class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   static const _unit = "lbs";
+  final _setScroll = ScrollController();
   late List<TextEditingController> _repsControllers;
   late List<TextEditingController> _weightControllers;
   late List<FocusNode> _repsFocus;
@@ -205,6 +214,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
 
   @override
   void dispose() {
+    _setScroll.dispose();
     _disposeControllers();
     super.dispose();
   }
@@ -215,7 +225,20 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     final numSets = exercise.sets > 0 ? exercise.sets : 3;
     final sets = List.generate(numSets, (i) => i + 1);
 
-    return Column(
+    return SlideToConfirmTile(
+      right: SlideConfirmAction(
+        label: "Same as last set",
+        colorFor: sameSetSlideColor,
+        onConfirmed: _repeatLastSet,
+      ),
+      left: widget.onSwap == null
+          ? null
+          : SlideConfirmAction(
+              label: "Swap exercise",
+              colorFor: swapSlideColor,
+              onConfirmed: () => unawaited(_openSwap()),
+            ),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -280,24 +303,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         }),
         if (widget.coachLed)
           _LiftTrend(logs: widget.client.workoutLogs, exerciseName: exercise.name),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              BtnGhost(
-                onPressed: _sameAsLast,
-                child: const Text("Same as last time"),
-              ),
-              if (widget.onSwap != null)
-                BtnGhost(
-                  onPressed: () => _openSwap(context),
-                  child: const Text("Swap"),
-                ),
-            ],
-          ),
-        ),
+        if (widget.showSwipeHint && widget.onSwap != null) const _SwipeHint(),
         _PrescriptionFacts(exercise: exercise, onPlates: (pounds) => _showPlates(context, pounds)),
         Consumer(builder: (context, ref, _) {
           final catalog = ref.watch(exerciseCatalogProvider);
@@ -376,7 +382,16 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           );
         }),
         const SizedBox(height: 6),
-        SingleChildScrollView(
+        Scrollbar(
+          controller: _setScroll,
+          interactive: true,
+          thickness: 4,
+          radius: const Radius.circular(2),
+          child: ScrollConfiguration(
+            behavior: const SlideUnderScrollBehavior(),
+            child: SingleChildScrollView(
+          controller: _setScroll,
+          primary: false,
           scrollDirection: Axis.horizontal,
           child: Table(
             defaultVerticalAlignment: TableCellVerticalAlignment.middle,
@@ -416,37 +431,68 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
             ],
           ),
         ),
+          ),
+        ),
       ],
+      ),
     );
   }
 
-  void _sameAsLast() {
-    final exercise = widget.exercise;
-    final count = exercise.sets > 0 ? exercise.sets : 3;
-    var filled = false;
-    for (var i = 0; i < count; i++) {
-      final last = lastTimeFor(widget.client.workoutLogs, exercise.name, i + 1);
-      if (last == null) continue;
-      filled = true;
-      if (last.reps != null) {
-        final text = "${last.reps}";
-        _repsControllers[i].text = text;
-        _remember("reps", i + 1, text);
-        widget.onSetChange(exercise.name, i + 1, "reps", last.reps);
-      }
-      if (last.weight != null && last.weight! > 0) {
-        final text = _fmtNum(last.weight!);
-        _weightControllers[i].text = text;
-        _remember("weight", i + 1, text);
-        widget.onSetChange(exercise.name, i + 1, "weight", last.weight);
-      }
+  /// The first set in this session with no reps yet.
+  int? _nextOpenSet(int count) {
+    final limit = count < _repsControllers.length ? count : _repsControllers.length;
+    for (var i = 0; i < limit; i++) {
+      if (liveLogReps(_repsControllers[i].text) == null) return i + 1;
     }
-    if (!filled && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("No finished sets for this exercise yet.")),
-      );
+    return null;
+  }
+
+  void _writeSet(ExercisePrescription exercise, int setNum, {required int? reps, required double? weight}) {
+    if (reps != null) {
+      final text = "$reps";
+      _repsControllers[setNum - 1].text = text;
+      _remember("reps", setNum, text);
+      widget.onSetChange(exercise.name, setNum, "reps", reps);
+    }
+    if (weight != null && weight > 0) {
+      final text = _fmtNum(weight);
+      _weightControllers[setNum - 1].text = text;
+      _remember("weight", setNum, text);
+      widget.onSetChange(exercise.name, setNum, "weight", weight);
     }
     setState(() {});
+  }
+
+  void _tell(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// One full swipe fills only the next empty set from the set before it.
+  void _repeatLastSet() {
+    final exercise = widget.exercise;
+    final count = exercise.sets > 0 ? exercise.sets : 3;
+    final next = _nextOpenSet(count);
+    if (next == null) {
+      _tell("All sets are logged.");
+      return;
+    }
+    if (next == 1) {
+      final last = lastTimeFor(widget.client.workoutLogs, exercise.name, 1);
+      if (last == null || last.reps == null) {
+        _tell("Log your first set, then swipe to repeat it.");
+        return;
+      }
+      _writeSet(exercise, 1, reps: last.reps, weight: last.weight);
+      return;
+    }
+    final reps = liveLogReps(_repsControllers[next - 2].text);
+    final weight = liveLogWeight(_weightControllers[next - 2].text);
+    if (reps == null) {
+      _tell("Log your first set, then swipe to repeat it.");
+      return;
+    }
+    _writeSet(exercise, next, reps: reps, weight: weight);
   }
 
   void _showPlates(BuildContext context, double? total) {
@@ -488,52 +534,22 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     );
   }
 
-  void _openSwap(BuildContext context) {
+  Future<void> _openSwap() async {
     final catalog = ProviderScope.containerOf(context).read(exerciseCatalogProvider);
     final exercise = widget.exercise;
     final matches = catalog.where((d) =>
         (exercise.exerciseId != null && d.id == exercise.exerciseId) ||
         (exercise.exerciseId == null && d.name.toLowerCase() == exercise.name.toLowerCase()));
-    final muscle = matches.isEmpty ? "" : matches.first.primaryMuscle;
-    final options = sameMuscleAlternatives(
-      catalog,
-      exerciseId: exercise.exerciseId,
-      name: exercise.name,
-      muscle: muscle,
+    final muscle = matches.isEmpty ? (exercise.group ?? "") : matches.first.primaryMuscle;
+    final picked = await showExercisePickerSheet(
+      context,
+      initialMuscle: muscle.trim().isEmpty ? null : muscle,
+      excludeId: exercise.exerciseId,
+      excludeName: exercise.name,
+      note: "For this session only. Changing the program needs approval by a lead coach.",
     );
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Swap ${exercise.name}", style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800, fontSize: 16)),
-            const SizedBox(height: 6),
-            Text(
-              "Same muscles, for this session only. Changing the program needs approval by a lead coach.",
-              style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.4),
-            ),
-            const SizedBox(height: 10),
-            if (options.isEmpty)
-              Text("Nothing else in the library works those muscles.", style: TextStyle(color: AppColors.txt, fontSize: 13))
-            else
-              for (final option in options.take(8))
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(option.name, style: TextStyle(color: AppColors.txt, fontSize: 14, fontWeight: FontWeight.w700)),
-                  subtitle: Text(option.primaryMuscle, style: TextStyle(color: AppColors.mute, fontSize: 12)),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    widget.onSwap?.call(option);
-                  },
-                ),
-          ],
-        ),
-      ),
-    );
+    if (picked == null || !mounted) return;
+    widget.onSwap?.call(picked);
   }
 
   Widget _cellWrap(Widget child) => Padding(padding: const EdgeInsets.only(left: 5, top: 2.5, bottom: 2.5), child: child);
@@ -793,6 +809,49 @@ class _LiftTrend extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+const _swipeHintKey = "exercise_tile_swipe_hint_v1";
+const _swipeHintText = "Swipe right: same as last set · Swipe left: swap";
+
+/// Shown on the first exercise, once, then remembered on this phone.
+class _SwipeHint extends StatefulWidget {
+  const _SwipeHint();
+
+  @override
+  State<_SwipeHint> createState() => _SwipeHintState();
+}
+
+class _SwipeHintState extends State<_SwipeHint> {
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_swipeHintKey) == true) return;
+      await prefs.setBool(_swipeHintKey, true);
+      if (!mounted) return;
+      setState(() => _visible = true);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_visible) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        _swipeHintText,
+        style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.35),
       ),
     );
   }
