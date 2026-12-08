@@ -15,6 +15,10 @@ class SavedProgram {
     this.assignedClientName,
     this.programNote,
     this.suggestedNote,
+    this.stepsNote,
+    this.goalPhrase,
+    this.suggestionsHidden = false,
+    this.extra = const {},
     this.repGoalWarning,
     this.sourceLibraryId,
     this.sourceTemplateId,
@@ -44,12 +48,24 @@ class SavedProgram {
   /// does not produce this note.
   final String? programNote;
 
-  /// On an AI draft, why this client got the number of suggested days they
-  /// did — including, importantly, why they got none. The count is decided by
-  /// a fixed ladder (goal demand capped by a recovery budget), so a coach
-  /// looking at a program with no suggested days can read the reason rather
-  /// than assume the generator forgot.
+  /// Why this client got the suggested days they did, including why they got
+  /// none. Shown on the owner's draft card.
   final String? suggestedNote;
+
+  /// Daily steps recommendation. Not tracked. Null when a safety stop added
+  /// no suggestions, and on programs saved before this field existed.
+  final String? stepsNote;
+
+  /// Short goal phrase for the client line under the meter, such as
+  /// "build muscle". Null on older programs.
+  final String? goalPhrase;
+
+  /// True when a safety stop added no suggested days. The client meter stays
+  /// hidden. A full week with no gap is not this flag.
+  final bool suggestionsHidden;
+
+  /// Keys this build does not read. Written back unchanged.
+  final Map<String, dynamic> extra;
 
   /// Set when most rep-based exercises sit outside the range for this
   /// client's goal. Shown on the draft review card. The exercises are left
@@ -86,6 +102,10 @@ class SavedProgram {
         assignedClientName: assignedClientName,
         programNote: programNote,
         suggestedNote: suggestedNote,
+        stepsNote: stepsNote,
+        goalPhrase: goalPhrase,
+        suggestionsHidden: suggestionsHidden,
+        extra: extra,
         repGoalWarning: repGoalWarning,
         sourceLibraryId: sourceLibraryId ?? this.sourceLibraryId,
         sourceTemplateId: sourceTemplateId ?? this.sourceTemplateId,

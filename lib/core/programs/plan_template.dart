@@ -302,11 +302,8 @@ bool _blank(String? value) => value == null || value.trim().isEmpty;
 /// Day map in the shape the program JSON already uses, plus any boxing
 /// keys that were stored beside the typed clocks.
 Map<String, dynamic> daySourceMap(ProgramDay day) => {
-      "id": day.id,
-      "title": day.title,
-      "kind": day.suggested ? "suggested" : "committed",
+      ...programDayFieldsJson(day),
       "exercises": [for (final exercise in day.exercises) exerciseSourceMap(exercise)],
-      if (day.rationale != null) "rationale": day.rationale,
       if (day.boxing != null || (day.boxingPayload != null && day.boxingPayload!.isNotEmpty))
         "boxing": boxingStorageMap(day),
     };
@@ -507,6 +504,13 @@ ProgramDay programDayFromMap(Map<String, dynamic> json) {
     exercises: exercises,
     suggested: json["kind"] == "suggested",
     rationale: json["rationale"] as String?,
+    suggestionType: json["suggestionType"]?.toString(),
+    minutes: dayJsonInt(json["minutes"]),
+    effort: json["effort"]?.toString(),
+    priority: dayJsonInt(json["priority"]),
+    startHere: json["startHere"] == true,
+    countsTowardFive: json["countsTowardFive"] != false,
+    extra: unknownDayFields(json),
     boxing: boxing.program,
     boxingPayload: boxing.payload,
     boxingClocksUnset: boxing.clocksUnset && (boxing.program != null || boxing.payload != null),
