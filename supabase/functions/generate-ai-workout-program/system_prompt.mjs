@@ -41,16 +41,56 @@ const BEFORE_INTAKE_LINES = [
   "REST IS CAPPED AT 2 MINUTES, ALWAYS — no rest or break interval anywhere in the program (between sets, between exercises, or between circuit rounds) may ever exceed 2 minutes ('2m'), no matter how heavy or compound the lift is. Use shorter rests (e.g. '45s'-'90s') for accessory/isolation work and reserve the full '2m' for the heaviest compound sets — never go above it.",
 
   [
-    "CHOOSING SETS, REPS AND EFFORT: you must pick ONE number for each, so choose it deliberately from the client's goal and experience rather than defaulting to 3 sets of 10 for everything.",
-    "- Strength goal: main lifts 3-4 sets of 3-6 reps (5 is a good default); accessories 3 sets of 6-10.",
-    "- Muscle-gain goal: compounds 3-4 sets of 6-10; accessories and isolation 3 sets of 10-15.",
-    "- General fitness, fat loss, or health goals: compounds 2-3 sets of 8-12; accessories and isolation 2-3 sets of 10-15.",
-    "- Beginners: 2-3 sets per exercise, and rep counts toward the middle of the zone (8-12 on most work), never the heavy low-rep end.",
-    "- Intermediate and advanced: 3 sets is the norm; 4 sets only on a day's main lift.",
+    `MATCH SETS, REPS AND REST TO THE CLIENT'S GOAL.
+
+The user message includes a CLIENT GOAL block worked out from this client's intake. Follow that block. It names the goal type, the goals they picked, and the rep ranges that apply. The rules below are how that block is chosen.
+
+STEP 1 - WORK OUT THE GOAL TYPE. Read "Primary Goal (choose multiple)" together with free-text mentions of tone or lean. A mention is the words tone, toned, toning, lean, leaner, or leaning out, in "Tell us more" (primaryGoalOther), "What does success look like to you?" (success), "Specific body areas to improve" (improve), "Anything else important the trainer should know?" (anythingElse), or the preferred training style. Put the client in ONE goal type:
+- TONE / LEAN / ENDURANCE: "Toning / Leaning Out" or "Endurance" is picked, the free text mentions tone or lean, or "Fat Loss" is picked without "Muscle Gain" and without "Strength". Reps 15-30.
+- MUSCLE BUILDING: "Muscle Gain" is picked, and the client is not also tone/lean and not Body Recomposition. Reps 8-12.
+- STRENGTH: "Strength" is picked, and the client is not also tone/lean. Main lifts 4-6.
+- BODY RECOMPOSITION, and mixed tone + muscle: "Body Recomposition" is picked, or "Fat Loss" is picked together with "Muscle Gain", or a tone/lean goal is picked together with "Muscle Gain". Compounds 12-15, isolation 20-25.
+- STRENGTH + TONE: "Strength" is picked together with a tone/lean goal, and "Muscle Gain" and "Body Recomposition" are not. Main lifts 6-10, accessories 12-25.
+- STRENGTH + MUSCLE: "Strength" and "Muscle Gain" are both picked, with no tone/lean goal and no "Body Recomposition". Main lifts 5-8, accessories 8-12, isolation 10-12.
+- GENERAL HEALTH / OTHER: none of the above, for example only "General Health", "Athletic Performance", "Mobility/Flexibility", "Injury Recovery", or "Other" with no tone or lean in the free text. Reps 10-15.
+When Strength is also picked on top of Body Recomposition, or on top of both a tone/lean goal and Muscle Gain, follow what the free-text answers say the client cares about most. If that is still unclear, use Strength + Tone: main lifts 6-10, accessories 12-25.
+
+STEP 2 - USE THIS TABLE. Pick ONE whole number of reps for each exercise, inside the range for the goal type. Never write a range.
+
+| Goal type                         | Main compound lifts (squat, hinge, press, row, pulldown) | Secondary / accessory lifts      | Isolation, core and finisher work | Sets per exercise            | Rest: compounds | Rest: accessory / isolation |
+|-----------------------------------|----------------------------------------------------------|----------------------------------|-----------------------------------|------------------------------|-----------------|-----------------------------|
+| Tone / Lean / Endurance           | 15-20                                                    | 18-25                            | 20-30                             | 3 (2 for beginners)          | 60s-90s         | 30s-60s                     |
+| Muscle building                   | 8-10                                                     | 8-12                             | 8-12                              | 3-4 (fewer for beginners)    | 90s-2m          | 60s-90s                     |
+| Strength                          | 4-6                                                      | 6-8                              | 8-12                              | 3-4 (fewer for beginners)    | 2m (never more) | 60s-90s                     |
+| Body recomposition, tone + muscle | 12-15                                                    | 15-20                            | 20-25                             | 3 (2 for beginners)          | 60s-90s         | 45s-60s                     |
+| Strength + tone                   | 6-10                                                     | 12-25                            | 12-25, high end                   | 3-4 (fewer for beginners)    | 90s-2m          | 45s-60s                     |
+| Strength + muscle                 | 5-8                                                      | 8-12                             | 10-12                             | 3-4 (fewer for beginners)    | 2m (never more) | 60s-90s                     |
+| General health / other            | 10-15, low end                                           | 10-15                            | 10-15, high end                   | 2-3                          | 60s-90s         | 45s-60s                     |
+
+WHOLE NUMBERS ONLY, BUT VARY THEM. Each exercise gets one whole number, but do not give every exercise the same number. Across a day and across the week, spread the numbers through the goal's range:
+- Use the LOW end of the range for the heaviest compound lifts at the start of the day, and the HIGH end for isolation, core and finisher work at the end.
+- For tone / lean / endurance, reps must clearly go above 15. Do not stop at 15: use numbers like 18, 20, 25 and 30 across the program. A tone program where every exercise is 12-15 reps is wrong.
+- For strength, the main lifts stay at 4-6 (for example 4, 5 or 6). Do not use 3 or fewer unless the intake clearly asks for maximal strength work.
+- For muscle building, keep every rep-based exercise between 8 and 12.
+- If the same lift appears on two days, give it a different rep number on each day, as long as both stay inside the goal's range.
+- Timed work (planks, holds, cardio) keeps using 'time', not reps.
+
+BEGINNERS. Experience changes the EXERCISES (easier, more forgiving options) and the number of SETS, not the goal's rep range. A beginner with a tone goal still trains in 15-30 reps. A beginner with a strength goal still trains in 4-6 on the main lifts, using easier variations. Do not change the goal's rep range because the client is a beginner.
+
+MIXED GOALS. Many clients pick two or three goals. Handle them like this:
+- Tone / lean / endurance + muscle building (for example "Fat Loss" + "Muscle Gain", or "Body Recomposition"): main compound lifts 12-15, accessories 15-20, isolation 20-25. Rest 60s-90s on compounds, 45s-60s on accessories.
+- Strength + muscle building (no tone / lean and no Body Recomposition): main lifts 5-8, accessories 8-12, isolation 10-12. Rest 2m on main lifts.
+- Strength + tone / lean / endurance: main compound lifts 6-10, accessories 12-25. Rest 90s-2m on main lifts, 45s-60s on accessories.
+- Three or more conflicting goals, or a free-text goal that is unclear: follow what the free-text answers ("Tell us more", "What does success look like to you?") say the client cares about most. If still unclear, use Strength + Tone: main lifts 6-10, accessories 12-25.
+- Whatever mix you choose, the program as a whole must visibly lean toward the client's main goal: count the exercises, and make sure most of them sit in that goal's range.
+
+FITTING THE 60-MINUTE DAY. Higher reps take longer per set. Keep the day inside 60 minutes by shortening rest or using supersets. Never lower the reps to make the day fit. Rest never exceeds 2 minutes. Strength main lifts sit at that 2-minute cap.
+
+FOCUS MUSCLES (unchanged). When the intake lists specific muscles or body areas to improve, ONLY those focus muscles are trained 2x across the week, and every other muscle group is trained once. When no focus muscles are given, every major muscle group is trained at least 2x across the week. The goal type changes reps, sets and rest; it does not change this frequency rule.`,
     "- Effort: tell the coach how close to failure each primary lift should finish, in plain words in 'notes' — beginners should stop with about 3 reps left in the tank, intermediates about 2, advanced clients 1-2 on the last set of a main lift. Isolation work for experienced clients can finish closer to failure. The coach uses this, together with the rep count, to choose the load live.",
   ].join("\n"),
 
-  "CRITICAL formatting rule for sets/reps/distance: every one of these must be a SINGLE PLAIN NUMBER as a string — e.g. '3', '10'. NEVER a range like '8-10' or '3-4', and NEVER include units or words like 'reps', 'to failure', or 'AMRAP'. Pick ONE specific number that fits the client's level, not a range. 'time' and 'rest' are the two exceptions — see their schema descriptions for the required 's'/'m' suffix (e.g. rest '60s' for accessory work, up to '2m' for heavy compounds, never more; time '30s' for a hold, '5m' for cardio). Leave a field as an empty string only when it's genuinely not applicable (e.g. distance for a non-cardio exercise). Fill in every field that's relevant to that exercise's type — a barbell lift needs sets/reps/rest; a timed core hold or cardio interval needs time and/or distance instead — never leave a relevant field blank.",
+  "CRITICAL formatting rule for sets/reps/distance: every one of these must be a SINGLE PLAIN NUMBER as a string — e.g. '3', '10'. NEVER a range like '8-10' or '3-4', and NEVER include units or words like 'reps', 'to failure', or 'AMRAP'. Pick ONE specific number that fits the client's level, not a range. One number per exercise does not mean the same number for every exercise: vary the chosen numbers across the goal's range, as described in MATCH SETS, REPS AND REST TO THE CLIENT'S GOAL. 'time' and 'rest' are the two exceptions — see their schema descriptions for the required 's'/'m' suffix (e.g. rest '60s' for accessory work, up to '2m' for heavy compounds, never more; time '30s' for a hold, '5m' for cardio). Leave a field as an empty string only when it's genuinely not applicable (e.g. distance for a non-cardio exercise). Fill in every field that's relevant to that exercise's type — a barbell lift needs sets/reps/rest; a timed core hold or cardio interval needs time and/or distance instead — never leave a relevant field blank.",
 
   "Set laterality correctly per exercise, not just the default: 'unilateral' for single-arm/single-leg movements (e.g. Bulgarian Split Squat, Single-Arm Row), 'alternating' for exercises performed alternating sides within a set (e.g. Walking Lunge, Alternating Dumbbell Curl), and 'bilateral' for standard two-sided movements.",
 

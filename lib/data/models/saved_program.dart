@@ -15,6 +15,7 @@ class SavedProgram {
     this.assignedClientName,
     this.programNote,
     this.suggestedNote,
+    this.repGoalWarning,
     this.sourceLibraryId,
     this.sourceTemplateId,
   });
@@ -50,6 +51,11 @@ class SavedProgram {
   /// than assume the generator forgot.
   final String? suggestedNote;
 
+  /// Set when most rep-based exercises sit outside the range for this
+  /// client's goal. Shown on the draft review card. The exercises are left
+  /// as written; the reviewer decides.
+  final String? repGoalWarning;
+
   /// Programs-library row this program was assigned from, when that row's id
   /// is not [id]. Edits update that row in place instead of inserting another.
   final String? sourceLibraryId;
@@ -80,6 +86,7 @@ class SavedProgram {
         assignedClientName: assignedClientName,
         programNote: programNote,
         suggestedNote: suggestedNote,
+        repGoalWarning: repGoalWarning,
         sourceLibraryId: sourceLibraryId ?? this.sourceLibraryId,
         sourceTemplateId: sourceTemplateId ?? this.sourceTemplateId,
       );

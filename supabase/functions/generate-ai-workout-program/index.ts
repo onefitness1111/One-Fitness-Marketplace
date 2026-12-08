@@ -23,6 +23,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { committedDayCount, decideSuggestedDays } from "./suggested_days.ts";
+import { deriveClientGoal, formatClientGoal, repMismatchWarning, repsFromModel } from "./goal_reps.mjs";
 import { workoutProgramSystemPrompt } from "./system_prompt.mjs";
 import { buildAttachmentBlocks } from "../_shared/intakeAttachments.ts";
 import { intakeForAi } from "../_shared/currentIntake.mjs";
@@ -159,6 +160,10 @@ serve(async (req) => {
     // suggested count is derived from it. Both are settled before the request
     // so Claude is told numbers rather than asked to work them out.
     const trainingAnswers = (hasTraining ? intake.personalTraining.answers : null) || {};
+    // Goal type, the goals they picked, and the rep ranges. The model is told
+    // this in plain words; the same value is used later to report a mismatch.
+    const clientGoal = deriveClientGoal(trainingAnswers);
+    const clientGoalText = formatClientGoal(clientGoal);
     const requestedDays = Number(String(trainingAnswers.daysPerWeek ?? "").match(/\d+/)?.[0] ?? NaN);
     const committedDays = committedDayCount(trainingAnswers.daysPerWeek);
     // Say so rather than silently overruling what they asked for.
@@ -211,6 +216,7 @@ serve(async (req) => {
               ? `  Why that suggested count (for your context — do not restate it back):\n${suggestedReasons.map((r) => `    - ${r}`).join("\n")}\n`
               : "") +
             "\n" +
+            `${clientGoalText}\n\n` +
             (hasTraining
               ? `Personal Training Intake answers:\n${JSON.stringify(intake.personalTraining.answers || {}, null, 2)}\n\n`
               : "Personal Training Intake: not completed yet — not available.\n\n") +
@@ -281,6 +287,16 @@ serve(async (req) => {
       const match = String(value).match(/\d+/);
       return match ? match[0] : "";
     }
+    // A range such as "15-30" must not quietly become 15. Keep one whole
+    // number — the midpoint — and log it. A number that was already a single
+    // count is unchanged. The goal check below does not rewrite reps either.
+    function sanitizeRepsField(value: any, exerciseId: string): string {
+      const parsed = repsFromModel(value);
+      if (parsed.ranged) {
+        console.warn(`rep range ${JSON.stringify(String(value ?? ""))} for ${exerciseId || "an exercise"} collapsed to midpoint ${parsed.reps}`);
+      }
+      return parsed.reps;
+    }
     // 'time' and 'rest' keep their unit letter (unlike every other numeric
     // field) so '30s' and '5m' stay distinguishable — grabs the digits plus
     // whatever s/m letter immediately follows them ("45 sec" -> "45s",
@@ -334,7 +350,7 @@ serve(async (req) => {
               const real = exerciseMap.get(ex.exerciseId);
               return {
                 id: uid(), exerciseId: ex.exerciseId, name: real.name, group: real.primaryMuscle || null,
-                sets: sanitizeNumericField(ex.sets), reps: sanitizeNumericField(ex.reps),
+                sets: sanitizeNumericField(ex.sets), reps: sanitizeRepsField(ex.reps, ex.exerciseId),
                 // No weight suggestions, ever — AI Workout Programming spec,
                 // requirement 2. Every client starts at 0 lbs; the coach
                 // sets loading live during the session.
@@ -383,6 +399,14 @@ serve(async (req) => {
     // rule, not this note. Surfaced on the AI Draft review card.
     const programNote = typeof parsed.programNote === "string" && parsed.programNote.trim() ? parsed.programNote.trim() : null;
 
+    // Report only. Reps that miss the goal's range stay as written so the
+    // reviewer can change them. Timed and cardio work with no reps is skipped.
+    const repGoalWarning = repMismatchWarning(
+      clientGoal,
+      orderedDays.flatMap((d: any) => d.exercises || []),
+    );
+    if (repGoalWarning) console.warn(repGoalWarning);
+
     const entry = {
       id: uid(),
       // Counts the committed days only. That is the commitment the client
@@ -393,6 +417,7 @@ serve(async (req) => {
       createdAt: stamp(), createdBy: "AI (draft)", modifiedAt: stamp(),
       assignedClientId: clientId, assignedClientName: clientName,
       programDays: orderedDays, programNote,
+      repGoalWarning,
       // Shown on the coach's draft card so the suggested-day count can be
       // read back rather than guessed at — including, importantly, when it
       // is zero and the coach wonders why none appeared.
@@ -407,7 +432,7 @@ serve(async (req) => {
       .upsert({ profile_id: clientId, data: { ...record, savedPrograms: nextPrograms } });
     if (upsertErr) throw upsertErr;
 
-    return new Response(JSON.stringify({ ok: true, programId: entry.id }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ ok: true, programId: entry.id, repGoalWarning }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("generate-ai-workout-program failed:", message);

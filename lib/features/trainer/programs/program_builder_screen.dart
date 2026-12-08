@@ -76,6 +76,7 @@ Future<String> persistBuiltProgram({
       source: asNew ? null : editing?.source,
       programNote: asNew ? null : editing?.programNote,
       suggestedNote: asNew ? null : editing?.suggestedNote,
+      repGoalWarning: asNew ? null : editing?.repGoalWarning,
     );
     await SupabaseService.upsertProgramLibraryEntry(entry);
     ref.read(programsLibraryProvider.notifier).upsert(entry);
