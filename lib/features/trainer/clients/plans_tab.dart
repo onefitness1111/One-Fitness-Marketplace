@@ -4,6 +4,8 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/programs/plan_template.dart";
 import "../../../core/programs/program_edit.dart";
+import "../../../core/programs/suggested_days.dart";
+import "../../../core/programs/suggested_days_view.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/ai_visibility.dart";
@@ -12,6 +14,7 @@ import "../../../core/utils/notification_triggers.dart";
 import "../../../core/utils/write_failure.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
+import "../../../data/providers/client_providers.dart";
 import "../../../data/models/nutrition_plan.dart";
 import "../../../data/models/program_day.dart";
 import "../../../data/models/saved_program.dart";
@@ -25,6 +28,15 @@ import "../programs/plan_template_flow.dart";
 import "../programs/program_builder_screen.dart";
 import "../schedule/client_search_picker.dart";
 import "client_food_log_view.dart";
+
+/// Owners keep a drafting error as written. Coaches and clients never see
+/// the word AI in it.
+String staffDraftText(String message, {required bool isOwner}) {
+  if (isOwner) return message;
+  final safe = ownerOnlyAiText(message, isOwner: false);
+  if (safe.isEmpty) return "Couldn't draft this program right now.";
+  return safe;
+}
 
 /// Writes the saved-program list and the live split in one patch, then
 /// mirrors both onto the in-memory record when that client is loaded.
@@ -252,6 +264,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   ClientRecord get _record => ref.watch(trainerClientRecordsProvider)[widget.clientId] ?? widget.record;
 
+  String _staffText(String message) =>
+      staffDraftText(message, isOwner: ref.read(trainerAuthProvider) == "owner");
+
   void _showAlert(String message) {
     showDialog<void>(
       context: context,
@@ -311,7 +326,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         return r.copyWith(programRefresh: flags);
       });
     } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
+      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
     }
     await _refreshClient();
   }
@@ -324,7 +339,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         _showAlert(res["reason"] == "intakes-incomplete" ? "The Personalized Training Intake isn't marked complete yet." : "A workout program already exists for this client.");
       }
     } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
+      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
     }
     await _refreshClient();
     if (mounted) setState(() => _generatingWorkoutDraft = false);
@@ -340,7 +355,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     try {
       await SupabaseService.generateAiWorkoutProgram(widget.clientId, forceRegenerate: true);
     } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
+      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
     }
     await _refreshClient();
     if (mounted) setState(() => _regeneratingWorkoutDraft = false);
@@ -503,7 +518,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         _showAlert(res["reason"] == "nutrition-intake-incomplete" ? "The Nutrition Intake isn't marked complete yet." : "A draft already exists for this client.");
       }
     } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
+      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
     }
     await _refreshClient();
     if (mounted) setState(() => _generatingNutritionDraft = false);
@@ -519,7 +534,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     try {
       await SupabaseService.generateAiNutritionProgram(widget.clientId, forceRegenerate: true);
     } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
+      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
     }
     await _refreshClient();
     if (mounted) setState(() => _regeneratingNutritionDraft = false);
@@ -728,20 +743,10 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
               children: [
                 Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                 const SizedBox(height: 6),
-                Builder(builder: (context) {
-                  // Counted separately: a "5 day split" that is really 3
-                  // committed days plus 2 optional ones misrepresents what
-                  // the client agreed to at the only glance most coaches
-                  // give this card.
-                  final committed = p.programDays.where((d) => !d.suggested).length;
-                  final suggested = p.programDays.length - committed;
-                  return Text(
-                    "$committed day split"
-                    "${suggested > 0 ? " · $suggested suggested day${suggested == 1 ? "" : "s"}" : ""}"
-                    "${p.createdAt != null ? " · generated ${p.createdAt}" : ""}",
-                    style: TextStyle(fontSize: 12, color: AppColors.mute),
-                  );
-                }),
+                Text(
+                  coachDraftCount(p),
+                  style: TextStyle(fontSize: 12, color: AppColors.mute),
+                ),
                 if (p.repGoalWarning != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -1159,6 +1164,47 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     });
   }
 
+  Future<void> _reloadRecord() async {
+    final fresh = await SupabaseService.loadClientRecord(widget.clientId);
+    if (!mounted) return;
+    ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (_) => fresh);
+  }
+
+  Future<void> _createDaysDraft() async {
+    await _run(() async {
+      final res = await SupabaseService.generateAiWorkoutProgram(
+        widget.clientId,
+        forceRegenerate: true,
+        mode: "resize",
+      );
+      if (res["ok"] == false) {
+        throw Exception(res["reason"] == "not-an-upgrade"
+            ? "This program already has as many days as the plan supports."
+            : "Couldn't create the draft.");
+      }
+      await _reloadRecord();
+    }, whatFailed: "Couldn't create the draft");
+  }
+
+  Future<void> _refreshSuggestions() async {
+    final ok = await _confirm(
+      "Draft a suggestions-only refresh? Committed days, weights, and history stay. Nothing changes until you approve the draft.",
+      confirmLabel: "Create draft",
+    );
+    if (!ok) return;
+    await _run(() async {
+      final res = await SupabaseService.generateAiWorkoutProgram(
+        widget.clientId,
+        forceRegenerate: true,
+        mode: "suggestions",
+      );
+      if (res["ok"] == false) {
+        throw Exception("Couldn't refresh the suggested days.");
+      }
+      await _reloadRecord();
+    }, whatFailed: "Couldn't refresh the suggested days");
+  }
+
   Future<void> _startFromTemplate() async {
     final template = await pickPlanTemplate(context: context, ref: ref);
     if (template == null || !mounted) return;
@@ -1204,7 +1250,11 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => _error = writeFailureMessage(e, whatFailed: whatFailed));
+      if (mounted) {
+        final text = writeFailureMessage(e, whatFailed: whatFailed);
+        final owner = ref.read(trainerAuthProvider) == "owner";
+        setState(() => _error = staffDraftText(text, isOwner: owner));
+      }
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -1229,6 +1279,13 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
       coachName: p.coachName,
       programDays: p.programDays,
       createdAt: stamp(),
+      programNote: p.programNote,
+      suggestedNote: p.suggestedNote,
+      stepsNote: p.stepsNote,
+      goalPhrase: p.goalPhrase,
+      suggestionsHidden: p.suggestionsHidden,
+      extra: p.extra,
+      repGoalWarning: p.repGoalWarning,
     );
     await _run(() => saveClientProgramAndSplit(
           ref: ref,
@@ -1365,6 +1422,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
 
     final record = _record;
     if (record == null) return const SizedBox.shrink();
+    final isOwner = ref.watch(trainerAuthProvider) == "owner";
     final current = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
     final days = record.programDays.isNotEmpty ? record.programDays : (current?.programDays ?? const <ProgramDay>[]);
     final focus = ref.watch(programEditFocusProvider);
@@ -1380,6 +1438,16 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
         if (!(program.source == "ai" && program.status == "draft") && program.id != named?.id) program,
     ];
     final title = (named?.name.trim().isNotEmpty ?? false) ? named!.name : "Program";
+    final committedN = committedDayTotal(days);
+    final suggestedN = countedSuggestedDays(days);
+    final countText = (named?.suggestionsHidden ?? false) || (suggestedN == 0 && committedN < 5)
+        ? (days.isEmpty ? "No days yet" : "$committedN day split")
+        : suggestedMeterLabel(committed: committedN, suggested: suggestedN);
+    final who = attributionForRole(named?.coachName, isOwner: isOwner);
+    final info = ref.watch(trainerRosterProvider).where((c) => c.id == widget.clientId).firstOrNull;
+    final plan = info == null ? null : ref.watch(membershipPlansProvider.notifier).byId(info.membershipPlanId);
+    final stated = record.intake["personalTraining"]?.answers["daysPerWeek"]?.toString();
+    final supported = resolveCommittedDays(stated: stated, kind: plan?.kind.name, maxSessions: plan?.maxSessions);
 
     return ListView(
       key: const ValueKey("client-profile-program-scroll"),
@@ -1394,6 +1462,13 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           ),
         const SectionLabel("Current program"),
         const SizedBox(height: 8),
+        PlanDaysBanner(
+          supported: supported,
+          programmed: committedN,
+          owner: isOwner,
+          busy: _busy,
+          onCreateDraft: _createDaysDraft,
+        ),
         if (days.isEmpty && named == null)
           const HintBox(text: "No current program. Build one here, or assign a template from the Programs library.")
         else
@@ -1439,7 +1514,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  days.isEmpty ? "No days yet" : "${days.length} day split${named?.coachName != null ? " · ${named!.coachName}" : ""}",
+                  days.isEmpty ? "No days yet" : (who.isEmpty ? countText : "$countText · $who"),
                   style: TextStyle(fontSize: 12, color: AppColors.mute),
                 ),
                 if (named?.modifiedAt != null)
@@ -1480,6 +1555,14 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           onPressed: _busy ? null : _startFromTemplate,
           child: const Text("Start from template"),
         ),
+        if (isOwner && named != null) ...[
+          const SizedBox(height: 8),
+          BtnGhost(
+            full: true,
+            onPressed: _busy ? null : _refreshSuggestions,
+            child: const Text("Refresh suggested days"),
+          ),
+        ],
         if (days.isNotEmpty) ...[
           const SizedBox(height: 8),
           BtnGhost(

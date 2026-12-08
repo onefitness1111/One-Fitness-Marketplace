@@ -1709,6 +1709,10 @@ class SupabaseService {
         assignedClientName: j["assignedClientName"] as String?,
         programNote: j["programNote"] as String?,
         suggestedNote: j["suggestedNote"] as String?,
+        stepsNote: j["stepsNote"] as String?,
+        goalPhrase: j["goalPhrase"] as String?,
+        suggestionsHidden: j["suggestionsHidden"] == true,
+        extra: _unknownProgramFields(j),
         repGoalWarning: j["repGoalWarning"] as String?,
         sourceLibraryId: j["sourceLibraryId"] as String?,
         sourceTemplateId: j["sourceTemplateId"] as String?,
@@ -1727,6 +1731,13 @@ class SupabaseService {
       // is how every program written before suggested days existed reads back.
       suggested: j["kind"] == "suggested",
       rationale: j["rationale"] as String?,
+      suggestionType: j["suggestionType"]?.toString(),
+      minutes: dayJsonInt(j["minutes"]),
+      effort: j["effort"]?.toString(),
+      priority: dayJsonInt(j["priority"]),
+      startHere: j["startHere"] == true,
+      countsTowardFive: j["countsTowardFive"] != false,
+      extra: unknownDayFields(j),
       boxing: boxing.program ?? BoxingProgram.tryParse(j["boxing"]),
       boxingPayload: boxing.payload,
       boxingClocksUnset: boxing.clocksUnset,
@@ -4181,9 +4192,11 @@ class SupabaseService {
   static Future<Map<String, dynamic>> generateAiWorkoutProgram(
     String clientId, {
     bool forceRegenerate = false,
+    String mode = "full",
   }) => _invokeFunction("generate-ai-workout-program", {
     "clientId": clientId,
     "forceRegenerate": forceRegenerate,
+    "mode": mode,
   });
 
   /// One sentence for an exercise a coach just swapped, renamed, or added.
@@ -6163,23 +6176,51 @@ class SupabaseService {
     // draft doesn't strip the explanation of how it was built.
     if (p.programNote != null) "programNote": p.programNote,
     if (p.suggestedNote != null) "suggestedNote": p.suggestedNote,
+    if (p.stepsNote != null) "stepsNote": p.stepsNote,
+    if (p.goalPhrase != null) "goalPhrase": p.goalPhrase,
+    if (p.suggestionsHidden) "suggestionsHidden": true,
     if (p.repGoalWarning != null) "repGoalWarning": p.repGoalWarning,
     if (p.sourceLibraryId != null) "sourceLibraryId": p.sourceLibraryId,
     if (p.sourceTemplateId != null) "sourceTemplateId": p.sourceTemplateId,
+    ...p.extra,
   };
 
   static Map<String, dynamic> _programDayToJson(ProgramDay d) => {
-    "id": d.id,
-    "title": d.title,
+    ...programDayFieldsJson(d),
     "exercises": d.exercises.map(_exercisePrescriptionToJson).toList(),
-    // Written on every day, not just suggested ones, so a coach editing and
-    // re-saving an AI draft can't quietly turn its suggested days into
-    // committed ones by round-tripping them through the builder.
-    "kind": d.suggested ? "suggested" : "committed",
-    if (d.rationale != null) "rationale": d.rationale,
     if (d.boxing != null || (d.boxingPayload != null && d.boxingPayload!.isNotEmpty))
       "boxing": boxingStorageMap(d),
   };
+
+  static const _knownProgramKeys = {
+    "id",
+    "name",
+    "type",
+    "status",
+    "source",
+    "createdBy",
+    "programDays",
+    "createdAt",
+    "modifiedAt",
+    "assignedClientId",
+    "assignedClientName",
+    "programNote",
+    "suggestedNote",
+    "stepsNote",
+    "goalPhrase",
+    "suggestionsHidden",
+    "repGoalWarning",
+    "sourceLibraryId",
+    "sourceTemplateId",
+  };
+
+  static Map<String, dynamic> _unknownProgramFields(Map<String, dynamic> j) {
+    final extra = <String, dynamic>{};
+    j.forEach((key, value) {
+      if (!_knownProgramKeys.contains(key)) extra[key] = value;
+    });
+    return extra;
+  }
 
   /// Round-trip shape for one exercise row. Tests use this to prove a
   /// rationale stays on the exercise it was written for.

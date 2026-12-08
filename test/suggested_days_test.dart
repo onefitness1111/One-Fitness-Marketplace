@@ -1,6 +1,8 @@
 import "package:flutter_test/flutter_test.dart";
 
+import "package:onefitness/core/programs/plan_template.dart";
 import "package:onefitness/core/utils/program_utils.dart";
+import "package:onefitness/data/models/exercise_prescription.dart";
 import "package:onefitness/data/models/client_record.dart";
 import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
@@ -34,6 +36,65 @@ void main() {
     test("a suggested day carries its reason", () {
       expect(suggested.suggested, isTrue);
       expect(suggested.rationale, contains("HYROX"));
+    });
+
+    test("promoting a suggestion keeps its id, exercises, and weight", () {
+      const day = ProgramDay(
+        id: "lift-1",
+        title: "Full-body lift",
+        suggested: true,
+        rationale: "An extra gym day moves you toward your goal faster.",
+        suggestionType: "lift",
+        minutes: 45,
+        effort: "steady",
+        priority: 1,
+        exercises: [
+          ExercisePrescription(id: "row-1", name: "Goblet squat", weight: "65", sets: 3, reps: 12),
+        ],
+      );
+      final promoted = day.promoteToCommitted();
+      expect(promoted.id, "lift-1");
+      expect(promoted.suggested, isFalse);
+      expect(promoted.rationale, isNull);
+      expect(promoted.suggestionType, isNull);
+      expect(promoted.exercises.single.weight, "65");
+      expect(day.suggested, isTrue);
+    });
+
+    test("a save keeps suggestion fields and unknown keys", () {
+      const day = ProgramDay(
+        id: "s",
+        title: "Zone 2 bike",
+        suggested: true,
+        suggestionType: "zone2",
+        minutes: 50,
+        effort: "easy",
+        priority: 2,
+        startHere: true,
+        extra: {"futureFlag": "keep"},
+      );
+      final back = programDayFromMap(daySourceMap(day));
+      expect(back.suggested, isTrue);
+      expect(back.suggestionType, "zone2");
+      expect(back.minutes, 50);
+      expect(back.effort, "easy");
+      expect(back.priority, 2);
+      expect(back.startHere, isTrue);
+      expect(back.countsTowardFive, isTrue);
+      expect(back.extra["futureFlag"], "keep");
+
+      const extra = ProgramDay(
+        id: "w",
+        title: "Recovery walk",
+        suggested: true,
+        suggestionType: "recovery_walk",
+        minutes: 25,
+        effort: "easy",
+        countsTowardFive: false,
+      );
+      final walk = programDayFromMap(daySourceMap(extra));
+      expect(walk.countsTowardFive, isFalse);
+      expect(walk.suggestionType, "recovery_walk");
     });
 
     test("copyWith keeps the kind when exercises change", () {

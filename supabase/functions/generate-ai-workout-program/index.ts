@@ -22,7 +22,18 @@
 // content block is type:"text" containing valid JSON matching the schema.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { committedDayCount, decideSuggestedDays } from "./suggested_days.ts";
+import {
+  activeDaysLine,
+  committedDayCount,
+  exercisesForRepCheck,
+  focusNamed,
+  formatSlotBrief,
+  membershipNote,
+  planPromotion,
+  planSuggestedSlots,
+  resolveCommittedDays,
+  slotsInOrder,
+} from "./suggested_days.mjs";
 import { deriveClientGoal, formatClientGoal, repMismatchWarning, repsFromModel } from "./goal_reps.mjs";
 import { workoutProgramSystemPrompt } from "./system_prompt.mjs";
 import { buildAttachmentBlocks } from "../_shared/intakeAttachments.ts";
@@ -38,6 +49,39 @@ function uid() {
 }
 function stamp() {
   return new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function activeProgram(programs: any[]) {
+  return (programs || []).find((p) => p && p.status === "active" && Array.isArray(p.programDays) && p.programDays.length) || null;
+}
+
+function promoteStoredDay(day: any) {
+  const next = { ...day, kind: "committed" };
+  delete next.rationale;
+  delete next.suggestionType;
+  delete next.minutes;
+  delete next.effort;
+  delete next.priority;
+  delete next.startHere;
+  delete next.countsTowardFive;
+  return next;
+}
+
+function stampSlots(days: any[], slots: any[]) {
+  return days.slice(0, slots.length).map((day, index) => {
+    const slot = slots[index];
+    return {
+      ...day,
+      kind: "suggested",
+      suggestionType: slot.type,
+      minutes: slot.minutes,
+      effort: slot.effort,
+      priority: slot.priority,
+      startHere: !!slot.startHere,
+      countsTowardFive: slot.countsTowardFive !== false,
+      title: day.title && day.title !== "Day" ? day.title : slot.titleHint,
+    };
+  });
 }
 
 // Mirrors ProgramBuilder.jsx's exercise-row shape (addExercise, line ~45) —
@@ -60,15 +104,29 @@ const PROGRAM_SCHEMA = {
           kind: {
             type: "string",
             enum: ["committed", "suggested"],
-            description: "'committed' for the client's gym/strength days — the ones they signed up for. 'suggested' for an optional movement/conditioning day. The exact number of each is dictated in the user message; never produce a different count.",
+            description: "'committed' for a gym day the client signed up for. 'suggested' for an extra day from the slot list. Produce exactly the counts in the user message.",
           },
           rationale: {
             type: "string",
-            description: "Required on a 'suggested' day, omitted on a 'committed' one: one short sentence saying why THIS day earns a place for THIS client's goal (e.g. 'Builds the aerobic base her HYROX run legs depend on'). Not a description of the workout.",
+            description: "Required on a suggested day, omitted on a committed one. One short sentence to the client about why this day helps their goal. Never mention AI, a program builder, or software. A useful shape is 'An extra gym day moves you toward your goal faster.'",
+          },
+          suggestionType: {
+            type: "string",
+            enum: ["lift", "practice_lift", "zone2", "intervals", "walk", "mobility", "recovery_walk"],
+            description: "On a suggested day, copy the slot type exactly. Omit on a committed day.",
+          },
+          minutes: {
+            type: "integer",
+            description: "On a suggested day, copy the slot length in minutes. Omit on a committed day.",
+          },
+          effort: {
+            type: "string",
+            enum: ["easy", "steady", "hard"],
+            description: "On a suggested day, copy the slot effort. Easy means full sentences, steady means a few words at a time, hard means only a few words. Omit on a committed day.",
           },
           exercises: {
             type: "array",
-            description: "On a COMMITTED day: a FULL, ~60-MINUTE session's worth of DIFFERENT exercises (5-8 typical) — never just one, and never the same exerciseId twice in the same day. Include a mix appropriate to the day's focus: a primary compound lift, secondary/accessory movements, and isolation or core/conditioning work. On a SUGGESTED day: 1-4 exercises only, and 30-45 minutes total, not 60 — a single steady walk or run is a complete and often ideal suggested day.",
+            description: "On a COMMITTED day: a full 60-minute session, typically 5-8 different exercises. On a SUGGESTED lift or practice_lift: a gym session that fits the slot's minutes, using the CLIENT GOAL rep range. On a zone2, intervals, walk, or mobility slot: usually one exercise timed to the slot's minutes. Never invent an exerciseId. If the catalog has no mobility or steps item, use an existing cardio exercise.",
             items: {
               type: "object",
               properties: {
@@ -100,7 +158,9 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
 
   try {
-    const { clientId, forceRegenerate } = await req.json();
+    const body = await req.json();
+    const { clientId, forceRegenerate } = body;
+    const mode = body.mode === "resize" || body.mode === "suggestions" ? body.mode : "full";
     if (!clientId) throw new Error("clientId is required");
 
     const authedClient = createClient(
@@ -136,7 +196,9 @@ serve(async (req) => {
 
     const savedPrograms = record.savedPrograms || [];
     const hasWorkoutProgram = savedPrograms.some((p: any) => p.type === "workout");
-    if (hasWorkoutProgram && !forceRegenerate) {
+    // A resize or a suggestions refresh edits a program that already exists.
+    // A first draft still refuses to overwrite one unless the owner asks.
+    if (mode === "full" && hasWorkoutProgram && !forceRegenerate) {
       return new Response(JSON.stringify({ ok: false, reason: "program-exists" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
     }
 
@@ -147,30 +209,134 @@ serve(async (req) => {
       id, name: ex.name, primaryMuscle: ex.primaryMuscle, movementPattern: ex.movementPattern,
       equipmentIds: ex.equipmentIds, unilateral: !!ex.unilateral,
     }));
-    if (!catalog.length) throw new Error("No exercises in the catalog yet — add some before generating an AI draft.");
-    // A full, non-repeating ~60-minute day needs at least 5 distinct
-    // exercises to draw from. Below that, no amount of prompting can
-    // produce a fuller session — Claude can only pick from what's
-    // actually in the catalog — so fail with the real, actionable cause
-    // up front instead of a generic "day was too short" error after a
-    // wasted API call.
-    if (catalog.length < 5) throw new Error(`Only ${catalog.length} exercise(s) in the catalog — add at least 5 (ideally 15-20+ across different muscle groups) in the Exercises tab before generating an AI draft, so a full non-repeating session is actually possible.`);
-
-    // The committed count comes from the intake, same as it always has; the
-    // suggested count is derived from it. Both are settled before the request
-    // so Claude is told numbers rather than asked to work them out.
     const trainingAnswers = (hasTraining ? intake.personalTraining.answers : null) || {};
-    // Goal type, the goals they picked, and the rep ranges. The model is told
-    // this in plain words; the same value is used later to report a mismatch.
     const clientGoal = deriveClientGoal(trainingAnswers);
     const clientGoalText = formatClientGoal(clientGoal);
+    const { data: clientRow } = await admin.from("clients").select("membership_plan_id").eq("profile_id", clientId).maybeSingle();
+    let planKind: string | null = null;
+    let maxSessions: number | null = null;
+    if (clientRow?.membership_plan_id) {
+      const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", clientRow.membership_plan_id).maybeSingle();
+      const planData = planRow?.data || {};
+      planKind = planData.kind ?? null;
+      maxSessions = planData.maxSessions ?? null;
+    }
+    const resolved = resolveCommittedDays(trainingAnswers.daysPerWeek, planKind, maxSessions);
+    const active = activeProgram(savedPrograms);
+    const currentCommitted = active ? (active.programDays || []).filter((d: any) => d?.kind !== "suggested").length : 0;
+    // Suggestions-only keeps the program's committed days. A new draft and an
+    // upgrade use the higher of the intake and the membership.
+    const committedDays = mode === "suggestions" && currentCommitted > 0
+      ? Math.min(6, currentCommitted)
+      : resolved.committed;
     const requestedDays = Number(String(trainingAnswers.daysPerWeek ?? "").match(/\d+/)?.[0] ?? NaN);
-    const committedDays = committedDayCount(trainingAnswers.daysPerWeek);
-    // Say so rather than silently overruling what they asked for.
-    const restDayNote = Number.isFinite(requestedDays) && committedDays < requestedDays
-      ? `The intake asked for ${requestedDays} training days a week. This program has ${committedDays}, because every week keeps at least one full rest day.`
+    const restDayNote = Number.isFinite(requestedDays) && committedDayCount(trainingAnswers.daysPerWeek) < requestedDays
+      ? `The intake asked for ${requestedDays} training days a week. Committed days stay at ${committedDayCount(trainingAnswers.daysPerWeek)} or the membership, because every week keeps at least one full rest day.`
       : null;
-    const { allowed: suggestedCount, reasons: suggestedReasons } = decideSuggestedDays(trainingAnswers, committedDays);
+    const slotPlan = planSuggestedSlots(trainingAnswers, committedDays);
+    const orderedSlots = slotsInOrder(slotPlan);
+    const namedFocus = focusNamed(trainingAnswers);
+    const promotion = mode === "resize" && active
+      ? planPromotion(active.programDays, resolved.committed, namedFocus)
+      : null;
+
+    if (mode === "resize") {
+      if (!active) {
+        return new Response(JSON.stringify({ ok: false, reason: "program-missing" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      }
+      if (resolved.committed <= currentCommitted) {
+        return new Response(JSON.stringify({ ok: false, reason: "not-an-upgrade" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      }
+    }
+    if (mode === "suggestions" && !active) {
+      return new Response(JSON.stringify({ ok: false, reason: "program-missing" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+    }
+
+    // A first program always needs the model, even when a safety stop means
+    // there are no suggested slots. The other modes call it only for days
+    // that cannot be copied from the program the client already has.
+    const needsModel = mode === "full"
+      || (mode === "suggestions" && orderedSlots.length > 0)
+      || (mode === "resize" && (promotion?.generateCount ?? 0) > 0);
+    if (needsModel) {
+      if (!catalog.length) throw new Error("No exercises in the catalog yet — add some before drafting a program.");
+      // A full committed day needs at least 5 distinct exercises to draw from.
+      if (catalog.length < 5 && mode !== "suggestions") {
+        throw new Error(`Only ${catalog.length} exercise(s) in the catalog — add at least 5 (ideally 15-20+ across different muscle groups) in the Exercises tab before drafting a program, so a full non-repeating session is actually possible.`);
+      }
+    }
+
+    async function writeDraft(entry: any) {
+      const nextPrograms = [
+        ...savedPrograms.filter((p: any) => !(p.source === "ai" && p.status === "draft")),
+        entry,
+      ];
+      const { error: upsertErr } = await admin.from("client_records")
+        .upsert({ profile_id: clientId, data: { ...record, savedPrograms: nextPrograms } });
+      if (upsertErr) throw upsertErr;
+      return new Response(JSON.stringify({ ok: true, programId: entry.id, repGoalWarning: entry.repGoalWarning ?? null }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+    }
+
+    function draftEntry(programDays: any[], programNote: string | null, repGoalWarning: string | null) {
+      const committedCount = programDays.filter((d) => d.kind !== "suggested").length;
+      const suggestedCount = programDays.filter((d) => d.kind === "suggested" && d.countsTowardFive !== false).length;
+      return {
+        id: uid(),
+        name: `${clientName} - (${committedCount}) per week`,
+        type: "workout", status: "draft", source: "ai",
+        createdAt: stamp(), createdBy: "AI (draft)", modifiedAt: stamp(),
+        assignedClientId: clientId, assignedClientName: clientName,
+        programDays, programNote, repGoalWarning,
+        stepsNote: slotPlan.steps?.text ?? null,
+        goalPhrase: slotPlan.goalPhrase ?? null,
+        suggestionsHidden: slotPlan.hardStop === true,
+        suggestedNote: [
+          activeDaysLine(committedCount, suggestedCount),
+          restDayNote,
+          membershipNote(resolved),
+          ...slotPlan.reasons,
+        ].filter(Boolean).join(" ") || null,
+      };
+    }
+
+    // No model call when every new committed day is a suggestion we can
+    // promote, or when a safety stop means there are no suggestion slots.
+    if (!needsModel) {
+      if (mode === "resize" && promotion) {
+        const drop = new Set(promotion.dropIds);
+        const promote = new Set(promotion.promoteIds);
+        const programDays = [];
+        for (const day of active.programDays) {
+          if (drop.has(day.id)) continue;
+          programDays.push(promote.has(day.id) ? promoteStoredDay(day) : day);
+        }
+        return await writeDraft(draftEntry(programDays, active.programNote ?? null, active.repGoalWarning ?? null));
+      }
+      const kept = (active?.programDays || []).filter((d: any) => d?.kind !== "suggested");
+      return await writeDraft(draftEntry(kept, active?.programNote ?? null, null));
+    }
+
+    const existingTitles = (active?.programDays || [])
+      .filter((d: any) => d?.kind !== "suggested")
+      .map((d: any) => d.title)
+      .filter(Boolean);
+    const dayInstruction = mode === "suggestions"
+      ? `SUGGESTED DAYS ONLY. Do not return committed days.\nProduce exactly ${orderedSlots.length} suggested days.\n${formatSlotBrief(slotPlan)}\n`
+      : mode === "resize"
+      ? `ADD COMMITTED DAYS ONLY. Write exactly ${promotion?.generateCount ?? 0} new committed gym days. Do not return days that already exist, and do not return suggested days.\n` +
+        (namedFocus
+          ? `Focus muscles were named: ${String(trainingAnswers.improve)}. Only those muscles are trained twice across the whole week, including the days below. Every other muscle stays at one session.\n`
+          : `No focus muscles were named. Every major muscle group stays at least twice across the whole week.\n`) +
+        `Existing committed day titles:\n${existingTitles.map((title: string) => `  - ${title}`).join("\n")}\n`
+      : `DAY COUNTS FOR THIS CLIENT (already decided — produce exactly these):\n` +
+        `  Committed days: ${committedDays}\n` +
+        `  Suggested days: ${orderedSlots.length}\n` +
+        (orderedSlots.length === 0
+          ? "  Produce NO suggested days at all for this client. Return only the committed days.\n"
+          : `${formatSlotBrief(slotPlan)}\n`) +
+        (slotPlan.reasons.length
+          ? `  Why (context only — do not restate it, and never mention software):\n${slotPlan.reasons.map((r: string) => `    - ${r}`).join("\n")}\n`
+          : "");
 
     // Whatever the client attached to either questionnaire, read as native
     // content blocks — so Claude sees the actual bloodwork or physio letter
@@ -206,16 +372,7 @@ serve(async (req) => {
             (attachments.included.length
               ? `The client attached these files to their intake: ${attachments.included.join(", ")}. They are included above — read them and let them shape the program. Where a document contradicts a questionnaire answer, trust the document and note why in the relevant day's notes.\n\n`
               : "") +
-            `DAY COUNTS FOR THIS CLIENT (already decided — produce exactly these):\n` +
-            `  Committed days: ${committedDays}\n` +
-            `  Suggested days: ${suggestedCount}\n` +
-            (suggestedCount === 0
-              ? "  Produce NO suggested days at all for this client. Return only the committed days.\n"
-              : `  Produce exactly ${suggestedCount}, listed after the committed days, each with kind:"suggested" and a rationale.\n`) +
-            (suggestedReasons.length
-              ? `  Why that suggested count (for your context — do not restate it back):\n${suggestedReasons.map((r) => `    - ${r}`).join("\n")}\n`
-              : "") +
-            "\n" +
+            `${dayInstruction}\n` +
             `${clientGoalText}\n\n` +
             (hasTraining
               ? `Personal Training Intake answers:\n${JSON.stringify(intake.personalTraining.answers || {}, null, 2)}\n\n`
@@ -363,76 +520,56 @@ serve(async (req) => {
         ),
       };
     });
-    if (!programDays.some((d: any) => d.exercises.length)) throw new Error("Claude's draft didn't reference any valid exercises.");
+    if (!programDays.some((d: any) => d.exercises.length)) throw new Error("The draft didn't reference any exercises in the catalog.");
 
-    // A suggested day Claude produced beyond the allowance is dropped rather
-    // than argued with: the count is the code's decision, and the whole point
-    // of deciding it here was that it can't drift. Committed days are kept as
-    // returned — a wrong number there is a real failure, caught just below.
-    const committed = programDays.filter((d: any) => d.kind === "committed");
-    const suggested = programDays.filter((d: any) => d.kind === "suggested").slice(0, suggestedCount);
-    const trimmedSuggested = programDays.filter((d: any) => d.kind === "suggested").length - suggested.length;
-    if (trimmedSuggested > 0) {
-      console.warn(`dropped ${trimmedSuggested} suggested day(s) over the allowance of ${suggestedCount}`);
-    }
-    // A suggested day with nothing in it is worse than no suggested day.
-    const usableSuggested = suggested.filter((d: any) => d.exercises.length > 0);
-    const orderedDays = [...committed, ...usableSuggested];
-    // output_config.format can only guarantee the JSON *shape*, not how
-    // many items are in each array — the API rejects a numeric minItems
-    // constraint on this schema (see index.ts history), so richness is
-    // only prompt-enforced, not schema-enforced. Fail loudly here rather
-    // than silently saving another sparse draft if the prompt still
-    // wasn't followed — a coach re-hitting "Regenerate" gets a real error
-    // instead of the same thin result.
-    if (committed.length < 2) throw new Error(`Claude's draft only had ${committed.length} committed day(s) — expected at least 2. Try regenerating.`);
-    // Deliberately committed-only. A suggested day is 30-45 minutes of
-    // conditioning and is frequently ONE exercise — "Walk, 40 minutes" is a
-    // complete day. Applying the full-session rule to it would reject exactly
-    // the output the spec asks for.
-    const thinDay = committed.find((d: any) => d.exercises.length < 3);
-    if (thinDay) throw new Error(`Claude's draft had a committed day ("${thinDay.title}") with only ${thinDay.exercises.length} exercise(s) — expected a full session. Try regenerating.`);
-
-    // Only present when no focus was stated and the week still couldn't
-    // train every major muscle group twice (see PROGRAM_SCHEMA.programNote).
-    // A stated focus — those muscles twice, everything else once — is the
-    // rule, not this note. Surfaced on the AI Draft review card.
+    // Slot type, minutes and effort are the code's decision. Stamp them on
+    // in order so a drifted answer cannot change the ladder.
     const programNote = typeof parsed.programNote === "string" && parsed.programNote.trim() ? parsed.programNote.trim() : null;
+    let orderedDays: any[];
+    if (mode === "suggestions") {
+      const fresh = stampSlots(programDays, orderedSlots).filter((d: any) => d.exercises.length > 0);
+      const kept = (active?.programDays || []).filter((d: any) => d?.kind !== "suggested");
+      orderedDays = [...kept, ...fresh.slice(0, orderedSlots.length)];
+    } else if (mode === "resize" && promotion && active) {
+      const generated = programDays.filter((d: any) => d.kind !== "suggested");
+      if (generated.length < promotion.generateCount) {
+        throw new Error(`The draft added ${generated.length} committed day(s). This upgrade needs ${promotion.generateCount}. Try again.`);
+      }
+      const thinGenerated = generated.find((d: any) => d.exercises.length < 3);
+      if (thinGenerated) {
+        throw new Error(`A new committed day ("${thinGenerated.title}") had only ${thinGenerated.exercises.length} exercise(s). Try again.`);
+      }
+      const drop = new Set(promotion.dropIds);
+      const promote = new Set(promotion.promoteIds);
+      const keptCommitted = [];
+      const keptSuggested = [];
+      for (const day of active.programDays) {
+        if (drop.has(day.id)) continue;
+        const next = promote.has(day.id) ? promoteStoredDay(day) : day;
+        if (next.kind === "suggested") keptSuggested.push(next);
+        else keptCommitted.push(next);
+      }
+      orderedDays = [...keptCommitted, ...generated.slice(0, promotion.generateCount), ...keptSuggested];
+    } else {
+      const committed = programDays.filter((d: any) => d.kind === "committed");
+      const suggested = programDays.filter((d: any) => d.kind === "suggested");
+      if (suggested.length > orderedSlots.length) {
+        console.warn(`dropped ${suggested.length - orderedSlots.length} suggested day(s) over the slot list`);
+      }
+      const stamped = stampSlots(suggested, orderedSlots).filter((d: any) => d.exercises.length > 0);
+      if (committed.length !== committedDays) {
+        throw new Error(`The draft had ${committed.length} committed day(s). This client needs ${committedDays}. Try again.`);
+      }
+      const thinDay = committed.find((d: any) => d.exercises.length < 3);
+      if (thinDay) throw new Error(`A committed day ("${thinDay.title}") had only ${thinDay.exercises.length} exercise(s). Try again.`);
+      orderedDays = [...committed, ...stamped];
+    }
 
-    // Report only. Reps that miss the goal's range stay as written so the
-    // reviewer can change them. Timed and cardio work with no reps is skipped.
-    const repGoalWarning = repMismatchWarning(
-      clientGoal,
-      orderedDays.flatMap((d: any) => d.exercises || []),
-    );
+    // Lift slots only. A walk or a mobility drill with its own reps is not a mismatch.
+    const repGoalWarning = repMismatchWarning(clientGoal, exercisesForRepCheck(orderedDays));
     if (repGoalWarning) console.warn(repGoalWarning);
 
-    const entry = {
-      id: uid(),
-      // Counts the committed days only. That is the commitment the client
-      // made and the number they recognise; suggested days are a ceiling they
-      // may never use, so folding them in would overstate the program.
-      name: `${clientName} - (${committed.length}) per week`,
-      type: "workout", status: "draft", source: "ai",
-      createdAt: stamp(), createdBy: "AI (draft)", modifiedAt: stamp(),
-      assignedClientId: clientId, assignedClientName: clientName,
-      programDays: orderedDays, programNote,
-      repGoalWarning,
-      // Shown on the coach's draft card so the suggested-day count can be
-      // read back rather than guessed at — including, importantly, when it
-      // is zero and the coach wonders why none appeared.
-      suggestedNote: [restDayNote, ...suggestedReasons].filter(Boolean).join(" ") || null,
-    };
-
-    const nextPrograms = forceRegenerate
-      ? [...savedPrograms.filter((p: any) => !(p.type === "workout" && p.source === "ai" && p.status === "draft")), entry]
-      : [...savedPrograms, entry];
-
-    const { error: upsertErr } = await admin.from("client_records")
-      .upsert({ profile_id: clientId, data: { ...record, savedPrograms: nextPrograms } });
-    if (upsertErr) throw upsertErr;
-
-    return new Response(JSON.stringify({ ok: true, programId: entry.id, repGoalWarning }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+    return await writeDraft(draftEntry(orderedDays, programNote, repGoalWarning));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("generate-ai-workout-program failed:", message);

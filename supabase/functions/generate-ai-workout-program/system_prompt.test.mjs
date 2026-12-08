@@ -130,7 +130,41 @@ test("the function still sends the same client data and keeps the output fields"
     assert.match(src, new RegExp(`${field}:`), field);
   }
   assert.match(src, /Omit this field entirely when a focus was given/);
+  assert.match(src, /suggestionType/);
+  assert.match(src, /planSuggestedSlots/);
+  assert.match(src, /exercisesForRepCheck/);
   const schema = src.slice(src.indexOf("const PROGRAM_SCHEMA"), src.indexOf("serve("));
   assert.equal(schema.includes("weight"), false);
   assert.equal(src.includes('weight: ""'), true);
+  for (const field of ["suggestionType", "minutes", "effort"]) {
+    assert.match(schema, new RegExp(`${field}:`), field);
+  }
+});
+
+test("suggested days are gym slots, and client-facing text never mentions AI", () => {
+  const suggested = paragraph("SUGGESTED DAYS");
+  const types = paragraph("SLOT TYPES");
+  const gym = paragraph("GYM DAYS FIRST");
+  const feel = paragraph("DESCRIBE INTENSITY BY FEEL");
+  const rationale = paragraphs.find((p) => p.startsWith("Give every suggested day"));
+  assert.ok(suggested);
+  assert.ok(types);
+  assert.ok(gym);
+  assert.ok(feel);
+  assert.ok(rationale);
+
+  assert.match(suggested, /slot list/);
+  assert.match(types, /practice_lift/);
+  assert.match(types, /zone2/);
+  assert.match(gym, /Extra lift days come before gym conditioning/);
+  assert.match(gym, /same rep range, sets, and rest as the CLIENT GOAL block/);
+  assert.match(gym, /never adds a second session to a non-focus muscle when a focus was given/);
+  assert.match(feel, /up to 60 minutes for fat loss and endurance/);
+  assert.match(feel, /up to 45 minutes for every other goal/);
+  assert.match(rationale, /An extra gym day moves you toward your goal faster/);
+  assert.match(rationale, /never mention AI/);
+  assert.match(both, /On every other slot, no barbell or machine strength lifts/);
+  assert.equal(both.includes("none should exceed 45 minutes"), false);
+  assert.equal(both.includes("no barbell or machine strength lifts on a suggested day"), false);
+  assert.equal(both.includes("30-45 minutes"), false);
 });

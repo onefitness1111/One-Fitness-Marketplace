@@ -18,6 +18,8 @@ import "../../core/motion/stagger_in.dart";
 import "../../core/live_log/live_log_sync.dart";
 import "../../core/navigation/local_back_stack.dart";
 import "../../core/programs/rationale_queue.dart";
+import "../../core/programs/suggested_days.dart";
+import "../../core/programs/suggested_days_view.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/feature_flags.dart";
 import "../../core/theme/app_colors.dart";
@@ -1080,6 +1082,16 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                     client,
                     days,
                   );
+                  final committedN = committedDayTotal(days);
+                  final counted = days.where((d) => d.suggested && d.countsTowardFive).toList();
+                  final extras = days.where((d) => d.suggested && !d.countsTowardFive).toList();
+                  final ordered = [
+                    ...days.where((d) => !d.suggested),
+                    ...counted,
+                    ...extras,
+                  ];
+                  final firstCountedId = counted.isEmpty ? null : counted.first.id;
+                  final firstExtraId = extras.isEmpty ? null : extras.first.id;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1120,27 +1132,40 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                             ),
                           ),
                         ),
-                      // Committed days first, then the suggested ones under
-                      // their own heading. Interleaving them would bury the
-                      // distinction the client most needs to see: which days
-                      // they committed to, and which are extra.
-                      ...[
-                        for (final d in days.where((d) => !d.suggested)) d,
-                        for (final d in days.where((d) => d.suggested)) d,
-                      ].map((d) {
+                      if (showSuggestedMeter(
+                        committed: committedN,
+                        hasSuggestedDays: counted.isNotEmpty || extras.isNotEmpty,
+                        hardStop: prog.suggestionsHidden,
+                      ))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: SuggestedDaysMeter(
+                            committed: committedN,
+                            suggested: counted.length,
+                            hasSuggestedDays: counted.isNotEmpty || extras.isNotEmpty,
+                            hardStop: prog.suggestionsHidden,
+                            goalPhrase: prog.goalPhrase,
+                          ),
+                        ),
+                      // Committed days first, then the suggested gym days,
+                      // then any light extra that does not fill the meter.
+                      ...ordered.map((d) {
                         final completed = cycleCompleted.contains(d.id);
                         final exCount = d.exercises.length;
-                        final firstSuggested = d.suggested &&
-                            days.where((x) => x.suggested).firstOrNull?.id == d.id;
+                        final startHere = d.suggested && d.countsTowardFive && (d.startHere || d.id == firstCountedId);
+                        final effort = suggestedEffortLine(d);
                         return StaggerIn(
                           index: days.indexOf(d).clamp(0, 12),
                           child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (firstSuggested)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 6, bottom: 10),
-                                child: _SuggestedHeading(),
+                            if (d.id == firstExtraId)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6, bottom: 10),
+                                child: Text(
+                                  "Optional extras",
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.txt),
+                                ),
                               ),
                             AppCard(
                           child: Row(
@@ -1166,6 +1191,10 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                           const SizedBox(width: 6),
                                           const Tag(text: "Suggested"),
                                         ],
+                                        if (startHere) ...[
+                                          const SizedBox(width: 6),
+                                          const Tag(text: "Start here", gold: true),
+                                        ],
                                         if (_liveDays.contains(d.id)) ...[
                                           const SizedBox(width: 6),
                                           const Tag(text: "Live now"),
@@ -1190,6 +1219,14 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                         color: AppColors.mute,
                                       ),
                                     ),
+                                    if (effort != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          effort,
+                                          style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.3),
+                                        ),
+                                      ),
                                     if (d.rationale != null)
                                       Padding(
                                         padding: const EdgeInsets.only(top: 4),
@@ -1244,6 +1281,14 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                         ),
                         );
                       }),
+                      if (!prog.suggestionsHidden && (prog.stepsNote ?? "").isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            prog.stepsNote!,
+                            style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4),
+                          ),
+                        ),
                     ],
                   );
                 },
@@ -1741,43 +1786,6 @@ class _ViewToggleOption extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Separates the suggested days from the committed ones in the day list.
-///
-/// A client's committed days are what they signed up for; suggested days are
-/// optional conditioning that shows what reaching the goal actually takes.
-/// Saying that once, above the group, beats repeating it on every card — and
-/// without it a suggested day reads as another session they've fallen behind
-/// on.
-class _SuggestedHeading extends StatelessWidget {
-  const _SuggestedHeading();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(LucideIcons.sparkles, size: 14, color: AppColors.gold),
-            const SizedBox(width: 7),
-            const Text(
-              "Suggested",
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-            ),
-          ],
-        ),
-        Padding(
-          padding: EdgeInsets.only(top: 3),
-          child: Text(
-            "Optional movement days that support your goal. Do them when you can — your committed sessions come first.",
-            style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
-          ),
-        ),
-      ],
     );
   }
 }
