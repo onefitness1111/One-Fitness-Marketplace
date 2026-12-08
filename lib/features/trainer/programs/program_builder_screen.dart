@@ -207,6 +207,28 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   }
 
   String? _activeDayId;
+
+  /// The day list and the open day each have their own scroll, both starting
+  /// at the top. They do not join the route's primary controller, so another
+  /// page's offset cannot reopen this program part-way down.
+  final ScrollController _listScroll = ScrollController(keepScrollOffset: false);
+  final ScrollController _dayScroll = ScrollController(keepScrollOffset: false);
+
+  void _scrollEditorTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final scroll in [_listScroll, _dayScroll]) {
+        if (!scroll.hasClients || scroll.offset == 0) continue;
+        scroll.jumpTo(0);
+      }
+    });
+  }
+
+  void _openDay(String? id) {
+    setState(() => _activeDayId = id);
+    _scrollEditorTop();
+  }
+
   bool _renaming = false;
   bool _saving = false;
   bool _confirmClear = false;
@@ -228,6 +250,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
 
   @override
   void dispose() {
+    _listScroll.dispose();
+    _dayScroll.dispose();
     _programName.dispose();
     _rationales.dispose();
     super.dispose();
@@ -489,7 +513,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   void _addDay() {
     final d = ProgramDay(id: _uid(), title: "Day ${_days.length + 1}");
     _saveDays([..._days, d]);
-    setState(() => _activeDayId = d.id);
+    _openDay(d.id);
   }
 
   void _renameDay(String id, String title) => _saveDays(
@@ -498,7 +522,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
 
   void _removeDay(String id) {
     _saveDays(_days.where((d) => d.id != id).toList());
-    if (_activeDayId == id) setState(() => _activeDayId = null);
+    if (_activeDayId == id) _openDay(null);
   }
 
   /// Drops a day at an absolute position. The arrows below step one place
@@ -815,6 +839,9 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       return Stack(
         children: [
           SingleChildScrollView(
+            key: const ValueKey("program-editor-scroll"),
+            controller: _listScroll,
+            primary: false,
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -876,8 +903,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                             children: [
                               Expanded(
                                 child: TapHighlight(
-                                  onTap: () =>
-                                      setState(() => _activeDayId = day.id),
+                                  onTap: () => _openDay(day.id),
                                   child: Row(
                                     children: [
                                       Expanded(
@@ -1037,6 +1063,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                                             _activeDayId = null;
                                             _confirmClear = false;
                                           });
+                                          _scrollEditorTop();
                                         },
                                         style: OutlinedButton.styleFrom(
                                           backgroundColor: const Color(
@@ -1141,14 +1168,20 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
     }
 
     final activeDay = _activeDay!;
-    void backToAllDays() => setState(() {
-      _activeDayId = null;
-      _confirmDeleteDay = false;
-    });
+    void backToAllDays() {
+      setState(() {
+        _activeDayId = null;
+        _confirmDeleteDay = false;
+      });
+      _scrollEditorTop();
+    }
     return LocalBackScope(
       isOpen: true,
       onBack: backToAllDays,
       child: SingleChildScrollView(
+        key: const ValueKey("program-day-scroll"),
+        controller: _dayScroll,
+        primary: false,
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

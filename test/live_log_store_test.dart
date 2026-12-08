@@ -1,3 +1,5 @@
+import "dart:convert";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -167,5 +169,31 @@ void main() {
 
     await pump("marine", bench());
     expect(tester.widget<TextField>(find.byType(TextField).at(4)).controller!.text, "20");
+  });
+
+  test("a saved exercise page is not restored on the next open", () async {
+    final old = jsonEncode({
+      "cells": [],
+      "ui": {
+        "clientId": "a",
+        "slot": 540,
+        "exercise": {"a": 2},
+      },
+    });
+    String? saved;
+    final store = LiveLogStore(
+      persist: (encoded) async {
+        saved = encoded;
+      },
+      loadRaw: () async => old,
+    );
+    await store.ensureLoaded();
+    expect(store.openClientId, "a");
+    expect(store.openSlot, 540);
+    await store.flush();
+    final ui = (jsonDecode(saved!) as Map)["ui"] as Map;
+    expect(ui.containsKey("exercise"), isFalse, reason: "the next open must not resume an exercise page");
+    expect(ui["clientId"], "a");
+    expect(ui["slot"], 540);
   });
 }

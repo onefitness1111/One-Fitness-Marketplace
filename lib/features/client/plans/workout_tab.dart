@@ -56,6 +56,16 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   String? _loggingDayId;
   String? _openDayId;
 
+  /// The program list's own scroll. A fresh visit starts at the top instead
+  /// of inheriting another screen's offset.
+  final ScrollController _programScroll = ScrollController(keepScrollOffset: false);
+
+  @override
+  void dispose() {
+    _programScroll.dispose();
+    super.dispose();
+  }
+
   /// Coach-led days already opened here, so stepping back to the program
   /// isn't undone on the next rebuild.
   final Set<String> _followed = {};
@@ -412,6 +422,8 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
     );
     if (program == null || program.programDays.isEmpty) {
       return ListView(
+        controller: _programScroll,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
         children: [
           Text(
@@ -429,6 +441,9 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
     );
     final openId = days.any((day) => day.id == _openDayId) ? _openDayId : null;
     return ListView(
+      key: const ValueKey("client-program-scroll"),
+      controller: _programScroll,
+      primary: false,
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       children: [
         Text(
