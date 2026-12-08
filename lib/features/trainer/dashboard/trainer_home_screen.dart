@@ -591,8 +591,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                       // One logger per client the coach has opened, all kept
                       // alive in an IndexedStack. Each has its own State (keyed
                       // by client, so sets typed for one never land on another),
-                      // and flipping back to someone finds their draft exactly
-                      // as it was left instead of a fresh, empty logger.
+                      // and flipping back to someone finds their exercise, scroll
+                      // position, and draft exactly as they were left. The key
+                      // does not include the run id: the run row arriving must
+                      // not rebuild the logger and drop that place. A new open,
+                      // after this screen is left, builds a new logger at
+                      // exercise 1. The page is not read back from storage.
                       _openedClientIds.add(activeClientId);
                       final ids = _openedClientIds
                           .where((id) => clientRecords[id] != null)
@@ -611,18 +615,11 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                         children: [
                           for (final id in ids)
                             SessionLoggerView(
-                              key: ValueKey("${_run?.id ?? slot}|$id"),
+                              key: ValueKey("live|$slot|$id"),
                               client: clientRecords[id]!,
                               loggedBy: "coach",
                               loggedByName: isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach"),
                               sessionId: _run?.id ?? "${_viewDate}|$slot|${group.isEmpty ? (trainerAuth ?? "") : group.first.trainerId}",
-                              initialFocusIndex: LiveLogStore.instance.exerciseIndexByClient[id] ?? 0,
-                              onFocusIndex: (index) => LiveLogStore.instance.rememberPlace(
-                                clientId: id,
-                                slot: slot,
-                                exerciseClientId: id,
-                                exerciseIndex: index,
-                              ),
                               authorName: isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach"),
                               authorRole: isOwner ? "owner" : "coach",
                               emptyProgramText:

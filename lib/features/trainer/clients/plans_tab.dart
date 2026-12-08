@@ -1037,6 +1037,10 @@ class _CurrentProgramPage extends ConsumerStatefulWidget {
 
 class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
   bool _editing = false;
+
+  /// The program the coach or owner is viewing. Its scroll starts at the top
+  /// on each open and does not reuse another page's offset.
+  final ScrollController _programScroll = ScrollController(keepScrollOffset: false);
   bool _cancelHydrate = false;
   bool _busy = false;
   String? _error;
@@ -1045,6 +1049,12 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
   String? _seedName;
 
   ClientRecord? get _record => ref.watch(trainerClientRecordsProvider)[widget.clientId];
+
+  @override
+  void dispose() {
+    _programScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -1343,6 +1353,9 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final title = (named?.name.trim().isNotEmpty ?? false) ? named!.name : "Program";
 
     return ListView(
+      key: const ValueKey("client-profile-program-scroll"),
+      controller: _programScroll,
+      primary: false,
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
       children: [
         if (_error != null)

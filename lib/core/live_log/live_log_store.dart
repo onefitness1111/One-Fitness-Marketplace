@@ -47,7 +47,11 @@ class LiveLogStore {
   final Map<String, LiveLogCell> _cells = {};
   String? openClientId;
   int? openSlot;
-  final Map<String, int> exerciseIndexByClient = {};
+
+  /// Which exercise was on screen is not saved here. A fresh open of a
+  /// program, day, or workout always starts at the first exercise. While a
+  /// live session is in progress, each client's page stays in the logger
+  /// that is still on screen, so flipping between clients can come back.
   bool _loaded = false;
   Future<void>? _loading;
 
@@ -116,8 +120,6 @@ class LiveLogStore {
   void rememberPlace({
     String? clientId,
     int? slot,
-    String? exerciseClientId,
-    int? exerciseIndex,
     bool clear = false,
   }) {
     if (clear) {
@@ -126,9 +128,6 @@ class LiveLogStore {
     } else {
       if (clientId != null) openClientId = clientId;
       if (slot != null) openSlot = slot;
-      if (exerciseClientId != null && exerciseIndex != null) {
-        exerciseIndexByClient[exerciseClientId] = exerciseIndex;
-      }
     }
     unawaited(_write());
   }
@@ -144,7 +143,6 @@ class LiveLogStore {
         "ui": {
           "clientId": openClientId,
           "slot": openSlot,
-          "exercise": exerciseIndexByClient,
         },
       }));
     } catch (_) {}
@@ -168,12 +166,8 @@ class LiveLogStore {
     if (ui is Map) {
       openClientId = ui["clientId"]?.toString();
       openSlot = ui["slot"] is num ? (ui["slot"] as num).toInt() : null;
-      final exercise = ui["exercise"];
-      if (exercise is Map) {
-        exercise.forEach((k, v) {
-          if (v is num) exerciseIndexByClient[k.toString()] = v.toInt();
-        });
-      }
+      // Older builds stored ui.exercise (the one-at-a-time page). It is
+      // ignored on purpose: the next open of that workout starts at exercise 1.
     }
   }
 

@@ -78,8 +78,6 @@ class SessionLoggerView extends StatefulWidget {
     this.liveSync = true,
     this.sessionId = "",
     this.logStore,
-    this.initialFocusIndex = 0,
-    this.onFocusIndex,
     this.onEnded,
     this.offerBoxingTimer = false,
     this.sessionSeats = const [],
@@ -126,8 +124,6 @@ class SessionLoggerView extends StatefulWidget {
   /// client and the exercise, so two clients never share a box.
   final String sessionId;
   final LiveLogStore? logStore;
-  final int initialFocusIndex;
-  final void Function(int index)? onFocusIndex;
 
   LiveLogStore get _store => logStore ?? LiveLogStore.instance;
 
@@ -393,6 +389,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
 
   @override
   void dispose() {
+    _placeScroll.dispose();
     _rationales.dispose();
     _live?.dispose();
     LiveActivity.revision.removeListener(_onLiveRevision);
@@ -606,12 +603,37 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     _detachLive();
     _pendingLiveDayId = null;
     unawaited(widget._store.flush());
-    if (mounted) setState(() => _sessionStarted = false);
+    if (mounted) {
+      setState(() {
+        _sessionStarted = false;
+        _focusIndex = 0;
+      });
+      _scrollPlaceToTop();
+    }
   }
 
-  /// Which exercise the one-at-a-time view is showing. Switching to the
-  /// full list keeps this index so coming back lands on the same card.
-  late int _focusIndex = widget.initialFocusIndex;
+  /// Which exercise the one-at-a-time view is showing.
+  ///
+  /// This stays put only while this logger stays on screen, so a coach can
+  /// flip to another client during a live session and come back to the same
+  /// exercise and scroll position. Opening a program, a day, or a workout
+  /// starts at the first exercise, at the top. Paging while viewing or
+  /// editing is not saved for the next open.
+  int _focusIndex = 0;
+
+  /// Owned by this logger, not the route's primary controller, so a scroll
+  /// offset from another screen cannot reopen this workout part-way down.
+  /// [keepScrollOffset] is off so PageStorage cannot put it back either.
+  /// Client switching keeps the offset because this State stays mounted.
+  final ScrollController _placeScroll = ScrollController(keepScrollOffset: false);
+
+  void _scrollPlaceToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_placeScroll.hasClients) return;
+      if (_placeScroll.offset == 0) return;
+      _placeScroll.jumpTo(0);
+    });
+  }
 
   /// One card or the whole day. The same [_sessionData] feeds both, and the
   /// last choice is remembered for this person and this client.
@@ -630,11 +652,13 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       final raw = (await SharedPreferences.getInstance()).getString(_viewPrefKey);
       if (!mounted || raw == null) return;
       setState(() => _fullView = raw == "full");
+      if (_sessionStarted) _scrollPlaceToTop();
     } catch (_) {}
   }
 
   void _chooseView(bool full) {
     setState(() => _fullView = full);
+    _scrollPlaceToTop();
     unawaited(() async {
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -649,10 +673,11 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _sessionStarted = true;
       _openedAt = DateTime.now();
       _sessionData.clear();
-      _focusIndex = widget.initialFocusIndex;
+      _focusIndex = 0;
       // Only this day is live, even before the server row comes back.
       _liveDays = {dayId};
     });
+    _scrollPlaceToTop();
     _seedDraftsFromStore();
     final prog = _currentProgram();
     _pendingLiveDayId = null;
@@ -1006,6 +1031,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       child: Stack(
         children: [
       SingleChildScrollView(
+      key: ValueKey("workout-scroll-${widget.client.id}"),
+      controller: _placeScroll,
+      primary: false,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1034,7 +1062,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                           _dayId = null;
                           _sessionStarted = false;
                           _sessionData.clear();
+                          _focusIndex = 0;
                         });
+                        _scrollPlaceToTop();
                       },
                     );
                   },
@@ -1297,10 +1327,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                       _dayId = d.id;
                                       _sessionData.clear();
                                       _focusIndex = 0;
-                                      widget.onFocusIndex?.call(0);
-                                      unawaited(widget._store.flush());
                                     });
                                     _attachLive(prog, d.id);
+                                    _scrollPlaceToTop();
                                   },
                                 );
                               },
@@ -1477,8 +1506,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                         ? null
                                         : () {
                                             setState(() => _focusIndex = index - 1);
-                                            widget.onFocusIndex?.call(index - 1);
-                                            unawaited(widget._store.flush());
+                                            _scrollPlaceToTop();
                                           },
                                     child: const Row(
                                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1498,8 +1526,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                         ? null
                                         : () {
                                             setState(() => _focusIndex = index + 1);
-                                            widget.onFocusIndex?.call(index + 1);
-                                            unawaited(widget._store.flush());
+                                            _scrollPlaceToTop();
                                           },
                                     child: const Row(
                                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1674,20 +1701,23 @@ class _ViewToggleOption extends StatelessWidget {
           border: Border.all(color: selected ? AppColors.gold : AppColors.line),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: selected ? AppColors.onGold : AppColors.mute),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: selected ? AppColors.onGold : AppColors.mute,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: selected ? AppColors.onGold : AppColors.mute),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.onGold : AppColors.mute,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
