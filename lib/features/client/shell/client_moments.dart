@@ -15,6 +15,7 @@ import "../../../core/utils/workout_logging.dart";
 import "../../../data/models/client_record.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/providers/client_providers.dart";
+import "../log_progress/session_share_card.dart";
 
 /// Client-only overlays: a live PR, then a finished-workout summary shown
 /// once, immediately after that workout is logged. It is never replayed
@@ -204,7 +205,11 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
               exercises: entry.exercises.where((e) => e.sets.any((s) => (s.completedReps ?? 0) > 0 || (s.completedWeight ?? 0) > 0)).length,
               streak: workoutStreakDays(ref.watch(clientRecordProvider).workoutLogs, entry.date),
             );
-      return WorkoutCompleteScreen(stats: stats, onDone: () => unawaited(_done()));
+      return WorkoutCompleteScreen(
+        stats: stats,
+        onDone: () => unawaited(_done()),
+        share: entry == null ? null : SessionShareButton(log: entry, padded: false),
+      );
     }
     return const SizedBox.shrink();
   }

@@ -7,8 +7,14 @@
          add, move, and remove the sessions ONE Fitness booked. -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
-    <!-- Log food scans a package barcode, and plate photos use the camera. -->
+    <!-- Log food scans a package barcode, plate photos use the camera, and
+         a finished workout can be shared with a photo taken on the spot. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Choose from Photos on the workout share screen. Android 13 and
+         later can use the system photo picker without this; it is declared
+         so a picked photo can be read on older versions too. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Only requested when the client taps to find their nearest gym on
          the booking screen. Coarse is enough for a distance in miles, so

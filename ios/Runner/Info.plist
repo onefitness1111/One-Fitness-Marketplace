@@ -46,7 +46,7 @@
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>ONE Fitness uses your photo library so you can upload progress photos to track your fitness journey.</string>
+		<string>ONE Fitness uses your photo library so you can choose a photo for a workout you share, and to add progress photos.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>
 		<string>ONE Fitness saves progress photos you choose to your photo library.</string>
 		<!-- image_picker links the camera API even when only the gallery is
@@ -59,7 +59,7 @@
 		<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 		<string>ONE Fitness adds your booked sessions to your calendar.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>ONE Fitness uses your camera to take profile and progress photos.</string>
+		<string>ONE Fitness uses the camera so you can take a photo for a workout you share, and for profile and progress photos. Focus and brightness stay on the camera screen.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>ONE Fitness uses the microphone so a coach applicant can record a 20-second coaching answer. The clip is optional.</string>
 		<!-- Used when the client taps to find their nearest gym on the

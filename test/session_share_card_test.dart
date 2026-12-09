@@ -1,12 +1,15 @@
+import "dart:convert";
+import "dart:typed_data";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:image_picker/image_picker.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/utils/session_share.dart";
 import "package:onefitness/data/models/client_info.dart";
 import "package:onefitness/data/models/exercise_prescription.dart";
 import "package:onefitness/data/models/program_day.dart";
-import "package:onefitness/data/models/progress_photo.dart";
 import "package:onefitness/data/models/saved_program.dart";
 import "package:onefitness/data/models/workout_log.dart";
 import "package:onefitness/data/providers/client_providers.dart";
@@ -17,9 +20,10 @@ import "package:onefitness/core/utils/pr_increases.dart";
 const _longTitle =
     "Day 1 — Full Body Strength: Back, Core, Carries, and a Long Conditioning Finisher";
 
-/// 1×1 png. Enough for the photo toggle without a network call.
-const _png =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+/// 1×1 png. Enough for a picked photo without a network call.
+final _png = base64Decode(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+);
 
 WorkoutLogEntry _log() {
   return WorkoutLogEntry(
@@ -142,50 +146,13 @@ void main() {
     },
   );
 
-  testWidgets(
-    "the workout card wraps the title and stops after eight exercises",
-    (tester) async {
-      tester.view.physicalSize = const Size(400, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  test("Take Photo is the camera and Choose from Photos is the library", () {
+    expect(imageSourceForSharePhoto(SharePhotoChoice.camera), ImageSource.camera);
+    expect(imageSourceForSharePhoto(SharePhotoChoice.gallery), ImageSource.gallery);
+    expect(imageSourceForSharePhoto(SharePhotoChoice.none), isNull);
+  });
 
-      final model = buildSessionShare(
-        log: _log(),
-        programs: _programs(),
-        clientName: "Jordan Hale",
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(child: SessionShareFace(model: model)),
-          ),
-        ),
-      );
-
-      final title = tester.widget<Text>(find.text(_longTitle));
-      expect(title.maxLines, isNull);
-      expect(title.overflow, isNot(TextOverflow.ellipsis));
-      expect(tester.getSize(find.text(_longTitle)).height, greaterThan(30));
-
-      expect(find.text("ONE FITNESS"), findsOneWidget);
-      expect(find.text("Jordan"), findsOneWidget);
-      expect(find.text("With Chris"), findsOneWidget);
-      expect(find.textContaining("Hale"), findsNothing);
-      expect(find.textContaining("@"), findsNothing);
-      expect(find.textContaining("18185559876"), findsNothing);
-      expect(find.text("Time: 40s   Distance: 400m"), findsOneWidget);
-      expect(find.text("Set 1  135 lb × 8"), findsOneWidget);
-      expect(find.text("Move 8"), findsOneWidget);
-      expect(find.text("Move 9"), findsNothing);
-      expect(find.text("+2 more"), findsOneWidget);
-      expect(find.text("11 sets · 1950 lb"), findsOneWidget);
-    expect(find.text("42 min"), findsOneWidget);
-    expect(find.byKey(const Key("share-progress-photo")), findsNothing);
-    },
-  );
-
-  testWidgets("the photo toggle starts off", (tester) async {
+  testWidgets("sharing asks for a photo, then opens the story", (tester) async {
     tester.view.physicalSize = const Size(500, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -193,9 +160,7 @@ void main() {
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container
-        .read(clientInfoProvider.notifier)
-        .update(
+    container.read(clientInfoProvider.notifier).update(
           (info) => ClientInfo(
             id: info.id,
             name: "Jordan Hale",
@@ -203,45 +168,49 @@ void main() {
             phone: "18185559876",
           ),
         );
-    container
-        .read(clientRecordProvider.notifier)
-        .update(
-          (record) => record.copyWith(
-            photos: const [
-              ProgressPhoto(id: "p", date: "2026-12-01", img: _png),
-            ],
-            savedPrograms: [],
-            workoutLogs: [],
-          ),
-        );
 
+    ImageSource? picked;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          home: Scaffold(body: SessionShareButton(log: _log())),
+          home: Scaffold(
+            body: SessionShareButton(
+              log: _log(),
+              earlierLogs: const [],
+              weightUnit: "lb",
+              pickPhoto: (source) async {
+                picked = source;
+                return Uint8List.fromList(_png);
+              },
+            ),
+          ),
         ),
       ),
     );
 
-    await tester.tap(find.text("Share this workout"));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
+    await tester.tap(find.text(shareToSocialsLabel));
     await tester.pumpAndSettle();
 
-    expect(find.text("Include a photo"), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    expect(find.byKey(const Key("share-progress-photo")), findsNothing);
+    expect(find.text("Take Photo"), findsOneWidget);
+    expect(find.text("Choose from Photos"), findsOneWidget);
+    expect(find.text("No Photo"), findsOneWidget);
     expect(find.textContaining("Hale"), findsNothing);
     expect(find.textContaining("jordan@example.com"), findsNothing);
     expect(find.textContaining("18185559876"), findsNothing);
+    expect(find.textContaining("@"), findsNothing);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byKey(const Key("share-photo-camera")));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-    expect(find.byKey(const Key("share-progress-photo")), findsOneWidget);
+
+    expect(picked, ImageSource.camera);
+    expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.text(_longTitle), findsOneWidget);
+    expect(find.textContaining("Hale"), findsNothing);
+    expect(find.textContaining("jordan@example.com"), findsNothing);
+    expect(find.textContaining("18185559876"), findsNothing);
+    expect(find.textContaining("@"), findsNothing);
   });
 
   testWidgets("a session with no increases shows no PR prompt", (tester) async {

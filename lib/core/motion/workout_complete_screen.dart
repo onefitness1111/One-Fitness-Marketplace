@@ -23,10 +23,18 @@ class WorkoutCompleteStats {
 }
 
 class WorkoutCompleteScreen extends StatefulWidget {
-  const WorkoutCompleteScreen({super.key, required this.stats, required this.onDone});
+  const WorkoutCompleteScreen({
+    super.key,
+    required this.stats,
+    required this.onDone,
+    this.share,
+  });
 
   final WorkoutCompleteStats stats;
   final VoidCallback onDone;
+
+  /// "Share to socials", when the finished session can be sent.
+  final Widget? share;
 
   @override
   State<WorkoutCompleteScreen> createState() => _WorkoutCompleteScreenState();
@@ -94,6 +102,10 @@ class _WorkoutCompleteScreenState extends State<WorkoutCompleteScreen> with Sing
                 ],
               ),
               const Spacer(),
+              if (widget.share != null) ...[
+                widget.share!,
+                const SizedBox(height: 10),
+              ],
               BtnGold(full: true, onPressed: widget.onDone, child: const Text("Done")),
             ],
           ),
