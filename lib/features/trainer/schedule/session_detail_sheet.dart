@@ -22,6 +22,7 @@ import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../attendance_button_row.dart";
 import "client_search_picker.dart";
 import "override_prompt.dart";
 
@@ -537,57 +538,42 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                     if (b.attendanceStatus != null)
                       _MarkedAttendanceTag(status: b.attendanceStatus!)
                     else
-                      Wrap(
-                        spacing: 5,
-                        runSpacing: 5,
-                        children: kAttendanceOptions.map((opt) {
-                          return TapHighlight(
-                            onTap: () {
-                              ref.read(allBookingsProvider.notifier).updateAttendance(b.id, opt.key);
-                              final marked = SupabaseService.updateBookingAttendance(b.id, opt.key).catchError((Object _) {
-                                ref.read(allBookingsProvider.notifier).updateAttendance(b.id, null);
-                                return null;
-                              });
-                              if (opt.key == "checked-in") {
-                                marked.then((fee) => _rememberFeeNote(b.id, opt.key, client.name, fee));
-                                final total = ref.read(allBookingsProvider).where((x) => x.clientId == client.id && x.attendanceStatus == "checked-in").length;
-                                notifySessionMilestoneIfCrossed(toEmail: client.email ?? "", toName: client.name, totalCheckedIn: total, profileId: client.id);
-                              }
-                              if (opt.key == "early-cancel" || opt.key == "late-cancel" || opt.key == "no-show") {
-                                final coaches = ref.read(trainersProvider).where((t) => t.id == b.trainerId);
-                                final coachName = coaches.isEmpty ? "Your coach" : coaches.first.displayTitle;
-                                marked.then((fee) {
-                                  _rememberFeeNote(b.id, opt.key, client.name, fee);
-                                  if (fee?["balanceRecorded"] == true) return;
-                                  // The amount the server actually took. A late cancel before
-                                  // the start can be $0, $15, or $25.
-                                  final cents = attendanceFeeCents(fee);
-                                  notifyPush(
-                                    profileId: b.clientId,
-                                    title: opt.key == "no-show" ? "No-show fee" : "Session updated",
-                                    body: attendanceMarkedNotice(coachName: coachName, status: opt.key, cents: cents),
-                                    sms: true,
-                                    data: notificationFields(opt.key == "no-show" ? "no-show" : "session-updated", {
-                                      "booking_id": b.id,
-                                      "client_id": b.clientId,
-                                      "date": b.date,
-                                      "slot": "${b.slot}",
-                                    }),
-                                  );
-                                });
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(7),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: AppColors.line),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              child: Text(opt.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.mute)),
-                            ),
-                          );
-                        }).toList(),
+                      AttendanceButtonRow(
+                        onTap: (opt) {
+                          ref.read(allBookingsProvider.notifier).updateAttendance(b.id, opt.key);
+                          final marked = SupabaseService.updateBookingAttendance(b.id, opt.key).catchError((Object _) {
+                            ref.read(allBookingsProvider.notifier).updateAttendance(b.id, null);
+                            return null;
+                          });
+                          if (opt.key == "checked-in") {
+                            marked.then((fee) => _rememberFeeNote(b.id, opt.key, client.name, fee));
+                            final total = ref.read(allBookingsProvider).where((x) => x.clientId == client.id && x.attendanceStatus == "checked-in").length;
+                            notifySessionMilestoneIfCrossed(toEmail: client.email ?? "", toName: client.name, totalCheckedIn: total, profileId: client.id);
+                          }
+                          if (opt.key == "early-cancel" || opt.key == "late-cancel" || opt.key == "no-show") {
+                            final coaches = ref.read(trainersProvider).where((t) => t.id == b.trainerId);
+                            final coachName = coaches.isEmpty ? "Your coach" : coaches.first.displayTitle;
+                            marked.then((fee) {
+                              _rememberFeeNote(b.id, opt.key, client.name, fee);
+                              if (fee?["balanceRecorded"] == true) return;
+                              // The amount the server actually took. A late cancel before
+                              // the start can be $0, $15, or $25.
+                              final cents = attendanceFeeCents(fee);
+                              notifyPush(
+                                profileId: b.clientId,
+                                title: opt.key == "no-show" ? "No-show fee" : "Session updated",
+                                body: attendanceMarkedNotice(coachName: coachName, status: opt.key, cents: cents),
+                                sms: true,
+                                data: notificationFields(opt.key == "no-show" ? "no-show" : "session-updated", {
+                                  "booking_id": b.id,
+                                  "client_id": b.clientId,
+                                  "date": b.date,
+                                  "slot": "${b.slot}",
+                                }),
+                              );
+                            });
+                          }
+                        },
                       ),
                     if (_feeNotes[b.id] != null) ...[
                       const SizedBox(height: 8),

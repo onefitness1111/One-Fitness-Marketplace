@@ -41,6 +41,7 @@ import "../../../data/providers/dashboard_extras.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../client/booking/date_strip.dart";
 import "../../shared/session_logger_view.dart";
+import "../attendance_button_row.dart";
 import "attention_group_section.dart";
 import "needs_attention_section.dart";
 import "live_workouts_card.dart";
@@ -1069,126 +1070,93 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                             ),
                             if (clickable) ...[
                               const SizedBox(height: 9),
-                              Wrap(
-                                spacing: 5,
-                                runSpacing: 5,
-                                children: kAttendanceOptions.map((opt) {
-                                  final active = b.attendanceStatus == opt.key;
-                                  return TapHighlight(
-                                    onTap: () {
-                                      final prev = b.attendanceStatus;
-                                      final next = active ? null : opt.key;
-                                      ref
-                                          .read(allBookingsProvider.notifier)
-                                          .updateAttendance(b.id, next);
-                                      final marked = SupabaseService.updateBookingAttendance(
-                                        b.id,
-                                        next,
-                                      ).catchError((Object _) {
-                                        ref
-                                            .read(allBookingsProvider.notifier)
-                                            .updateAttendance(b.id, prev);
-                                        return null;
-                                      });
-                                      if (next == "early-cancel" || next == "late-cancel" || next == "no-show") {
-                                        final coachName = t.isNotEmpty ? t.first.displayTitle : "Your coach";
-                                        marked.then((fee) {
-                                          // The amount the server actually took. A late cancel before
-                                          // the start follows the 12-hour / 4-hour clock ($0, $15,
-                                          // or $25). From the start until 48 hours after it is $15,
-                                          // then $0. A freeze is decided there.
-                                          _rememberFeeNote(b.id, next, attendee.name, fee);
-                                          final cents = attendanceFeeCents(fee);
-                                          final onBalance = fee?["balanceRecorded"] == true;
-                                          final coachBody = _feeNotes[b.id] ??
-                                              coachFacingFeeNote(clientName: attendee.name, status: next, fee: fee) ??
-                                              "Session updated.";
-                                          if (onBalance) {
-                                            notifyPush(
-                                              profileId: b.trainerId,
-                                              title: "Session updated",
-                                              body: coachBody,
-                                              data: notificationFields("session-updated", {
-                                                "booking_id": b.id,
-                                                "client_id": b.clientId,
-                                                "date": b.date,
-                                                "slot": "${b.slot}",
-                                              }),
-                                            );
-                                            return;
-                                          }
-                                          notifyClientAndCoach(
-                                            clientId: b.clientId,
-                                            coachId: b.trainerId,
-                                            clientTitle: next == "no-show" ? "No-show fee" : "Session updated",
-                                            clientBody: attendanceMarkedNotice(coachName: coachName, status: next!, cents: cents),
-                                            coachTitle: "Session updated",
-                                            coachBody: coachBody,
-                                            clientData: notificationFields(next == "no-show" ? "no-show" : "session-updated", {
-                                              "booking_id": b.id,
-                                              "client_id": b.clientId,
-                                              "date": b.date,
-                                              "slot": "${b.slot}",
-                                            }),
-                                            coachData: notificationFields("session-updated", {
-                                              "booking_id": b.id,
-                                              "client_id": b.clientId,
-                                              "date": b.date,
-                                              "slot": "${b.slot}",
-                                            }),
-                                          );
-                                        });
-                                      }
-                                      if (next == "checked-in" &&
-                                          next != prev) {
-                                        marked.then((fee) {
-                                          _rememberFeeNote(b.id, next, attendee.name, fee);
-                                        });
-                                        final total = ref
-                                            .read(allBookingsProvider)
-                                            .where((x) =>
-                                                x.clientId == b.clientId &&
-                                                x.attendanceStatus ==
-                                                    "checked-in")
-                                            .length;
-                                        notifySessionMilestoneIfCrossed(
-                                          toEmail: rosterClient.email ?? "",
-                                          toName: rosterClient.name,
-                                          totalCheckedIn: total,
-                                          profileId: rosterClient.id,
+                              AttendanceButtonRow(
+                                selected: b.attendanceStatus,
+                                onTap: (opt) {
+                                  final prev = b.attendanceStatus;
+                                  final active = prev == opt.key;
+                                  final next = active ? null : opt.key;
+                                  ref
+                                      .read(allBookingsProvider.notifier)
+                                      .updateAttendance(b.id, next);
+                                  final marked = SupabaseService.updateBookingAttendance(
+                                    b.id,
+                                    next,
+                                  ).catchError((Object _) {
+                                    ref
+                                        .read(allBookingsProvider.notifier)
+                                        .updateAttendance(b.id, prev);
+                                    return null;
+                                  });
+                                  if (next == "early-cancel" || next == "late-cancel" || next == "no-show") {
+                                    final coachName = t.isNotEmpty ? t.first.displayTitle : "Your coach";
+                                    marked.then((fee) {
+                                      // The amount the server actually took. A late cancel before
+                                      // the start follows the 12-hour / 4-hour clock ($0, $15,
+                                      // or $25). From the start until 48 hours after it is $15,
+                                      // then $0. A freeze is decided there.
+                                      _rememberFeeNote(b.id, next, attendee.name, fee);
+                                      final cents = attendanceFeeCents(fee);
+                                      final onBalance = fee?["balanceRecorded"] == true;
+                                      final coachBody = _feeNotes[b.id] ??
+                                          coachFacingFeeNote(clientName: attendee.name, status: next, fee: fee) ??
+                                          "Session updated.";
+                                      if (onBalance) {
+                                        notifyPush(
+                                          profileId: b.trainerId,
+                                          title: "Session updated",
+                                          body: coachBody,
+                                          data: notificationFields("session-updated", {
+                                            "booking_id": b.id,
+                                            "client_id": b.clientId,
+                                            "date": b.date,
+                                            "slot": "${b.slot}",
+                                          }),
                                         );
+                                        return;
                                       }
-                                    },
-                                    borderRadius: BorderRadius.circular(7),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 6,
-                                        horizontal: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: active
-                                            ? opt.color.withValues(alpha: 0.13)
-                                            : Colors.transparent,
-                                        border: Border.all(
-                                          color: active
-                                              ? opt.color
-                                              : AppColors.line,
-                                        ),
-                                        borderRadius: BorderRadius.circular(7),
-                                      ),
-                                      child: Text(
-                                        opt.label,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: active
-                                              ? opt.color
-                                              : AppColors.mute,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
+                                      notifyClientAndCoach(
+                                        clientId: b.clientId,
+                                        coachId: b.trainerId,
+                                        clientTitle: next == "no-show" ? "No-show fee" : "Session updated",
+                                        clientBody: attendanceMarkedNotice(coachName: coachName, status: next!, cents: cents),
+                                        coachTitle: "Session updated",
+                                        coachBody: coachBody,
+                                        clientData: notificationFields(next == "no-show" ? "no-show" : "session-updated", {
+                                          "booking_id": b.id,
+                                          "client_id": b.clientId,
+                                          "date": b.date,
+                                          "slot": "${b.slot}",
+                                        }),
+                                        coachData: notificationFields("session-updated", {
+                                          "booking_id": b.id,
+                                          "client_id": b.clientId,
+                                          "date": b.date,
+                                          "slot": "${b.slot}",
+                                        }),
+                                      );
+                                    });
+                                  }
+                                  if (next == "checked-in" &&
+                                      next != prev) {
+                                    marked.then((fee) {
+                                      _rememberFeeNote(b.id, next, attendee.name, fee);
+                                    });
+                                    final total = ref
+                                        .read(allBookingsProvider)
+                                        .where((x) =>
+                                            x.clientId == b.clientId &&
+                                            x.attendanceStatus ==
+                                                "checked-in")
+                                        .length;
+                                    notifySessionMilestoneIfCrossed(
+                                      toEmail: rosterClient.email ?? "",
+                                      toName: rosterClient.name,
+                                      totalCheckedIn: total,
+                                      profileId: rosterClient.id,
+                                    );
+                                  }
+                                },
                               ),
                               if (_feeNotes[b.id] != null) ...[
                                 const SizedBox(height: 8),
