@@ -14,8 +14,10 @@ import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/core/utils/session_story.dart";
 import "package:onefitness/data/models/workout_log.dart";
+import "package:onefitness/core/utils/story_video.dart";
 import "package:onefitness/features/client/log_progress/session_share_card.dart";
 import "package:onefitness/features/client/log_progress/session_story_card.dart";
+import "package:onefitness/features/client/log_progress/story_video_ui.dart";
 
 const _phone = Size(390, 844);
 
@@ -194,6 +196,7 @@ void main() {
                 picked = source;
                 return photo;
               },
+              pickLibrary: () async => ShareLibraryPick.image(photo),
             ),
           ),
         ),
@@ -217,9 +220,13 @@ void main() {
     await tester.tap(find.text(shareToSocialsLabel));
     await tester.pumpAndSettle();
     expect(find.text("Take Photo"), findsOneWidget);
-    expect(find.text("Choose from Photos"), findsOneWidget);
+    expect(find.text("Record 5s Video"), findsOneWidget);
+    expect(find.text("Boomerang"), findsOneWidget);
+    expect(find.text("Choose from Library"), findsOneWidget);
     expect(find.text("No Photo"), findsOneWidget);
     expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.autorenew), findsOneWidget);
     expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
     expect(find.byIcon(Icons.block), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -232,9 +239,9 @@ void main() {
       height: 2532,
     );
 
-    await tester.tap(find.text("Choose from Photos"));
+    await tester.tap(find.text("Choose from Library"));
     await tester.pumpAndSettle();
-    expect(picked, ImageSource.gallery);
+    expect(picked, isNull);
     expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
     expect(find.byKey(const Key("story-brightness")), findsOneWidget);
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
@@ -253,6 +260,81 @@ void main() {
       tester,
       const Key("phone-shot"),
       "03-share-preview.png",
+      pixelRatio: 3,
+      width: 1170,
+      height: 2532,
+    );
+
+    Widget phone(Widget child) {
+      return MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: RepaintBoundary(key: const Key("phone-shot"), child: child),
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: theme,
+        builder: (context, child) => phone(child ?? const SizedBox.shrink()),
+        home: StoryTrimScreen(
+          videoLength: const Duration(seconds: 12),
+          initialStart: const Duration(seconds: 3),
+          frames: List<ImageProvider>.filled(8, MemoryImage(photo)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => precacheImage(
+        MemoryImage(photo),
+        tester.element(find.byType(Image).first),
+      ),
+    );
+    await tester.pump();
+    expect(find.text("Choose 5 seconds"), findsOneWidget);
+    expect(find.text("0:03 – 0:08"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _writeShot(
+      tester,
+      const Key("phone-shot"),
+      "05-trim-video.png",
+      pixelRatio: 3,
+      width: 1170,
+      height: 2532,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: theme,
+        builder: (context, child) => phone(child ?? const SizedBox.shrink()),
+        home: SessionSharePreviewScreen(
+          story: story,
+          video: StoryShareVideo(frame: photo, duration: storyClipLength),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => precacheImage(
+        MemoryImage(photo),
+        tester.element(find.byType(SessionStoryCard).first),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key("story-play")), findsOneWidget);
+    expect(find.byKey(const Key("story-mute")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(
+      find.text("Pinch or drag the video to reposition it."),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await _writeShot(
+      tester,
+      const Key("phone-shot"),
+      "06-video-preview.png",
       pixelRatio: 3,
       width: 1170,
       height: 2532,

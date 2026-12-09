@@ -58,11 +58,15 @@ class SessionStoryCard extends StatelessWidget {
     this.photo,
     this.brightness = storyBrightnessDefault,
     this.photoTransform,
+    this.transparentBackground = false,
   });
 
   final SessionStory story;
   final ImageProvider? photo;
   final double brightness;
+
+  /// Overlay export. The video shows through; the fade and type stay.
+  final bool transparentBackground;
 
   /// Pinch and drag. Owned by the preview so a brightness change does not
   /// reset the crop. Omitted on a still render.
@@ -83,7 +87,7 @@ class SessionStoryCard extends StatelessWidget {
           width: storyCardWidth,
           height: storyCardHeight,
           child: ColoredBox(
-            color: Colors.black,
+            color: transparentBackground ? Colors.transparent : Colors.black,
             child: Stack(
               fit: StackFit.expand,
               children: [

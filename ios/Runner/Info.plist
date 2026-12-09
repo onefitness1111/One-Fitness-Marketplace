@@ -59,9 +59,9 @@
 		<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 		<string>ONE Fitness adds your booked sessions to your calendar.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>ONE Fitness uses the camera so you can take a photo for a workout you share, and for profile and progress photos. Focus and brightness stay on the camera screen.</string>
+		<string>ONE Fitness uses the camera so you can take a photo or a short video for a workout you share, and for profile and progress photos. Focus and brightness stay on the camera screen.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>ONE Fitness uses the microphone so a coach applicant can record a 20-second coaching answer. The clip is optional.</string>
+		<string>ONE Fitness uses the microphone when you record a short workout video to share, and when a coach applicant records an optional 20-second answer. You can turn the sound off before sharing.</string>
 		<!-- Used when the client taps to find their nearest gym on the
 		     booking screen. Only read while the app is open, only on that
 		     tap, and never stored or sent anywhere — the distance is worked

@@ -146,9 +146,11 @@ void main() {
     },
   );
 
-  test("Take Photo is the camera and Choose from Photos is the library", () {
+  test("Take Photo is the camera and the other choices are not stills", () {
     expect(imageSourceForSharePhoto(SharePhotoChoice.camera), ImageSource.camera);
-    expect(imageSourceForSharePhoto(SharePhotoChoice.gallery), ImageSource.gallery);
+    expect(imageSourceForSharePhoto(SharePhotoChoice.record), isNull);
+    expect(imageSourceForSharePhoto(SharePhotoChoice.boomerang), isNull);
+    expect(imageSourceForSharePhoto(SharePhotoChoice.library), isNull);
     expect(imageSourceForSharePhoto(SharePhotoChoice.none), isNull);
   });
 
@@ -193,7 +195,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text("Take Photo"), findsOneWidget);
-    expect(find.text("Choose from Photos"), findsOneWidget);
+    expect(find.text("Record 5s Video"), findsOneWidget);
+    expect(find.text("Boomerang"), findsOneWidget);
+    expect(find.text("Choose from Library"), findsOneWidget);
     expect(find.text("No Photo"), findsOneWidget);
     expect(find.textContaining("Hale"), findsNothing);
     expect(find.textContaining("jordan@example.com"), findsNothing);
