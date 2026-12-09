@@ -168,10 +168,10 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
         _contactLoading = false;
         _contactFailed = false;
         if (_email.text.trim().isEmpty && (contact.email ?? "").isNotEmpty) {
-          _email.text = contact.email!;
+          syncControllerText(_email, contact.email!);
         }
         if (_phone.text.trim().isEmpty && (contact.phone ?? "").isNotEmpty) {
-          _phone.text = contact.phone!;
+          syncControllerText(_phone, contact.phone!);
         }
         if (_error == trainerContactLoadError) _error = null;
       });

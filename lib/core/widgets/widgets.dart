@@ -43,6 +43,7 @@ export "reorderable_column.dart";
 export "section_label.dart";
 export "segmented_toggle.dart";
 export "signature_pad.dart";
+export "sync_controller_text.dart";
 export "status_dot.dart";
 export "sub_badge_icon.dart";
 export "swipeable_tab_view.dart";

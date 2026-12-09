@@ -166,10 +166,10 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   }
 
   void _show(IngredientNumbers numbers) {
-    if (readQuickAddMacro(_p.text) == null) _p.text = formatQuickAddGrams(numbers.protein);
-    if (readQuickAddMacro(_c.text) == null) _c.text = formatQuickAddGrams(numbers.carbs);
-    if (readQuickAddMacro(_f.text) == null) _f.text = formatQuickAddGrams(numbers.fats);
-    if (readQuickAddMacro(_fiber.text) == null) _fiber.text = formatQuickAddGrams(numbers.fiber);
+    if (readQuickAddMacro(_p.text) == null) syncControllerText(_p, formatQuickAddGrams(numbers.protein));
+    if (readQuickAddMacro(_c.text) == null) syncControllerText(_c, formatQuickAddGrams(numbers.carbs));
+    if (readQuickAddMacro(_f.text) == null) syncControllerText(_f, formatQuickAddGrams(numbers.fats));
+    if (readQuickAddMacro(_fiber.text) == null) syncControllerText(_fiber, formatQuickAddGrams(numbers.fiber));
     setState(() {
       _busy = false;
       _failed = false;
@@ -212,13 +212,13 @@ class AddIngredientFormState extends State<AddIngredientForm> {
   void _edit(IngredientLine line) {
     setState(() {
       _editingId = line.id;
-      _name.text = line.name;
-      _amount.text = formatQuickAddGrams(line.qty);
+      syncControllerText(_name, line.name);
+      syncControllerText(_amount, formatQuickAddGrams(line.qty));
       _unit = ingredientUnitChoice(line.unit);
-      _p.text = formatQuickAddGrams(line.protein);
-      _c.text = formatQuickAddGrams(line.carbs);
-      _f.text = formatQuickAddGrams(line.fats);
-      _fiber.text = formatQuickAddGrams(line.fiber);
+      syncControllerText(_p, formatQuickAddGrams(line.protein));
+      syncControllerText(_c, formatQuickAddGrams(line.carbs));
+      syncControllerText(_f, formatQuickAddGrams(line.fats));
+      syncControllerText(_fiber, formatQuickAddGrams(line.fiber));
       _review = false;
       _failed = false;
       _aiP = _aiC = _aiF = _aiFiber = _aiCal = false;

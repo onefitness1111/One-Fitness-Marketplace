@@ -257,7 +257,7 @@ class _IngredientEditor extends StatelessWidget {
               ...hits.map((food) => TapHighlight(
                     onTap: () {
                       line.food = food;
-                      line.search.text = food.name;
+                      syncControllerText(line.search, food.name);
                       onChanged();
                     },
                     child: Padding(

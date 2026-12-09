@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "../theme/app_colors.dart";
 import "app_text_field.dart";
+import "sync_controller_text.dart";
 
 /// Mirrors FormPrimitives.jsx `MiniField` — a small labeled input used in
 /// compact grids (calorie budget boxes, squad payment minimums).
@@ -10,7 +11,7 @@ import "app_text_field.dart";
 /// raise a number pad. The few that take a unit along with the number
 /// ("30s", "1 mi") pass [FieldKind.measure] instead, which keeps letters
 /// available.
-class MiniField extends StatelessWidget {
+class MiniField extends StatefulWidget {
   const MiniField({
     super.key,
     required this.label,
@@ -31,28 +32,54 @@ class MiniField extends StatelessWidget {
   final bool attention;
 
   @override
+  State<MiniField> createState() => _MiniFieldState();
+}
+
+class _MiniFieldState extends State<MiniField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant MiniField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          label,
+          widget.label,
           style: TextStyle(
             fontSize: 10,
-            color: attention ? AppColors.gold : AppColors.mute,
+            color: widget.attention ? AppColors.gold : AppColors.mute,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.5,
           ),
         ),
         const SizedBox(height: 3),
         TextField(
-          controller: TextEditingController(text: value)..selection = TextSelection.collapsed(offset: value.length),
-          onChanged: onChange,
-          keyboardType: keyboardForKind(kind),
-          textCapitalization: capitalizationForKind(kind),
-          autocorrect: autocorrectForKind(kind),
-          enableSuggestions: autocorrectForKind(kind),
-          inputFormatters: formattersForKind(kind),
+          controller: _text.controller,
+          focusNode: _text.focusNode,
+          onChanged: widget.onChange,
+          keyboardType: keyboardForKind(widget.kind),
+          textCapitalization: capitalizationForKind(widget.kind),
+          autocorrect: autocorrectForKind(widget.kind),
+          enableSuggestions: autocorrectForKind(widget.kind),
+          inputFormatters: formattersForKind(widget.kind),
           // A number pad has no return key on iOS, so tapping outside is
           // the way out of it.
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
@@ -60,7 +87,7 @@ class MiniField extends StatelessWidget {
           onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           style: TextStyle(color: AppColors.txt, fontSize: 13),
           decoration: InputDecoration(
-            hintText: ph,
+            hintText: widget.ph,
             hintStyle: TextStyle(color: AppColors.mute),
             filled: true,
             fillColor: AppColors.bg,
@@ -68,11 +95,11 @@ class MiniField extends StatelessWidget {
             contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: attention ? AppColors.gold : AppColors.line, width: attention ? 1.4 : 1),
+              borderSide: BorderSide(color: widget.attention ? AppColors.gold : AppColors.line, width: widget.attention ? 1.4 : 1),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: attention ? AppColors.gold : AppColors.line, width: attention ? 1.4 : 1),
+              borderSide: BorderSide(color: widget.attention ? AppColors.gold : AppColors.line, width: widget.attention ? 1.4 : 1),
             ),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.gold)),
           ),

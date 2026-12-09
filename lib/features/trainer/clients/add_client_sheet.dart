@@ -93,8 +93,10 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
       lastDate: now,
     );
     if (picked != null) {
-      setState(() => _birthday.text =
-          "${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}");
+      setState(() => syncControllerText(
+            _birthday,
+            "${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}",
+          ));
     }
   }
 

@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/widgets/sync_controller_text.dart";
 
 /// Mirrors CalorieBudgetPanel.jsx — 4 compact per-meal calorie boxes
 /// (Breakfast/Lunch/Dinner/"Snacks & Smoothies" — the last box's key is
@@ -35,25 +36,10 @@ class CalorieBudgetPanel extends StatelessWidget {
           LayoutBuilder(builder: (context, constraints) {
             final stacked = constraints.maxWidth < 520;
             Widget field(String key) {
-              final current = mealBudgets[key] ?? "";
               return SizedBox(
                 width: stacked ? 96 : null,
-                child: TextField(
-                  controller: TextEditingController(text: current)..selection = TextSelection.collapsed(offset: current.length),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.txt, fontSize: 14),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    hintText: "kcal",
-                    hintStyle: TextStyle(color: AppColors.mute, fontSize: 13),
-                    filled: true,
-                    fillColor: AppColors.bg,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.line)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.line)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.gold)),
-                  ),
+                child: _BudgetField(
+                  value: mealBudgets[key] ?? "",
                   onChanged: (v) => onChange({...mealBudgets, key: v}),
                 ),
               );
@@ -131,6 +117,61 @@ class CalorieBudgetPanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _BudgetField extends StatefulWidget {
+  const _BudgetField({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_BudgetField> createState() => _BudgetFieldState();
+}
+
+class _BudgetFieldState extends State<_BudgetField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BudgetField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      textAlign: TextAlign.center,
+      style: TextStyle(color: AppColors.txt, fontSize: 14),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        hintText: "kcal",
+        hintStyle: TextStyle(color: AppColors.mute, fontSize: 13),
+        filled: true,
+        fillColor: AppColors.bg,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.line)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.line)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: AppColors.gold)),
+      ),
+      onChanged: widget.onChanged,
     );
   }
 }

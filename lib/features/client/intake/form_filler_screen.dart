@@ -295,14 +295,16 @@ class _QuestionInput extends StatelessWidget {
         return AppField(
           // An age, a weight or a phone number gets the keyboard it needs
           // rather than the letter keyboard; see IntakeQuestion.inputKind.
+          // The controller is the one the parent created once per question.
+          // Building a fresh one here put the caret at the end of every letter.
           kind: question.inputKind ?? FieldKind.text,
           placeholder: "Type here…",
-          controller: TextEditingController(text: value as String? ?? "")..selection = TextSelection.collapsed(offset: (value as String? ?? "").length),
+          controller: controller,
           onChanged: onText,
         );
       case "textarea":
         return TextField(
-          controller: TextEditingController(text: value as String? ?? "")..selection = TextSelection.collapsed(offset: (value as String? ?? "").length),
+          controller: controller,
           onChanged: onText,
           minLines: 3,
           maxLines: 6,

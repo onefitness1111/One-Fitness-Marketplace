@@ -386,7 +386,7 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
                 if (isLead)
                   IconButton(
                     onPressed: () {
-                      _nameDraftController.text = squad.name ?? "";
+                      syncControllerText(_nameDraftController, squad.name ?? "");
                       setState(() => _nameEditing = true);
                     },
                     icon: Icon(
@@ -635,10 +635,10 @@ class _MembersTab extends ConsumerWidget {
                 if (isLead)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
-                    child: AppField(kind: FieldKind.name,
-                      placeholder:
-                          "${c.name}'s relationship (e.g. Spouse, Child)",
-                      controller: TextEditingController(text: m.relationship),
+                    child: _RelationshipField(
+                      key: ValueKey("relationship-${c.id}"),
+                      value: m.relationship,
+                      placeholder: "${c.name}'s relationship (e.g. Spouse, Child)",
                       onChanged: (v) => mutateSquad(
                         ref,
                         squad,
@@ -1070,6 +1070,58 @@ class _ActivityTab extends StatelessWidget {
             ),
           )
           .toList(),
+    );
+  }
+}
+
+/// Relationship line on a squad member. The controller stays put so typing
+/// at the start of "Spouse" does not jump the caret to the end when the
+/// squad row is saved and the page rebuilds.
+class _RelationshipField extends StatefulWidget {
+  const _RelationshipField({
+    super.key,
+    required this.value,
+    required this.placeholder,
+    required this.onChanged,
+  });
+
+  final String value;
+  final String placeholder;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_RelationshipField> createState() => _RelationshipFieldState();
+}
+
+class _RelationshipFieldState extends State<_RelationshipField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _RelationshipField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppField(
+      kind: FieldKind.name,
+      placeholder: widget.placeholder,
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      onChanged: widget.onChanged,
     );
   }
 }

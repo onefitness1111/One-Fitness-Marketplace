@@ -594,8 +594,8 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     setState(() {
       _templateKey = key;
       _customType = null;
-      _name.text = tpl.label;
-      _description.text = tpl.description;
+      syncControllerText(_name, tpl.label);
+      syncControllerText(_description, tpl.description);
       _winnerMode = tpl.winnerMode;
     });
   }
@@ -604,8 +604,8 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     setState(() {
       _templateKey = t.key;
       _customType = t;
-      _name.text = t.label;
-      _description.text = t.description;
+      syncControllerText(_name, t.label);
+      syncControllerText(_description, t.description);
       // A gym-defined type always has a scorer behind it, so there is always
       // a leaderboard and the top of it wins. Coach-judging is Transformation's
       // alone — it is the one type with nothing to measure.

@@ -132,19 +132,9 @@ class _ScaledMealCardState extends State<ScaledMealCard> {
                           Expanded(flex: 3, child: Text(ing.item, style: TextStyle(fontSize: 12, color: AppColors.txt))),
                           SizedBox(
                             width: 64,
-                            child: TextField(
-                              controller: TextEditingController(text: meal.overrides[i] ?? (ing.qty != null ? fmtQty(ing.qty) : "")),
-                              textAlign: TextAlign.right,
-                              style: TextStyle(fontSize: 12, color: AppColors.txt),
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-                                filled: true,
-                                fillColor: isOverridden ? const Color(0x14D9D9D9) : AppColors.bg,
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: isOverridden ? AppColors.goldDim : AppColors.line)),
-                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: isOverridden ? AppColors.goldDim : AppColors.line)),
-                              ),
+                            child: _IngredientQtyField(
+                              value: meal.overrides[i] ?? (ing.qty != null ? fmtQty(ing.qty) : ""),
+                              overridden: isOverridden,
                               onChanged: (v) {
                                 final next = Map<int, String>.from(meal.overrides);
                                 if (v.isEmpty) {
@@ -196,9 +186,8 @@ class _ScaledMealCardState extends State<ScaledMealCard> {
             ),
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: AppField(kind: FieldKind.measure,
-              controller: TextEditingController(text: meal.time ?? ""),
-              placeholder: "When? (optional, e.g. 7am)",
+            child: _MealTimeField(
+              value: meal.time ?? "",
               onChanged: (v) => widget.onUpdate(meal.copyWith(time: v)),
             ),
           ),
@@ -225,6 +214,103 @@ class _MacroPill extends StatelessWidget {
           Text(label, style: TextStyle(fontSize: 9, color: AppColors.mute, letterSpacing: 0.3)),
         ],
       ),
+    );
+  }
+}
+
+class _IngredientQtyField extends StatefulWidget {
+  const _IngredientQtyField({required this.value, required this.overridden, required this.onChanged});
+
+  final String value;
+  final bool overridden;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_IngredientQtyField> createState() => _IngredientQtyFieldState();
+}
+
+class _IngredientQtyFieldState extends State<_IngredientQtyField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _IngredientQtyField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overridden = widget.overridden;
+    return TextField(
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 12, color: AppColors.txt),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+        filled: true,
+        fillColor: overridden ? const Color(0x14D9D9D9) : AppColors.bg,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: overridden ? AppColors.goldDim : AppColors.line)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: overridden ? AppColors.goldDim : AppColors.line)),
+      ),
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
+class _MealTimeField extends StatefulWidget {
+  const _MealTimeField({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_MealTimeField> createState() => _MealTimeFieldState();
+}
+
+class _MealTimeFieldState extends State<_MealTimeField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MealTimeField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppField(
+      kind: FieldKind.measure,
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      placeholder: "When? (optional, e.g. 7am)",
+      onChanged: widget.onChanged,
     );
   }
 }

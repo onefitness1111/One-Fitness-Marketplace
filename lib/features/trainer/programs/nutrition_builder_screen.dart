@@ -227,7 +227,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
       _training = draft.trainingTargets;
       _rest = draft.restTargets;
       _mealBudgets = draft.mealBudgets;
-      if (draft.guidelines != null && draft.guidelines!.isNotEmpty) _guidelines.text = draft.guidelines!;
+      if (draft.guidelines != null && draft.guidelines!.isNotEmpty) syncControllerText(_guidelines, draft.guidelines!);
       _saving = true;
       _error = null;
     });

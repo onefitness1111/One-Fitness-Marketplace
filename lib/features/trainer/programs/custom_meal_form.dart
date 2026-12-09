@@ -244,17 +244,29 @@ class _CustomMealFormState extends State<CustomMealForm> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: MiniField(label: "Calories (kcal)", value: _calories.text, onChange: (v) => setState(() => _calories.text = v))),
+                Expanded(child: MiniField(label: "Calories (kcal)", value: _calories.text, onChange: (v) {
+                  syncControllerText(_calories, v);
+                  setState(() {});
+                })),
                 const SizedBox(width: 8),
-                Expanded(child: MiniField(label: "Protein (g)", value: _protein.text, onChange: (v) => setState(() => _protein.text = v))),
+                Expanded(child: MiniField(label: "Protein (g)", value: _protein.text, onChange: (v) {
+                  syncControllerText(_protein, v);
+                  setState(() {});
+                })),
               ],
             ),
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: MiniField(label: "Carbs (g)", value: _carbs.text, onChange: (v) => setState(() => _carbs.text = v))),
+                Expanded(child: MiniField(label: "Carbs (g)", value: _carbs.text, onChange: (v) {
+                  syncControllerText(_carbs, v);
+                  setState(() {});
+                })),
                 const SizedBox(width: 8),
-                Expanded(child: MiniField(label: "Fats (g)", value: _fats.text, onChange: (v) => setState(() => _fats.text = v))),
+                Expanded(child: MiniField(label: "Fats (g)", value: _fats.text, onChange: (v) {
+                  syncControllerText(_fats, v);
+                  setState(() {});
+                })),
               ],
             ),
           ],

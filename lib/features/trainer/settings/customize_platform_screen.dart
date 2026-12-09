@@ -743,10 +743,10 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
 /// A text/number entry field that keeps a stable [TextEditingController]
 /// across rebuilds — every row here used to build a fresh controller on
 /// every keystroke's rebuild, which reset the cursor to the end of the
-/// field each time. Only resyncs from [value] when it's genuinely different
-/// from what's already displayed (an external reset — tab-switch discard,
-/// a realtime update landing while this field isn't dirty — never a normal
-/// typed edit, since [onChanged] immediately feeds the same value back in).
+/// field each time. The model is copied in only while the field is not
+/// focused, and only when the text actually differs, so a number that
+/// parses back to a shorter string ("05" → "5") does not move the caret
+/// mid-word. Focus leaving applies the model.
 class _StableTextField extends StatefulWidget {
   const _StableTextField({required this.value, required this.onChanged, this.keyboardType, this.placeholder});
   final String value;
@@ -759,23 +759,35 @@ class _StableTextField extends StatefulWidget {
 }
 
 class _StableTextFieldState extends State<_StableTextField> {
-  late final _controller = TextEditingController(text: widget.value);
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
 
   @override
   void didUpdateWidget(covariant _StableTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != _controller.text) _controller.text = widget.value;
+    _text.sync(widget.value);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _text.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AppField(controller: _controller, keyboardType: widget.keyboardType, placeholder: widget.placeholder, onChanged: widget.onChanged);
+    return AppField(
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      keyboardType: widget.keyboardType,
+      placeholder: widget.placeholder,
+      onChanged: widget.onChanged,
+    );
   }
 }
 
@@ -1609,7 +1621,7 @@ class _SingleSessionPriceFieldState extends State<SingleSessionPriceField> {
     if (_focus.hasFocus) return;
     final next = SingleSessionPriceField.formatDollars(widget.cents);
     if (next == _controller.text) return;
-    _controller.text = next;
+    syncControllerText(_controller, next);
     _showHint = false;
   }
 
@@ -1641,12 +1653,12 @@ class _SingleSessionPriceFieldState extends State<SingleSessionPriceField> {
   void _commit() {
     final parsed = SingleSessionPriceField.parseCents(_controller.text);
     if (parsed == null) {
-      _controller.text = SingleSessionPriceField.formatDollars(widget.cents);
+      syncControllerText(_controller, SingleSessionPriceField.formatDollars(widget.cents));
       if (mounted) setState(() => _showHint = true);
       return;
     }
     final formatted = SingleSessionPriceField.formatDollars(parsed);
-    if (_controller.text != formatted) _controller.text = formatted;
+    if (_controller.text != formatted) syncControllerText(_controller, formatted);
     if (_showHint && mounted) setState(() => _showHint = false);
     if (parsed != widget.cents) widget.onCommit(parsed);
   }

@@ -394,8 +394,8 @@ class _PackageRenewalOfferState extends ConsumerState<_PackageRenewalOffer> {
     super.initState();
     final settings = ref.read(platformSettingsProvider);
     _enabled = settings.renewalDiscountEnabled;
-    _percent.text = "${settings.renewalDiscountPercent}";
-    _sessions.text = "${settings.renewalDiscountSessions}";
+    syncControllerText(_percent, "${settings.renewalDiscountPercent}");
+    syncControllerText(_sessions, "${settings.renewalDiscountSessions}");
   }
 
   @override
@@ -408,8 +408,8 @@ class _PackageRenewalOfferState extends ConsumerState<_PackageRenewalOffer> {
   void _apply(PlatformSettings settings) {
     _applying = true;
     _enabled = settings.renewalDiscountEnabled;
-    _percent.text = "${settings.renewalDiscountPercent}";
-    _sessions.text = "${settings.renewalDiscountSessions}";
+    syncControllerText(_percent, "${settings.renewalDiscountPercent}");
+    syncControllerText(_sessions, "${settings.renewalDiscountSessions}");
     _dirty = false;
     _error = null;
     _applying = false;

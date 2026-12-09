@@ -267,7 +267,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (mounted) {
         // Put the text back in the box so it isn't lost — they only need
         // to reword it.
-        _msgController.text = text;
+        _msgController.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("That message didn't send. Check your connection and try again."),

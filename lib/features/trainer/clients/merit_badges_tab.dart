@@ -749,7 +749,7 @@ Future<String?> _promptExercise(
                     )
                     .toList(),
                 onChanged: (v) =>
-                    setDialogState(() => controller.text = v ?? ""),
+                    setDialogState(() => syncControllerText(controller, v ?? "")),
               ),
               const SizedBox(height: 8),
               Text(

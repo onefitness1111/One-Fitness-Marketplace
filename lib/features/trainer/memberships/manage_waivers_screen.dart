@@ -317,19 +317,21 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
     final sel = _body.selection;
     final text = _body.text;
     if (!sel.isValid || sel.isCollapsed) {
+      final at = !sel.isValid || sel.start < 0 ? text.length : sel.start;
       final insert = "$marker$marker";
-      _body.text = text.replaceRange(
-        sel.start < 0 ? text.length : sel.start,
-        sel.start < 0 ? text.length : sel.start,
-        insert,
+      final next = text.replaceRange(at, at, insert);
+      _body.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: at + marker.length),
       );
       return;
     }
     final selected = text.substring(sel.start, sel.end);
-    _body.text = text.replaceRange(
-      sel.start,
-      sel.end,
-      "$marker$selected$marker",
+    final wrapped = "$marker$selected$marker";
+    final next = text.replaceRange(sel.start, sel.end, wrapped);
+    _body.value = TextEditingValue(
+      text: next,
+      selection: TextSelection(baseOffset: sel.start, extentOffset: sel.start + wrapped.length),
     );
   }
 
@@ -340,9 +342,13 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
     final sel = _body.selection;
     final text = _body.text;
     final at = sel.start < 0 ? text.length : sel.start;
+    final end = !sel.isValid || sel.end < 0 ? at : sel.end;
+    final next = text.replaceRange(at, end, token);
     setState(() {
-      _body.text = text.replaceRange(at, sel.end < 0 ? at : sel.end, token);
-      _body.selection = TextSelection.collapsed(offset: at + token.length);
+      _body.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: at + token.length),
+      );
     });
   }
 
@@ -436,8 +442,17 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
                 ),
               ),
               IconButton(
-                onPressed: () =>
-                    setState(() => _body.text = "${_body.text}\n- "),
+                onPressed: () => setState(() {
+                  final sel = _body.selection;
+                  final text = _body.text;
+                  final at = !sel.isValid || sel.start < 0 ? text.length : sel.end.clamp(0, text.length).toInt();
+                  const insert = "\n- ";
+                  final next = text.replaceRange(at, at, insert);
+                  _body.value = TextEditingValue(
+                    text: next,
+                    selection: TextSelection.collapsed(offset: at + insert.length),
+                  );
+                }),
                 icon: Icon(
                   LucideIcons.list,
                   size: 16,

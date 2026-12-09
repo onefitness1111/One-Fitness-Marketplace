@@ -25,22 +25,23 @@ class DrillNameField extends StatefulWidget {
 }
 
 class _DrillNameFieldState extends State<DrillNameField> {
-  late final TextEditingController _controller = TextEditingController(text: widget.value);
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.value);
+  }
 
   @override
   void didUpdateWidget(DrillNameField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != _controller.text) {
-      _controller.value = TextEditingValue(
-        text: widget.value,
-        selection: TextSelection.collapsed(offset: widget.value.length),
-      );
-    }
+    _text.sync(widget.value);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _text.dispose();
     super.dispose();
   }
 
@@ -53,12 +54,13 @@ class _DrillNameFieldState extends State<DrillNameField> {
           label: widget.label,
           child: AppField(
             kind: FieldKind.name,
-            controller: _controller,
+            controller: _text.controller,
+            focusNode: _text.focusNode,
             placeholder: widget.placeholder,
             onChanged: widget.onChanged,
           ),
         ),
-        DrillNameCounter(text: _controller.text),
+        DrillNameCounter(text: _text.controller.text),
       ],
     );
   }

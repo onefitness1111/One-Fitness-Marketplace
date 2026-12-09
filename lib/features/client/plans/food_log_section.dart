@@ -1717,9 +1717,9 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
   }
 
   void _showEstimate(QuickAddMacros macros) {
-    if (readQuickAddMacro(_p.text) == null) _p.text = formatQuickAddGrams(macros.protein);
-    if (readQuickAddMacro(_c.text) == null) _c.text = formatQuickAddGrams(macros.carbs);
-    if (readQuickAddMacro(_f.text) == null) _f.text = formatQuickAddGrams(macros.fats);
+    if (readQuickAddMacro(_p.text) == null) syncControllerText(_p, formatQuickAddGrams(macros.protein));
+    if (readQuickAddMacro(_c.text) == null) syncControllerText(_c, formatQuickAddGrams(macros.carbs));
+    if (readQuickAddMacro(_f.text) == null) syncControllerText(_f, formatQuickAddGrams(macros.fats));
     setState(() {
       _busy = false;
       _failed = false;

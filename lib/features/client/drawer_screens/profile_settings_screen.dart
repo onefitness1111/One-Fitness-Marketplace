@@ -739,11 +739,12 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
       firstDate: DateTime(now.year - 100),
       lastDate: now,
     );
-    if (picked != null)
-      setState(
-        () => _birthday.text =
+    if (picked != null) {
+      setState(() => syncControllerText(
+            _birthday,
             "${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}",
-      );
+          ));
+    }
   }
 
   Future<void> _save() async {
