@@ -1,8 +1,13 @@
+import "health_connection.dart";
 import "health_stats.dart";
 
 /// What happened when the client asked to connect.
 class WearableAttempt {
-  const WearableAttempt({required this.granted, this.needsInstall = false, this.reading});
+  const WearableAttempt({
+    required this.granted,
+    this.needsInstall = false,
+    this.reading,
+  });
 
   final bool granted;
   final bool needsInstall;
@@ -20,7 +25,13 @@ class WearableReader {
 
   Future<bool?> hasReadAccess() async => false;
 
-  Future<WearableAttempt> connectAndRead() async => const WearableAttempt(granted: false);
+  Future<HealthAccessProbe> probeReadAccess() async =>
+      const HealthAccessProbe();
+
+  Future<void> disconnect() async {}
+
+  Future<WearableAttempt> connectAndRead() async =>
+      const WearableAttempt(granted: false);
 
   Future<HealthReading> read() async {
     return HealthReading(

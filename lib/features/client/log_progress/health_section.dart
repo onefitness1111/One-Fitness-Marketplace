@@ -2,6 +2,7 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
+import "../../../core/health/health_connection.dart";
 import "../../../core/health/health_stats.dart";
 import "../../../core/health/health_sync.dart";
 import "../../../core/health/wearable_reader.dart";
@@ -28,6 +29,10 @@ class HealthSection extends ConsumerStatefulWidget {
     this.read,
     this.save,
     this.loadShare,
+    this.loadConnected,
+    this.saveConnected,
+    this.probeAccess,
+    this.resumeRead,
     this.accountId,
     this.resolveAccount = true,
   });
@@ -41,6 +46,20 @@ class HealthSection extends ConsumerStatefulWidget {
   save;
   final Future<bool?> Function(String accountId)? loadShare;
 
+  /// Saved "this account connected on this phone" flag. Defaults to
+  /// [HealthConnectionStore], keyed by the account id.
+  final Future<bool> Function(String? accountId)? loadConnected;
+  final Future<void> Function(String? accountId, bool connected)? saveConnected;
+
+  /// What the system will say about read access, without a permission sheet.
+  /// On iOS that answer is null. Tests pass this so the widget never opens
+  /// the health plugin.
+  final Future<HealthAccessProbe> Function()? probeAccess;
+
+  /// Read the phone's health data without requesting permission. Used on
+  /// launch and on Refresh once a connection has been saved.
+  final Future<HealthReading> Function()? resumeRead;
+
   /// Used when [resolveAccount] is false, so tests can save without a session.
   final String? accountId;
   final bool resolveAccount;
@@ -51,15 +70,27 @@ class HealthSection extends ConsumerStatefulWidget {
 
 class _HealthSectionState extends ConsumerState<HealthSection> {
   HealthReading? _reading;
+  bool _connected = false;
   bool _share = false;
   bool _busy = false;
+  bool _linking = false;
+  bool _checking = false;
   String? _note;
 
   HealthPlatform get _platform => widget.platform ?? WearableReader.platform;
 
+  /// Phone builds, and tests that inject a resume, restore a saved connection
+  /// before they offer Connect. The website has nothing to restore.
+  bool get _tracksConnection =>
+      widget.loadConnected != null ||
+      widget.resumeRead != null ||
+      widget.probeAccess != null ||
+      _platform != HealthPlatform.other;
+
   @override
   void initState() {
     super.initState();
+    _checking = _tracksConnection;
     _restore();
   }
 
@@ -172,8 +203,42 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
     );
   }
 
+  Future<bool> _loadConnected(String? account) {
+    if (widget.loadConnected != null) return widget.loadConnected!(account);
+    return HealthConnectionStore().read(account);
+  }
+
+  Future<void> _saveFlag(String? account, bool connected) {
+    if (widget.saveConnected != null) {
+      return widget.saveConnected!(account, connected);
+    }
+    return HealthConnectionStore().write(account, connected);
+  }
+
+  Future<HealthAccessProbe> _probe() async {
+    if (widget.probeAccess != null) return widget.probeAccess!();
+    if (!WearableReader.supported) return const HealthAccessProbe();
+    try {
+      return await WearableReader().probeReadAccess();
+    } catch (_) {
+      return const HealthAccessProbe();
+    }
+  }
+
+  /// No permission sheet. Null when this build cannot touch the health plugin
+  /// and the test did not supply a reader.
+  Future<HealthReading?> _silentRead() {
+    if (widget.resumeRead != null) return widget.resumeRead!();
+    if (!WearableReader.supported) return Future<HealthReading?>.value(null);
+    return WearableReader().read();
+  }
+
   Future<void> _restore() async {
-    if (_platform == HealthPlatform.other && widget.read == null) return;
+    if (_platform == HealthPlatform.other &&
+        widget.read == null &&
+        !_tracksConnection) {
+      return;
+    }
     final account = _account();
     if (account != null && account.isNotEmpty) {
       final savedShare = widget.loadShare != null
@@ -182,16 +247,91 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
       if (!mounted) return;
       if (savedShare != null) setState(() => _share = savedShare);
     }
-    if (widget.read != null) return;
-    if (!WearableReader.supported) return;
+    if (!_tracksConnection) {
+      if (mounted) setState(() => _checking = false);
+      return;
+    }
+    final remembered = await _loadConnected(account);
+    if (!mounted) return;
+    if (!remembered) {
+      setState(() => _checking = false);
+      return;
+    }
+    final probe = await _probe();
+    if (!mounted) return;
+    final action = planHealthResume(
+      remembered: true,
+      ios: _platform == HealthPlatform.ios,
+      readPermission: probe.granted,
+      needsInstall: probe.needsInstall,
+    );
+    if (action == HealthResumeAction.skip) {
+      setState(() => _checking = false);
+      return;
+    }
+    if (action == HealthResumeAction.revoked) {
+      await _forget(
+        account,
+        "Access was turned off in the phone's health settings. Connect again to allow it.",
+      );
+      return;
+    }
+    if (action == HealthResumeAction.unavailable) {
+      setState(() {
+        _checking = false;
+        _connected = true;
+        _note = "Install Health Connect, then come back and connect.";
+      });
+      return;
+    }
+    await _applySilentRead(account);
+  }
+
+  Future<void> _applySilentRead(String? account) async {
     try {
-      final reader = WearableReader();
-      final granted = await reader.hasReadAccess();
-      if (granted != true || !mounted) return;
-      final reading = await reader.read();
+      final reading = await _silentRead();
       if (!mounted) return;
+      if (reading == null) {
+        setState(() {
+          _checking = false;
+          _connected = true;
+          _note = "Still connected. Couldn't refresh just now.";
+        });
+        return;
+      }
       await _keep(reading, share: _share);
-    } catch (_) {}
+    } on HealthAccessDenied {
+      await _forget(
+        account,
+        "Access was turned off in the phone's health settings. Connect again to allow it.",
+      );
+    } catch (error) {
+      if (isHealthAuthorizationFailure(error)) {
+        await _forget(
+          account,
+          "Access was turned off in the phone's health settings. Connect again to allow it.",
+        );
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _connected = true;
+        _note = "Still connected. Couldn't refresh just now.";
+      });
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _forget(String? account, String note) async {
+    await _saveFlag(account, false);
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _connected = false;
+      _reading = null;
+      _note = note;
+    });
   }
 
   Future<void> _connect() async {
@@ -207,6 +347,7 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
     if (choice == null || !mounted) return;
     setState(() {
       _busy = true;
+      _linking = true;
       _note = null;
     });
     try {
@@ -224,8 +365,7 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
         }
         if (!attempt.granted || attempt.reading == null) {
           setState(
-            () => _note =
-                "Access wasn't allowed. You can turn it on in the phone's health settings.",
+            () => _note = "Access wasn't allowed. You can turn it on in the phone's health settings.",
           );
           return;
         }
@@ -233,24 +373,97 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
       }
       if (reading == null || !mounted) return;
       await _keep(reading, share: _share);
-    } catch (_) {
-      if (mounted)
-        setState(() => _note = "Couldn't read health data. Try again.");
+    } catch (error) {
+      if (!mounted) return;
+      if (isHealthAuthorizationFailure(error)) {
+        setState(
+          () => _note = "Access wasn't allowed. You can turn it on in the phone's health settings.",
+        );
+        return;
+      }
+      setState(() => _note = "Couldn't read health data. Try again.");
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _linking = false;
+        });
+      }
+    }
+  }
+
+  /// Already connected. Read again. Do not open the system permission sheet.
+  Future<void> _refresh() async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    try {
+      await _applySilentRead(_account());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  Future<void> _disconnect() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text("Disconnect health data?"),
+        content: const Text(
+          "ONE Fitness stops reading steps, heart rate, sleep, and the rest. "
+          "Nothing is removed from the phone's health app. You can connect again later.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            key: const Key("confirm-disconnect-health"),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Yes, disconnect"),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final account = _account();
+    await _saveFlag(account, false);
+    if (WearableReader.supported) {
+      try {
+        await WearableReader().disconnect();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _connected = false;
+      _reading = null;
+      _note = "Disconnected. Connect again whenever you want.";
+    });
+  }
+
   Future<void> _keep(HealthReading reading, {required bool share}) async {
+    await _saveFlag(_account(), true);
     final outcome = await _save(reading, share);
     if (!mounted) return;
     setState(() {
       _reading = reading;
+      _connected = true;
       _share = outcome.saved ? share : false;
       _note = reading.hasAny
           ? healthSaveNote(outcome: outcome, coachName: _coachName())
           : "Connected. Nothing from the last 90 days yet.";
     });
+  }
+
+  String _deviceButtonLabel(bool connected) {
+    if (_checking) return "Checking…";
+    if (_linking) return "Asking…";
+    if (_busy) return "Refreshing…";
+    if (connected) return "Refresh";
+    return "Connect a device";
   }
 
   Future<HealthPersistOutcome> _save(HealthReading reading, bool share) {
@@ -279,7 +492,7 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
   Widget build(BuildContext context) {
     final reading = _reading;
     final coach = _coachName();
-    final connected = reading != null;
+    final connected = _connected;
     final record = ref.watch(clientRecordProvider);
     final display = record.healthDisplay;
     final visible = _visible(reading, display);
@@ -306,13 +519,17 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  connected
+                  _checking
+                      ? "Checking your health connection…"
+                      : connected && reading != null
                       ? syncedLine(
                           reading.syncedAt,
                           DateTime.now(),
                           reading.sourceLabel,
                           reading.deviceNames,
                         )
+                      : connected
+                      ? "Connected. Waiting for the latest numbers."
                       : kIsWeb
                       ? kAvailableInMobileApp
                       : "Nothing connected yet. Read only.",
@@ -325,16 +542,32 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                 const SizedBox(height: 8),
                 BtnGhost(
                   key: const Key("connect-device"),
-                  onPressed: _busy ? null : _connect,
+                  onPressed: _busy || _checking
+                      ? null
+                      : (connected ? _refresh : _connect),
                   full: true,
-                  child: Text(
-                    _busy
-                        ? "Asking…"
-                        : connected
-                        ? "Refresh"
-                        : "Connect a device",
-                  ),
+                  child: Text(_deviceButtonLabel(connected)),
                 ),
+                if (connected && !_checking) ...[
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: const Key("disconnect-device"),
+                      onPressed: _busy ? null : _disconnect,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.mute,
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        "Disconnect",
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -429,7 +662,10 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                 Switch(
                   key: const Key("share-health-toggle"),
                   value: _share,
-                  onChanged: connected && !_busy ? _toggle : null,
+                  onChanged:
+                      connected && reading != null && !_busy && !_checking
+                      ? _toggle
+                      : null,
                   thumbColor: WidgetStateProperty.all(AppColors.txt),
                   trackColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.selected))
