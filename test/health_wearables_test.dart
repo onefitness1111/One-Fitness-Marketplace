@@ -3,6 +3,7 @@ import "dart:io";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:shared_preferences/shared_preferences.dart";
 import "package:onefitness/core/health/health_stats.dart";
 import "package:onefitness/core/legal/privacy_policy_text.dart";
 import "package:onefitness/core/health/health_sync.dart";
@@ -17,7 +18,10 @@ import "package:onefitness/features/trainer/clients/progress_tab.dart";
 import "package:supabase_flutter/supabase_flutter.dart" show PostgrestException;
 
 void main() {
-  setUp(() => AppColors.apply(AppPalette.dark));
+  setUp(() {
+    AppColors.apply(AppPalette.dark);
+    SharedPreferences.setMockInitialValues({});
+  });
 
   final today = DateTime(2026, 11, 21);
 
@@ -383,6 +387,8 @@ void main() {
       ),
     );
     expect(reads, 0);
+    await tester.pumpAndSettle();
+    expect(find.text("Connect a device"), findsOneWidget);
     await tester.tap(find.text("Connect a device"));
     await tester.pumpAndSettle();
     expect(find.text("Continue with Apple Health"), findsOneWidget);

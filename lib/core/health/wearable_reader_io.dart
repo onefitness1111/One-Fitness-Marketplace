@@ -3,11 +3,16 @@ import "dart:io" show Platform;
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:health/health.dart";
 
+import "health_connection.dart";
 import "health_stats.dart";
 
 /// What happened when the client asked to connect.
 class WearableAttempt {
-  const WearableAttempt({required this.granted, this.needsInstall = false, this.reading});
+  const WearableAttempt({
+    required this.granted,
+    this.needsInstall = false,
+    this.reading,
+  });
 
   final bool granted;
   final bool needsInstall;
@@ -25,7 +30,8 @@ class WearableReader {
 
   Health get _plugin => _health ?? Health();
 
-  static bool get supported => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+  static bool get supported =>
+      !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
   static HealthPlatform get platform {
     if (kIsWeb) return HealthPlatform.other;
@@ -50,18 +56,55 @@ class WearableReader {
       HealthDataType.LEAN_BODY_MASS,
     ];
     if (ios) return [...shared, HealthDataType.HEART_RATE_VARIABILITY_SDNN];
-    return [...shared, HealthDataType.SLEEP_SESSION, HealthDataType.HEART_RATE_VARIABILITY_RMSSD];
+    return [
+      ...shared,
+      HealthDataType.SLEEP_SESSION,
+      HealthDataType.HEART_RATE_VARIABILITY_RMSSD,
+    ];
   }
 
-  List<HealthDataAccess> _reads(int count) => List<HealthDataAccess>.filled(count, HealthDataAccess.READ);
+  List<HealthDataAccess> _reads(int count) =>
+      List<HealthDataAccess>.filled(count, HealthDataAccess.READ);
 
+  /// Not a connection check. On iOS this is null for every read type, because
+  /// HealthKit will not disclose whether a read was allowed. Callers that
+  /// need to know "still connected" use the saved flag and then [read].
   Future<bool?> hasReadAccess() async {
-    if (!supported) return false;
+    final probe = await probeReadAccess();
+    if (probe.needsInstall) return false;
+    return probe.granted;
+  }
+
+  /// Asks the system what it is willing to say, without a permission sheet.
+  Future<HealthAccessProbe> probeReadAccess() async {
+    if (!supported) return const HealthAccessProbe();
     final health = _plugin;
     await health.configure();
-    if (Platform.isAndroid && !await health.isHealthConnectAvailable()) return false;
+    if (Platform.isAndroid && !await health.isHealthConnectAvailable()) {
+      return const HealthAccessProbe(needsInstall: true);
+    }
     final types = typesFor(ios: Platform.isIOS);
-    return health.hasPermissions(types, permissions: _reads(types.length));
+    try {
+      final granted = await health.hasPermissions(
+        types,
+        permissions: _reads(types.length),
+      );
+      return HealthAccessProbe(granted: granted);
+    } catch (_) {
+      return const HealthAccessProbe();
+    }
+  }
+
+  /// Stops this app reading. Android can drop the Health Connect grant.
+  /// iOS has no API that revokes a read, so the flag is the whole disconnect
+  /// and the person can also turn it off in Settings.
+  Future<void> disconnect() async {
+    if (!supported || !Platform.isAndroid) return;
+    final health = _plugin;
+    await health.configure();
+    try {
+      await health.revokePermissions();
+    } catch (_) {}
   }
 
   /// Explanation has already been shown. This is the system prompt, then a read.
@@ -76,7 +119,10 @@ class WearableReader {
     final types = typesFor(ios: Platform.isIOS);
     bool ok = false;
     try {
-      ok = await health.requestAuthorization(types, permissions: _reads(types.length));
+      ok = await health.requestAuthorization(
+        types,
+        permissions: _reads(types.length),
+      );
     } catch (_) {
       ok = false;
     }
@@ -104,29 +150,62 @@ class WearableReader {
     }
     final health = _plugin;
     await health.configure();
-    final start = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 90));
+    final start = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 90));
     int? stepsToday;
-    try {
-      stepsToday = await health.getTotalStepsInInterval(DateTime(now.year, now.month, now.day), now);
-    } catch (_) {
-      stepsToday = null;
-    }
     final points = <HealthDataPoint>[];
-    for (final type in typesFor(ios: ios)) {
+    var attempts = 0;
+    var failures = 0;
+    var denied = 0;
+    Future<void> attempt(Future<void> Function() run) async {
+      attempts++;
       try {
-        points.addAll(await health.getHealthDataFromTypes(
-          types: [type],
-          startTime: start,
-          endTime: now,
-          preferredUnits: const {
-            HealthDataType.WEIGHT: HealthDataUnit.POUND,
-            HealthDataType.LEAN_BODY_MASS: HealthDataUnit.POUND,
-            HealthDataType.ACTIVE_ENERGY_BURNED: HealthDataUnit.KILOCALORIE,
-          },
-        ));
-      } catch (_) {}
+        await run();
+      } catch (error) {
+        failures++;
+        if (isHealthAuthorizationFailure(error)) denied++;
+      }
     }
-    return readingFromPoints(points, stepsToday: stepsToday, now: now, ios: ios);
+
+    await attempt(() async {
+      stepsToday = await health.getTotalStepsInInterval(
+        DateTime(now.year, now.month, now.day),
+        now,
+      );
+    });
+    for (final type in typesFor(ios: ios)) {
+      await attempt(() async {
+        points.addAll(
+          await health.getHealthDataFromTypes(
+            types: [type],
+            startTime: start,
+            endTime: now,
+            preferredUnits: const {
+              HealthDataType.WEIGHT: HealthDataUnit.POUND,
+              HealthDataType.LEAN_BODY_MASS: HealthDataUnit.POUND,
+              HealthDataType.ACTIVE_ENERGY_BURNED: HealthDataUnit.KILOCALORIE,
+            },
+          ),
+        );
+      });
+    }
+    // One type the phone refuses is normal (the person can leave a toggle
+    // off). Every read failing with an authorization error means the grant
+    // is gone. A locked phone and a missing Health Connect install throw
+    // too, and those are not a revoke: the caller keeps the connection.
+    if (points.isEmpty && attempts > 0 && failures == attempts) {
+      if (denied > 0 && denied == failures) throw const HealthAccessDenied();
+      throw Exception("Couldn't read health data.");
+    }
+    return readingFromPoints(
+      points,
+      stepsToday: stepsToday,
+      now: now,
+      ios: ios,
+    );
   }
 }
 
@@ -167,11 +246,14 @@ NormalizedSample? _sample(HealthDataPoint point) {
     HealthDataType.ACTIVE_ENERGY_BURNED => SampleKind.activeEnergy,
     HealthDataType.RESTING_HEART_RATE => SampleKind.restingHr,
     HealthDataType.HEART_RATE => SampleKind.heartRate,
-    HealthDataType.HEART_RATE_VARIABILITY_SDNN || HealthDataType.HEART_RATE_VARIABILITY_RMSSD => SampleKind.hrv,
+    HealthDataType.HEART_RATE_VARIABILITY_SDNN ||
+    HealthDataType.HEART_RATE_VARIABILITY_RMSSD => SampleKind.hrv,
     HealthDataType.WEIGHT => SampleKind.weight,
     HealthDataType.BODY_FAT_PERCENTAGE => SampleKind.bodyFat,
     HealthDataType.LEAN_BODY_MASS => SampleKind.leanMass,
-    HealthDataType.SLEEP_DEEP || HealthDataType.SLEEP_REM || HealthDataType.SLEEP_LIGHT => SampleKind.sleepStage,
+    HealthDataType.SLEEP_DEEP ||
+    HealthDataType.SLEEP_REM ||
+    HealthDataType.SLEEP_LIGHT => SampleKind.sleepStage,
     HealthDataType.SLEEP_ASLEEP => SampleKind.sleepUnspecified,
     HealthDataType.SLEEP_SESSION => SampleKind.sleepSession,
     _ => null,
@@ -179,11 +261,19 @@ NormalizedSample? _sample(HealthDataPoint point) {
   if (kind == null) return null;
   final value = _value(point, kind);
   if (value == null) return null;
-  return NormalizedSample(kind: kind, from: point.dateFrom, to: point.dateTo, value: value);
+  return NormalizedSample(
+    kind: kind,
+    from: point.dateFrom,
+    to: point.dateTo,
+    value: value,
+  );
 }
 
 double? _value(HealthDataPoint point, SampleKind kind) {
-  final sleep = kind == SampleKind.sleepStage || kind == SampleKind.sleepUnspecified || kind == SampleKind.sleepSession;
+  final sleep =
+      kind == SampleKind.sleepStage ||
+      kind == SampleKind.sleepUnspecified ||
+      kind == SampleKind.sleepSession;
   if (sleep) {
     final span = point.dateTo.difference(point.dateFrom).inMinutes;
     if (span > 0) return span.toDouble();
@@ -195,7 +285,8 @@ double? _value(HealthDataPoint point, SampleKind kind) {
   if (raw is! NumericHealthValue) return null;
   final unit = point.unit.name;
   return switch (kind) {
-    SampleKind.weight || SampleKind.leanMass => poundsFrom(raw.numericValue, unit),
+    SampleKind.weight ||
+    SampleKind.leanMass => poundsFrom(raw.numericValue, unit),
     SampleKind.activeEnergy => kcalFrom(raw.numericValue, unit),
     SampleKind.bodyFat => bodyFatPercent(raw.numericValue),
     _ => raw.numericValue.toDouble(),
@@ -207,7 +298,9 @@ HealthWorkout? _workout(HealthDataPoint point) {
   if (value is! WorkoutHealthValue) return null;
   final burned = value.totalEnergyBurned;
   final unit = value.totalEnergyBurnedUnit?.name ?? "KILOCALORIE";
-  final id = point.uuid.trim().isEmpty ? "${point.type.name}-${point.dateFrom.toIso8601String()}" : point.uuid.trim();
+  final id = point.uuid.trim().isEmpty
+      ? "${point.type.name}-${point.dateFrom.toIso8601String()}"
+      : point.uuid.trim();
   return HealthWorkout(
     externalId: id,
     startedAt: point.dateFrom,
