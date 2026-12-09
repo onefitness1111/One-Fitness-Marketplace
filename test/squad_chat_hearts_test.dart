@@ -81,10 +81,10 @@ void main() {
           theme: theme,
           home: Scaffold(
             backgroundColor: AppColors.bg,
-            body: ColoredBox(
-              color: AppColors.bg,
-              child: RepaintBoundary(
+            body: RepaintBoundary(
               key: const Key("squad-hearts-frame"),
+              child: ColoredBox(
+              color: AppColors.bg,
               child: SquadChatTab(
                 squad: thread ?? squad,
                 members: members,
@@ -310,7 +310,20 @@ void main() {
       find.byKey(const Key("squad-hearts-frame")),
     );
     final bytes = await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 2);
+      final image = await boundary.toImage(pixelRatio: 1);
+      final raw = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      const x = 100;
+      const y = 700;
+      final i = (y * image.width + x) * 4;
+      final pixel = (
+        raw!.getUint8(i),
+        raw.getUint8(i + 1),
+        raw.getUint8(i + 2),
+        raw.getUint8(i + 3),
+      );
+      expect(image.width, greaterThan(x));
+      expect(image.height, greaterThan(y));
+      expect(pixel, (0, 0, 0, 255), reason: "chat background at ($x, $y)");
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       return data!.buffer.asUint8List();
     });

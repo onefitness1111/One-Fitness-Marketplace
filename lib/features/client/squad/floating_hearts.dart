@@ -57,8 +57,10 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
         showLabel: i == 0,
         slot: slot,
         jitter: jitter,
-        satellite: i == 0 ? 0 : (i.isEven ? 28.0 : 52.0),
-        lift: i == 0 ? 0 : 22.0 + (((i - 1) % 3) * 24),
+        // Trail hearts sit to the right of the name (a smaller right inset)
+        // and a little above it, so they never cross the letters.
+        satellite: i == 0 ? 0 : -(20.0 + (i * 16)),
+        lift: i == 0 ? 0 : 34.0 + ((i % 3) * 20),
         reduce: _reduce,
         controller: controller,
       );
@@ -140,12 +142,12 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
   }
 
   Widget _labeled(String label) {
-    return Column(
+    return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        _glowHeart(26),
-        const SizedBox(height: 4),
+        _glowHeart(22),
+        const SizedBox(width: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(

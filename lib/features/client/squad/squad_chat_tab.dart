@@ -336,7 +336,10 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
     final thread = [...widget.squad.chat]
       ..sort((a, b) => a.sentAt.compareTo(b.sentAt));
 
-    return Stack(
+    return ColoredBox(
+      color: AppColors.bg,
+      child: Stack(
+      fit: StackFit.expand,
       children: [
         Column(
           children: [
@@ -375,6 +378,7 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
           child: IgnorePointer(child: FloatingHeartOverlay(key: _heartsKey)),
         ),
       ],
+      ),
     );
   }
 
