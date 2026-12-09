@@ -44,6 +44,9 @@ dependencies:
   intl: ^0.20.3
   image: ^4.8.0
   image_picker: ^1.2.3
+  # Short workout videos and boomerangs. Still photos keep image_picker's
+  # system camera so tap-to-focus and the exposure slider stay native.
+  camera: ^0.11.2
   # Log food: scan a package barcode. The camera permission string is
   # already on iOS; Android declares the camera permission in the app manifest.
   mobile_scanner: ^7.5.0

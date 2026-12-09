@@ -19,3 +19,12 @@ Future<ShareResult> shareLocalBytes({
     ),
   );
 }
+
+/// The browser share path does not take a local video file.
+Future<ShareResult> shareLocalFile({
+  required String path,
+  required String mimeType,
+  Rect? sharePositionOrigin,
+}) {
+  throw UnsupportedError("Video sharing needs the phone app.");
+}
