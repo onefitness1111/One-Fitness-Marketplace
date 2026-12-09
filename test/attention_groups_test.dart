@@ -52,6 +52,7 @@ void main() {
       );
       expect(find.byIcon(LucideIcons.chevronDown), findsNWidgets(4));
       expect(find.byIcon(LucideIcons.chevronUp), findsNothing);
+      expect(_headerTurns(tester, "No workout program"), 0);
       for (final name in const ["Jordan", "Taylor", "Sam", "Alex", "Riley"]) {
         expect(find.text(name), findsNothing);
       }
@@ -68,8 +69,10 @@ void main() {
       expect(find.text("Sam"), findsOneWidget);
       expect(find.text("Alex"), findsNothing);
       expect(find.text("Riley"), findsNothing);
-      expect(find.byIcon(LucideIcons.chevronUp), findsOneWidget);
-      expect(find.byIcon(LucideIcons.chevronDown), findsNWidgets(3));
+      expect(find.byIcon(LucideIcons.chevronUp), findsNothing);
+      expect(find.byIcon(LucideIcons.chevronDown), findsNWidgets(4));
+      expect(_headerTurns(tester, "No workout program"), 0.5);
+      expect(_headerTurns(tester, "No nutrition program"), 0);
 
       await _saveShot(tester, "groups-expanded.png");
 
@@ -82,6 +85,7 @@ void main() {
       expect(find.text("Taylor"), findsNothing);
       expect(find.text("Sam"), findsNothing);
       expect(find.byIcon(LucideIcons.chevronUp), findsNothing);
+      expect(_headerTurns(tester, "No workout program"), 0);
 
       await tester.tap(
         find.byKey(const Key("attention-header-No nutrition program")),
@@ -89,6 +93,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Alex"), findsOneWidget);
       expect(find.text("Jordan"), findsNothing);
+      expect(_headerTurns(tester, "No nutrition program"), 0.5);
+      expect(_headerTurns(tester, "No workout program"), 0);
 
       await tester.tap(
         find.byKey(const Key("attention-header-No nutrition program")),
@@ -101,6 +107,8 @@ void main() {
       await tester.pump();
       expect(find.text("Jordan"), findsNothing);
       expect(find.byIcon(LucideIcons.chevronDown), findsNWidgets(4));
+      expect(_headerTurns(tester, "No workout program"), 0);
+      expect(_headerTurns(tester, "No nutrition program"), 0);
     },
   );
 
@@ -133,7 +141,7 @@ void main() {
     await tester.tap(
       find.byKey(const Key("attention-header-No workout program")),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(cardTaps, 0);
     expect(find.text("Jordan"), findsOneWidget);
@@ -223,6 +231,16 @@ void main() {
       );
     },
   );
+}
+
+double _headerTurns(WidgetTester tester, String label) {
+  final rotation = tester.widget<AnimatedRotation>(
+    find.descendant(
+      of: find.byKey(Key("attention-header-$label")),
+      matching: find.byType(AnimatedRotation),
+    ),
+  );
+  return rotation.turns;
 }
 
 const _roster = [
