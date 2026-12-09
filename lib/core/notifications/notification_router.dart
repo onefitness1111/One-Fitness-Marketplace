@@ -247,7 +247,7 @@ const _badges = {"badge", "merit-badge", "milestone", "achievement"};
 const _progress = {"progress", "measurement", "photo", "comment", "coach-comment", "goal-reached", "pr", "personal-record", "monthly-progress", "progress-report"};
 const _habits = {"habit", "habit-reminder"};
 const _challenges = {"challenge", "challenge-created", "challenge-weekly", "challenge-closing"};
-const _squad = {"squad", "squad-invite", "squad-activity"};
+const _squad = {"squad", "squad-invite", "squad-activity", "squad-like"};
 const _money = {
   "fee",
   "fee-charged",
@@ -332,6 +332,7 @@ String? _typeFromTitle(String? title) {
   if (t.contains("coach application") || t.contains("applied to coach")) return "coach-application";
   if (t.contains("freeze")) return "membership-freeze";
   if (t == "a report needs review" || t == "a member blocked someone") return "moderation";
+  if (t.contains("liked your message")) return "squad-like";
   if (t.startsWith("welcome")) return "welcome";
   if (t == "account deleted" || t == "client deleted") return "session-cancelled";
   return null;
