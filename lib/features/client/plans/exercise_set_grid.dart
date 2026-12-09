@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "../../../core/programs/exercise_rationale.dart";
+import "../../../core/widgets/sync_controller_text.dart";
 import "../../../core/widgets/tap_highlight.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -169,13 +170,13 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       if (!_repsFocus[i].hasFocus) {
         final want = _stored("reps", setNum);
         if (want.isNotEmpty && _repsControllers[i].text != want) {
-          _repsControllers[i].text = want;
+          syncControllerText(_repsControllers[i], want);
         }
       }
       if (!_weightFocus[i].hasFocus) {
         final want = _stored("weight", setNum);
         if (want.isNotEmpty && _weightControllers[i].text != want) {
-          _weightControllers[i].text = want;
+          syncControllerText(_weightControllers[i], want);
         }
       }
     }
@@ -450,13 +451,13 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   void _writeSet(ExercisePrescription exercise, int setNum, {required int? reps, required double? weight}) {
     if (reps != null) {
       final text = "$reps";
-      _repsControllers[setNum - 1].text = text;
+      syncControllerText(_repsControllers[setNum - 1], text);
       _remember("reps", setNum, text);
       widget.onSetChange(exercise.name, setNum, "reps", reps);
     }
     if (weight != null && weight > 0) {
       final text = _fmtNum(weight);
-      _weightControllers[setNum - 1].text = text;
+      syncControllerText(_weightControllers[setNum - 1], text);
       _remember("weight", setNum, text);
       widget.onSetChange(exercise.name, setNum, "weight", weight);
     }

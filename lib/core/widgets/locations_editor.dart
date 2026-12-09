@@ -9,6 +9,7 @@ import "../../data/models/trainer.dart";
 import "address_fields.dart";
 import "app_buttons.dart";
 import "app_text_field.dart";
+import "sync_controller_text.dart";
 
 /// Mirrors StaffManager.jsx's `LocationsEditor` — a trainer's `locations`
 /// list: add/edit/remove, plus a one-tap "+ONE Fitness" quick-add for the
@@ -55,9 +56,9 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
   }
 
   void _startEdit(TrainerLocation loc) {
-    _name.text = loc.name;
-    _address.text = loc.address ?? "";
-    _hint.text = loc.hint ?? "";
+    syncControllerText(_name, loc.name);
+    syncControllerText(_address, loc.address ?? "");
+    syncControllerText(_hint, loc.hint ?? "");
     _lat = loc.lat;
     _lng = loc.lng;
     setState(() => _editingId = loc.id);
@@ -148,7 +149,7 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
                   _lat = null;
                   _lng = null;
                 }
-                _address.text = v;
+                syncControllerText(_address, v);
               },
               onPoint: (lat, lng) {
                 _lat = lat;

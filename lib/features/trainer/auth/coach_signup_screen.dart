@@ -803,7 +803,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                           const SizedBox(height: 8),
                           AddressFields(
                             address: _locationAddress.text,
-                            onChanged: (v) => _locationAddress.text = v,
+                            onChanged: (v) => syncControllerText(_locationAddress, v),
                             showMapButton: true,
                           ),
                           const SizedBox(height: 8),

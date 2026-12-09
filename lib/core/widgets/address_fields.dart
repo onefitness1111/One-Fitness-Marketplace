@@ -71,10 +71,10 @@ class _AddressFieldsState extends State<AddressFields> {
 
   void _fill(String address) {
     final p = AddressParts.parse(address);
-    _street.text = p.street;
-    _city.text = p.city;
-    _state.text = p.state;
-    _zip.text = p.zip;
+    syncControllerText(_street, p.street);
+    syncControllerText(_city, p.city);
+    syncControllerText(_state, p.state);
+    syncControllerText(_zip, p.zip);
   }
 
   void _changed() {
@@ -106,10 +106,10 @@ class _AddressFieldsState extends State<AddressFields> {
       return;
     }
     setState(() {
-      _street.text = place.street;
-      _city.text = place.city;
-      _state.text = place.state;
-      _zip.text = place.zip;
+      syncControllerText(_street, place.street);
+      syncControllerText(_city, place.city);
+      syncControllerText(_state, place.state);
+      syncControllerText(_zip, place.zip);
     });
     widget.onPoint?.call(picked.lat, picked.lng);
     _changed();

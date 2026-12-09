@@ -100,7 +100,7 @@ class _MeasurementsTabState extends ConsumerState<MeasurementsTab> {
       for (final c in _fieldControllers.values) {
         c.clear();
       }
-      _dateController.text = isoToday();
+      syncControllerText(_dateController, isoToday());
       if (mounted) setState(() { _adding = false; _saving = false; });
     } catch (e) {
       if (mounted) {
@@ -258,7 +258,11 @@ class _MeasurementsTabState extends ConsumerState<MeasurementsTab> {
                     childAspectRatio: 2.6,
                     children: List.generate(
                       _measureFieldKeys.length,
-                      (i) => MiniField(label: _measureFieldLabels[i], value: _fieldControllers[_measureFieldKeys[i]]!.text, onChange: (v) => _fieldControllers[_measureFieldKeys[i]]!.text = v),
+                      (i) => MiniField(
+                        label: _measureFieldLabels[i],
+                        value: _fieldControllers[_measureFieldKeys[i]]!.text,
+                        onChange: (v) => syncControllerText(_fieldControllers[_measureFieldKeys[i]]!, v),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

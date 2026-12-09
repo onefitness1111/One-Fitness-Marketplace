@@ -87,7 +87,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
       _overrides = {};
       final base = effectiveIngredients(widget.meal.copyWith(clearOverrides: true));
       for (var i = 0; i < _controllers.length && i < base.length; i++) {
-        _controllers[i].text = fmtQty(base[i].qty);
+        syncControllerText(_controllers[i], fmtQty(base[i].qty));
       }
     });
   }

@@ -77,7 +77,7 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
     if (_defaultsFor == plan.id) return;
     _defaultsFor = plan.id;
     _fullFirstCharge = false;
-    _price.text = (plan.priceCents / 100).toStringAsFixed(2);
+    syncControllerText(_price, (plan.priceCents / 100).toStringAsFixed(2));
     _expiresAt = _defaultExpiryFor(plan);
   }
 

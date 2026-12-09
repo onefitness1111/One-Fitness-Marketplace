@@ -87,14 +87,14 @@ class _PhysicalAssessmentScreenState extends State<PhysicalAssessmentScreen> {
 
     final pain = prior["painScreen"] as Map?;
     _hadPain = pain?["hadPain"] as String?;
-    _painExplain.text = (pain?["explain"] as String?) ?? "";
+    syncControllerText(_painExplain, (pain?["explain"] as String?) ?? "");
 
     final overall = prior["overall"] as Map?;
-    _primary.text = (overall?["primaryLimitation"] as String?) ?? "";
-    _secondary.text = (overall?["secondaryLimitation"] as String?) ?? "";
-    _strongest.text = (overall?["strongestPattern"] as String?) ?? "";
+    syncControllerText(_primary, (overall?["primaryLimitation"] as String?) ?? "");
+    syncControllerText(_secondary, (overall?["secondaryLimitation"] as String?) ?? "");
+    syncControllerText(_strongest, (overall?["strongestPattern"] as String?) ?? "");
 
-    _summary.text = (prior["coachSummary"] as String?) ?? "";
+    syncControllerText(_summary, (prior["coachSummary"] as String?) ?? "");
     _programStatus = prior["programStatus"] as String?;
   }
 

@@ -43,7 +43,7 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
   void _apply(Map<String, dynamic> t) {
     _terms = t;
     final rp = t["renewalPriceCents"] as num?;
-    _price.text = rp == null ? "" : (rp / 100).toStringAsFixed(2);
+    syncControllerText(_price, rp == null ? "" : (rp / 100).toStringAsFixed(2));
     _renewalDate = null;
     _endsOn = null;
     _clearEnd = false;

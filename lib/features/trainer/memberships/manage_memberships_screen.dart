@@ -786,8 +786,8 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
         .where((w) => w.scope == "plan" && w.planId == planId && !w.archived);
     if (match.isEmpty) return;
     _contractDoc = match.first;
-    _contractTitle.text = _contractDoc!.title;
-    _contractBody.text = _contractDoc!.body;
+    syncControllerText(_contractTitle, _contractDoc!.title);
+    syncControllerText(_contractBody, _contractDoc!.body);
   }
 
   /// Saves the plan and its contract together — the contract needs the
@@ -856,8 +856,10 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
       lastDate: DateTime(now.year + 5),
     );
     if (picked != null) {
-      setState(() => target.text =
-          "${picked.year.toString().padLeft(4, "0")}-${picked.month.toString().padLeft(2, "0")}-${picked.day.toString().padLeft(2, "0")}");
+      setState(() => syncControllerText(
+            target,
+            "${picked.year.toString().padLeft(4, "0")}-${picked.month.toString().padLeft(2, "0")}-${picked.day.toString().padLeft(2, "0")}",
+          ));
     }
   }
 

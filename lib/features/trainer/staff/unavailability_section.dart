@@ -278,7 +278,7 @@ class _UnavailabilitySectionState extends State<UnavailabilitySection> {
     if (_affected.isEmpty || _noteEdited) return;
     if (_clientNote.text.trim().isNotEmpty) return;
     _primingNote = true;
-    _clientNote.text = kDefaultClientNote;
+    syncControllerText(_clientNote, kDefaultClientNote);
     _primingNote = false;
   }
 

@@ -282,12 +282,12 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
         )?.id;
       }
     }
-    _programName.text = widget.libraryEntry?.name ?? _editingName() ?? "";
+    syncControllerText(_programName, widget.libraryEntry?.name ?? _editingName() ?? "");
     if (widget.seedTemplateId != null) {
       _programId = null;
       _templateOrigin = widget.seedTemplateId;
       final seeded = widget.seedName?.trim() ?? "";
-      if (seeded.isNotEmpty) _programName.text = seeded;
+      if (seeded.isNotEmpty) syncControllerText(_programName, seeded);
     } else {
       _templateOrigin = _originFromRecord();
     }
@@ -479,7 +479,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       setState(() {
         _committing = false;
         if (id.isNotEmpty) _programId = id;
-        if (!asNew) _programName.text = name;
+        if (!asNew) syncControllerText(_programName, name);
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(asNew ? "Saved as a new program." : "Saved.")),
@@ -1207,13 +1207,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: AppField(kind: FieldKind.name,
-                      // A fresh controller on every keystroke used to park
-                      // the cursor at the start, so a name typed out backwards.
-                      controller: TextEditingController.fromValue(TextEditingValue(
-                        text: activeDay.title,
-                        selection: TextSelection.collapsed(offset: activeDay.title.length),
-                      )),
+                    child: _DayTitleField(
+                      title: activeDay.title,
                       onChanged: (v) => _renameDay(activeDay.id, v),
                     ),
                   ),
@@ -1581,10 +1576,9 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    AppField(
+                    _ExerciseNotesField(
                       key: ValueKey("notes-${ex.id}-${ex.exerciseId ?? ""}-${ex.name}"),
-                      controller: TextEditingController(text: _notesFieldText(ex)),
-                      placeholder: "Exercise notes / form cues (optional)",
+                      text: _notesFieldText(ex),
                       onChanged: (v) {
                         final text = v.trim();
                         _updateItem(
@@ -2111,6 +2105,95 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
 
 extension _FirstOrElse<T> on Iterable<T> {
   T? firstOrElse(T? fallback) => isNotEmpty ? first : fallback;
+}
+
+/// Day title on the open program day. The controller lives for as long as
+/// the field does, and the model is copied in only while the field is idle,
+/// so a letter typed at the start does not send the caret to the end.
+class _DayTitleField extends StatefulWidget {
+  const _DayTitleField({required this.title, required this.onChanged});
+
+  final String title;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_DayTitleField> createState() => _DayTitleFieldState();
+}
+
+class _DayTitleFieldState extends State<_DayTitleField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.title);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DayTitleField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.title);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppField(
+      kind: FieldKind.name,
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
+/// Exercise notes on a program day. A new controller used to be built on
+/// every keystroke, which moved the caret.
+class _ExerciseNotesField extends StatefulWidget {
+  const _ExerciseNotesField({super.key, required this.text, required this.onChanged});
+
+  final String text;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_ExerciseNotesField> createState() => _ExerciseNotesFieldState();
+}
+
+class _ExerciseNotesFieldState extends State<_ExerciseNotesField> {
+  late final SyncedTextController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = SyncedTextController(widget.text);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExerciseNotesField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _text.sync(widget.text);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppField(
+      controller: _text.controller,
+      focusNode: _text.focusNode,
+      placeholder: "Exercise notes / form cues (optional)",
+      onChanged: widget.onChanged,
+    );
+  }
 }
 
 /// "[ 5 ] / 15 rounds" — the coach's allocation for one drill or exercise.

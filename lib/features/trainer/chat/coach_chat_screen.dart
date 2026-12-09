@@ -540,7 +540,10 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
           );
       if (mounted) {
         // Keep the text so it only needs rewording, and say why it bounced.
-        _msgController.text = text;
+        _msgController.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("That message didn't send. Check your connection and try again."),

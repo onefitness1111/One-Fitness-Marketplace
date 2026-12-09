@@ -55,8 +55,8 @@ class CityStateFields extends StatelessWidget {
       ));
       return;
     }
-    if (place.city.isNotEmpty) city.text = place.city;
-    if (place.state.isNotEmpty) state.text = place.state;
+    if (place.city.isNotEmpty) syncControllerText(city, place.city);
+    if (place.state.isNotEmpty) syncControllerText(state, place.state);
     onChanged?.call();
   }
 
