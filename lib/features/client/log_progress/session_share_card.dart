@@ -1,12 +1,13 @@
-import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:image_picker/image_picker.dart";
 
 import "../../../core/platform/share_bytes.dart";
+import "../../../core/session/login_prompts.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/session_story.dart";
 import "../../../core/utils/share_origin.dart";
@@ -173,7 +174,11 @@ class SharePhotoChoiceSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
                 "It sits behind your workout stats. The photo keeps its colors.",
-                style: TextStyle(color: AppColors.mute, fontSize: 13, height: 1.35),
+                style: TextStyle(
+                  color: AppColors.mute,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
             ),
             _Choice(
@@ -190,7 +195,7 @@ class SharePhotoChoiceSheet extends StatelessWidget {
             ),
             _Choice(
               key: const Key("share-photo-none"),
-              icon: Icons.hide_image_outlined,
+              icon: Icons.block,
               label: "No Photo",
               onTap: () => Navigator.pop(context, SharePhotoChoice.none),
             ),
@@ -279,8 +284,11 @@ class _SessionShareButtonState extends ConsumerState<SessionShareButton> {
       if (!mounted || bytes == null) return;
     }
 
-    final logs = widget.earlierLogs ?? ref.read(clientRecordProvider).workoutLogs;
-    final unit = widget.weightUnit ?? ref.read(platformSettingsProvider).defaultWeightUnit;
+    final logs =
+        widget.earlierLogs ?? ref.read(clientRecordProvider).workoutLogs;
+    final unit =
+        widget.weightUnit ??
+        ref.read(platformSettingsProvider).defaultWeightUnit;
     final story = buildSessionStory(
       log: widget.log,
       earlierLogs: logs,
@@ -290,20 +298,43 @@ class _SessionShareButtonState extends ConsumerState<SessionShareButton> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => SessionSharePreviewScreen(
-          story: story,
-          photoBytes: bytes,
-        ),
+        builder: (_) =>
+            SessionSharePreviewScreen(story: story, photoBytes: bytes),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final button = BtnGhost(
-      onPressed: _open,
-      full: true,
-      child: const Text(shareToSocialsLabel),
+    final button = SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: () {
+          if (LoginPrompts.claim()) return;
+          HapticFeedback.lightImpact();
+          _open();
+        },
+        icon: const Icon(Icons.share, size: 18, color: Colors.white),
+        label: const Text(shareToSocialsLabel),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: Colors.transparent,
+          disabledForegroundColor: Colors.white70,
+          side: const BorderSide(color: Colors.white, width: 1.5),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          textStyle: const TextStyle(
+            inherit: false,
+            color: Colors.white,
+            fontFamily: storyFontFamily,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+            decoration: TextDecoration.none,
+          ),
+        ),
+      ),
     );
     if (!widget.padded) return button;
     return Padding(
@@ -325,7 +356,8 @@ class SessionSharePreviewScreen extends StatefulWidget {
   final Uint8List? photoBytes;
 
   @override
-  State<SessionSharePreviewScreen> createState() => _SessionSharePreviewScreenState();
+  State<SessionSharePreviewScreen> createState() =>
+      _SessionSharePreviewScreenState();
 }
 
 class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
@@ -373,6 +405,11 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          color: Colors.white,
+          onPressed: () => Navigator.maybePop(context),
+        ),
         title: const Text("Share workout"),
       ),
       body: Column(
@@ -394,7 +431,10 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
             ),
           ),
           if (hasPhoto) ...[
-            Text("Brightness", style: TextStyle(color: AppColors.mute, fontSize: 13)),
+            Text(
+              "Brightness",
+              style: TextStyle(color: AppColors.mute, fontSize: 13),
+            ),
             Slider(
               key: const Key("story-brightness"),
               value: _brightness,

@@ -38,6 +38,8 @@ TextStyle storyText({
   List<Shadow> shadows = storyDropShadow,
 }) {
   return TextStyle(
+    inherit: false,
+    decoration: TextDecoration.none,
     fontFamily: storyFontFamily,
     color: Colors.white,
     fontSize: size,
@@ -68,54 +70,66 @@ class SessionStoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      key: const Key("session-story-card"),
-      width: storyCardWidth,
-      height: storyCardHeight,
-      child: ColoredBox(
-        color: Colors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (photo != null)
-              _Photo(
-                image: photo!,
-                brightness: brightness,
-                transform: photoTransform,
-              ),
-            const DecoratedBox(decoration: BoxDecoration(gradient: storyFade)),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 78),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
-                    child: Text(
-                      story.title,
-                      key: const Key("story-title"),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: storyText(
-                        size: 76,
-                        weight: FontWeight.w600,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
+    // The story is captured from a RepaintBoundary that may sit outside a
+    // Material. Without one, text picks up the app's fallback style: a yellow
+    // double underline. Material plus an explicit none decoration keeps the
+    // exported picture clean.
+    return Material(
+      type: MaterialType.transparency,
+      child: DefaultTextStyle(
+        style: storyText(size: 32).copyWith(decoration: TextDecoration.none),
+        child: SizedBox(
+          key: const Key("session-story-card"),
+          width: storyCardWidth,
+          height: storyCardHeight,
+          child: ColoredBox(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (photo != null)
+                  _Photo(
+                    image: photo!,
+                    brightness: brightness,
+                    transform: photoTransform,
                   ),
-                  const SizedBox(height: 58),
-                  _RingsRow(story: story),
-                  if (story.hasPrs) ...[
-                    const SizedBox(height: 78),
-                    _PrBlock(story: story),
-                  ],
-                  const SizedBox(height: 64),
-                  const _PoweredBy(),
-                ],
-              ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(gradient: storyFade),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 78),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 48),
+                        child: Text(
+                          story.title,
+                          key: const Key("story-title"),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: storyText(
+                            size: 76,
+                            weight: FontWeight.w600,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 58),
+                      _RingsRow(story: story),
+                      if (story.hasPrs) ...[
+                        const SizedBox(height: 78),
+                        _PrBlock(story: story),
+                      ],
+                      const SizedBox(height: 64),
+                      const _PoweredBy(),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -284,7 +298,8 @@ class _NeonRingPainter extends CustomPainter {
 
     canvas.save();
     canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: center, radius: radius - stroke / 2)),
+      Path()
+        ..addOval(Rect.fromCircle(center: center, radius: radius - stroke / 2)),
     );
     canvas.drawCircle(
       center,
@@ -515,14 +530,22 @@ class _PoweredBy extends StatelessWidget {
         children: [
           Text(
             "Powered by",
-            style: storyText(size: 30, weight: FontWeight.w500, letterSpacing: 1),
+            style: storyText(
+              size: 30,
+              weight: FontWeight.w500,
+              letterSpacing: 1,
+            ),
           ),
           const SizedBox(width: 16),
           const _WhiteLogo(),
           const SizedBox(width: 16),
           Text(
             "The ONE Fitness Marketplace",
-            style: storyText(size: 30, weight: FontWeight.w700, letterSpacing: 1),
+            style: storyText(
+              size: 30,
+              weight: FontWeight.w700,
+              letterSpacing: 1,
+            ),
           ),
         ],
       ),

@@ -20,98 +20,81 @@ import "package:onefitness/features/client/log_progress/session_story_card.dart"
 const _phone = Size(390, 844);
 
 LoggedSet _set(int n, int reps, num weight) => LoggedSet(
-      setNum: n,
-      completed: true,
-      completedReps: reps,
-      completedWeight: weight.toDouble(),
-    );
+  setNum: n,
+  completed: true,
+  completedReps: reps,
+  completedWeight: weight.toDouble(),
+);
 
 WorkoutLogEntry _earlier(String name, double weight) => WorkoutLogEntry(
-      id: "old-$name",
-      date: "2026-12-01",
-      loggedAt: "2026-12-01T18:00:00",
-      programId: "prog",
-      programName: "Strength",
-      dayId: "d1",
-      dayTitle: "Pull - Strength",
-      exercises: [
-        LoggedExercise(name: name, sets: [_set(1, 5, weight)]),
-      ],
-    );
+  id: "old-$name",
+  date: "2026-12-01",
+  loggedAt: "2026-12-01T18:00:00",
+  programId: "prog",
+  programName: "Strength",
+  dayId: "d1",
+  dayTitle: "Pull - Strength",
+  exercises: [
+    LoggedExercise(name: name, sets: [_set(1, 5, weight)]),
+  ],
+);
 
 /// Same session the story math test checks: 6 exercises, 16 sets, 8,450 lb.
 WorkoutLogEntry _pullSession() => WorkoutLogEntry(
-      id: "today",
-      date: "2026-12-09",
-      loggedAt: "2026-12-09T18:00:00",
-      programId: "prog",
-      programName: "Strength",
-      dayId: "d1",
-      dayTitle: "Pull - Strength",
-      exercises: [
-        LoggedExercise(
-          name: "Barbell Row",
-          sets: [_set(1, 8, 185), _set(2, 6, 225), _set(3, 5, 205)],
-        ),
-        LoggedExercise(
-          name: "Lat Pulldown",
-          sets: [_set(1, 10, 160), _set(2, 8, 180), _set(3, 8, 170)],
-        ),
-        LoggedExercise(
-          name: "Face Pull",
-          sets: [_set(1, 15, 5), _set(2, 12, 10)],
-        ),
-        LoggedExercise(
-          name: "Rear Delt Fly",
-          sets: [_set(1, 12, 0), _set(2, 12, 0), _set(3, 10, 0)],
-        ),
-        LoggedExercise(
-          name: "Biceps Curl",
-          sets: [_set(1, 10, 0), _set(2, 10, 0), _set(3, 8, 0)],
-        ),
-        const LoggedExercise(
-          name: "Dead Hang",
-          sets: [
-            LoggedSet(setNum: 1, completed: true, completedReps: 1),
-            LoggedSet(setNum: 2, completed: true, completedReps: 1),
-          ],
-        ),
+  id: "today",
+  date: "2026-12-09",
+  loggedAt: "2026-12-09T18:00:00",
+  programId: "prog",
+  programName: "Strength",
+  dayId: "d1",
+  dayTitle: "Pull - Strength",
+  exercises: [
+    LoggedExercise(
+      name: "Barbell Row",
+      sets: [_set(1, 8, 185), _set(2, 6, 225), _set(3, 5, 205)],
+    ),
+    LoggedExercise(
+      name: "Lat Pulldown",
+      sets: [_set(1, 10, 160), _set(2, 8, 180), _set(3, 8, 170)],
+    ),
+    LoggedExercise(name: "Face Pull", sets: [_set(1, 15, 5), _set(2, 12, 10)]),
+    LoggedExercise(
+      name: "Rear Delt Fly",
+      sets: [_set(1, 12, 0), _set(2, 12, 0), _set(3, 10, 0)],
+    ),
+    LoggedExercise(
+      name: "Biceps Curl",
+      sets: [_set(1, 10, 0), _set(2, 10, 0), _set(3, 8, 0)],
+    ),
+    const LoggedExercise(
+      name: "Dead Hang",
+      sets: [
+        LoggedSet(setNum: 1, completed: true, completedReps: 1),
+        LoggedSet(setNum: 2, completed: true, completedReps: 1),
       ],
-    );
+    ),
+  ],
+);
 
 List<WorkoutLogEntry> _history() => [
-      _earlier("Barbell Row", 205),
-      _earlier("Lat Pulldown", 170),
-      _earlier("Face Pull", 50),
-    ];
+  _earlier("Barbell Row", 205),
+  _earlier("Lat Pulldown", 170),
+  _earlier("Face Pull", 50),
+];
 
-/// A color photo, so the story is not a grayscale plate.
-Uint8List _samplePhoto() {
-  const w = 540;
-  const h = 960;
-  final photo = img.Image(width: w, height: h);
-  for (var y = 0; y < h; y += 4) {
-    final t = y / h;
-    final r = (16 + (1 - t) * 36).round();
-    final g = (28 + (1 - t) * 48).round();
-    final b = (42 + (1 - t) * 70).round();
-    img.fillRect(
-      photo,
-      x1: 0,
-      y1: y,
-      x2: w,
-      y2: (y + 4).clamp(0, h),
-      color: img.ColorRgb8(r, g, b),
+/// Test-only photo. Not listed in pubspec, so it is not in the app bundle.
+Uint8List _gymPhoto() =>
+    File("test/assets/gym_share_photo.jpg").readAsBytesSync();
+
+Future<void> _loadIconFonts() async {
+  final material = FontLoader("MaterialIcons")
+    ..addFont(rootBundle.load("fonts/MaterialIcons-Regular.otf"));
+  await material.load();
+  final cupertino = FontLoader("packages/cupertino_icons/CupertinoIcons")
+    ..addFont(
+      rootBundle.load("packages/cupertino_icons/assets/CupertinoIcons.ttf"),
     );
-  }
-  img.fillRect(photo, x1: 36, y1: 70, x2: 504, y2: 86, color: img.ColorRgb8(210, 214, 220));
-  img.fillCircle(photo, x: 270, y: 210, radius: 46, color: img.ColorRgb8(214, 164, 132));
-  img.fillRect(photo, x1: 214, y1: 250, x2: 326, y2: 470, color: img.ColorRgb8(186, 122, 96));
-  img.fillRect(photo, x1: 150, y1: 250, x2: 214, y2: 292, color: img.ColorRgb8(186, 122, 96));
-  img.fillRect(photo, x1: 326, y1: 250, x2: 390, y2: 292, color: img.ColorRgb8(186, 122, 96));
-  img.fillRect(photo, x1: 228, y1: 470, x2: 268, y2: 680, color: img.ColorRgb8(48, 52, 64));
-  img.fillRect(photo, x1: 278, y1: 470, x2: 318, y2: 680, color: img.ColorRgb8(48, 52, 64));
-  return Uint8List.fromList(img.encodeJpg(photo, quality: 85));
+  await cupertino.load();
 }
 
 Future<void> _writeShot(
@@ -123,7 +106,9 @@ Future<void> _writeShot(
   required int height,
 }) async {
   final bytes = await tester.runAsync(() async {
-    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(key),
+    );
     final image = await boundary.toImage(pixelRatio: pixelRatio);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     return data!.buffer.asUint8List();
@@ -148,15 +133,20 @@ Future<void> _loadMontserrat() async {
 }
 
 void main() {
-  testWidgets("client share flow, phone screenshots and the story card", (tester) async {
+  testWidgets("client share flow, phone screenshots and the story card", (
+    tester,
+  ) async {
     AppColors.apply(AppPalette.dark);
-    await tester.runAsync(_loadMontserrat);
+    await tester.runAsync(() async {
+      await _loadMontserrat();
+      await _loadIconFonts();
+    });
     final base = AppTheme.themeFor(ThemeMode.dark, Brightness.dark);
     final theme = base.copyWith(
       textTheme: base.textTheme.apply(fontFamily: "Montserrat"),
       primaryTextTheme: base.primaryTextTheme.apply(fontFamily: "Montserrat"),
     );
-    final photo = _samplePhoto();
+    final photo = _gymPhoto();
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -213,6 +203,7 @@ void main() {
     expect(find.text("Workout complete"), findsOneWidget);
     expect(find.text("8450"), findsOneWidget);
     expect(find.text(shareToSocialsLabel), findsOneWidget);
+    expect(find.byIcon(Icons.share), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _writeShot(
       tester,
@@ -228,6 +219,9 @@ void main() {
     expect(find.text("Take Photo"), findsOneWidget);
     expect(find.text("Choose from Photos"), findsOneWidget);
     expect(find.text("No Photo"), findsOneWidget);
+    expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.block), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _writeShot(
       tester,
@@ -243,10 +237,16 @@ void main() {
     expect(picked, ImageSource.gallery);
     expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
     expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.text("Pull - Strength"), findsOneWidget);
-    expect(find.text("Pinch or drag the photo to reposition it."), findsOneWidget);
+    expect(
+      find.text("Pinch or drag the photo to reposition it."),
+      findsOneWidget,
+    );
     final previewContext = tester.element(find.byType(SessionStoryCard));
-    await tester.runAsync(() => precacheImage(MemoryImage(photo), previewContext));
+    await tester.runAsync(
+      () => precacheImage(MemoryImage(photo), previewContext),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
     await _writeShot(
@@ -277,7 +277,10 @@ void main() {
     final cardContext = tester.element(find.byType(SessionStoryCard));
     await tester.runAsync(() => precacheImage(MemoryImage(photo), cardContext));
     await tester.pump();
-    expect(tester.getSize(find.byKey(const Key("session-story-card"))), const Size(1080, 1920));
+    expect(
+      tester.getSize(find.byKey(const Key("session-story-card"))),
+      const Size(1080, 1920),
+    );
     expect(find.text("8,450"), findsOneWidget);
     expect(find.text("225 lbs"), findsOneWidget);
     expect(find.text("180 lbs"), findsOneWidget);

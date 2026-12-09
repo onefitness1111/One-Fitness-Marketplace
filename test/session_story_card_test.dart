@@ -13,11 +13,11 @@ final Uint8List _png = base64Decode(
 );
 
 LoggedSet _set(int n, int reps, num weight) => LoggedSet(
-      setNum: n,
-      completed: true,
-      completedReps: reps,
-      completedWeight: weight.toDouble(),
-    );
+  setNum: n,
+  completed: true,
+  completedReps: reps,
+  completedWeight: weight.toDouble(),
+);
 
 WorkoutLogEntry _session({
   String id = "today",
@@ -70,32 +70,39 @@ WorkoutLogEntry _pullSession() {
       ),
       LoggedExercise(
         name: "Rear Delt Fly",
-        sets: [
-          _set(1, 12, 0),
-          _set(2, 12, 0),
-          _set(3, 10, 0),
-        ],
+        sets: [_set(1, 12, 0), _set(2, 12, 0), _set(3, 10, 0)],
       ),
       LoggedExercise(
         name: "Biceps Curl",
-        sets: [
-          _set(1, 10, 0),
-          _set(2, 10, 0),
-          _set(3, 8, 0),
-        ],
+        sets: [_set(1, 10, 0), _set(2, 10, 0), _set(3, 8, 0)],
       ),
       LoggedExercise(
         name: "Dead Hang",
         sets: const [
-          LoggedSet(setNum: 1, completed: true, completedReps: 1, completedWeight: 0),
-          LoggedSet(setNum: 2, completed: true, completedReps: 1, completedWeight: 0),
+          LoggedSet(
+            setNum: 1,
+            completed: true,
+            completedReps: 1,
+            completedWeight: 0,
+          ),
+          LoggedSet(
+            setNum: 2,
+            completed: true,
+            completedReps: 1,
+            completedWeight: 0,
+          ),
         ],
       ),
       // Logged after the fact with the flag off, so it stays out of the totals.
       const LoggedExercise(
         name: "Skipped Pullover",
         sets: [
-          LoggedSet(setNum: 1, completed: false, completedReps: 10, completedWeight: 100),
+          LoggedSet(
+            setNum: 1,
+            completed: false,
+            completedReps: 10,
+            completedWeight: 100,
+          ),
         ],
       ),
     ],
@@ -103,16 +110,19 @@ WorkoutLogEntry _pullSession() {
 }
 
 List<WorkoutLogEntry> _pullHistory() => [
-      _earlier("Barbell Row", 205),
-      _earlier("Lat Pulldown", 170),
-      _earlier("Face Pull", 50),
-      _earlier("Rear Delt Fly", 25),
-      _earlier("Biceps Curl", 40),
-    ];
+  _earlier("Barbell Row", 205),
+  _earlier("Lat Pulldown", 170),
+  _earlier("Face Pull", 50),
+  _earlier("Rear Delt Fly", 25),
+  _earlier("Biceps Curl", 40),
+];
 
 void main() {
   test("story stats count completed exercises, sets, and volume", () {
-    final story = buildSessionStory(log: _pullSession(), earlierLogs: _pullHistory());
+    final story = buildSessionStory(
+      log: _pullSession(),
+      earlierLogs: _pullHistory(),
+    );
     // 3 row + 3 pulldown + 2 face + 3 fly + 3 curl + 2 hang = 16.
     // Volume: 8*185 + 6*225 + 5*205 + 10*160 + 8*180 + 8*170 + 15*5 + 12*10.
     expect(story.exercises, 6);
@@ -160,7 +170,10 @@ void main() {
   });
 
   test("two records keep the heaviest completed weight", () {
-    final story = buildSessionStory(log: _pullSession(), earlierLogs: _pullHistory());
+    final story = buildSessionStory(
+      log: _pullSession(),
+      earlierLogs: _pullHistory(),
+    );
     expect(story.prs, hasLength(2));
     expect(story.prs[0].name, "Barbell Row");
     expect(story.prs[0].weight, 225);
@@ -183,7 +196,12 @@ void main() {
       earlierLogs: [for (final name in names) _earlier(name, 100)],
     );
     expect(story.prs, hasLength(6));
-    expect(story.visiblePrs.map((p) => p.name), ["Row", "Pulldown", "Curl", "Press"]);
+    expect(story.visiblePrs.map((p) => p.name), [
+      "Row",
+      "Pulldown",
+      "Curl",
+      "Press",
+    ]);
     expect(story.hiddenPrCount, 2);
   });
 
@@ -212,10 +230,26 @@ void main() {
   test("brightness 1 is the identity matrix", () {
     final identity = storyBrightnessMatrix(1);
     expect(identity, [
-      1, 0, 0, 0, 0,
-      0, 1, 0, 0, 0,
-      0, 0, 1, 0, 0,
-      0, 0, 0, 1, 0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
     ]);
     expect(storyBrightnessMatrix(1.2)[0], 1.2);
     expect(storyExportPixelRatio(1080), 1);
@@ -275,7 +309,8 @@ void main() {
     ];
     final story = buildSessionStory(
       log: _session(
-        title: "A very long workout title that should stay on two lines and must not overflow the story card",
+        title:
+            "A very long workout title that should stay on two lines and must not overflow the story card",
         exercises: [
           for (final name in names)
             LoggedExercise(name: name, sets: [_set(1, 3, 300)]),
@@ -293,13 +328,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets("the story lays out at 1080x1920 without overflow", (tester) async {
+  testWidgets("story text has no underline outside a Material parent", (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1080, 1920);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final story = buildSessionStory(log: _pullSession(), earlierLogs: _pullHistory());
+    // MaterialApp's own fallback style is a yellow double underline. The card
+    // is the home route, the same way an offscreen capture can miss a Material.
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: SessionStoryCard(
+          story: buildSessionStory(
+            log: _pullSession(),
+            earlierLogs: _pullHistory(),
+          ),
+        ),
+      ),
+    );
+
+    final texts = tester.widgetList<Text>(find.byType(Text)).toList();
+    expect(texts, isNotEmpty);
+    for (final text in texts) {
+      expect(text.style?.decoration, isNot(TextDecoration.underline));
+      expect(text.style?.decorationStyle, isNot(TextDecorationStyle.double));
+      final element = tester.element(find.byWidget(text));
+      final ambient = DefaultTextStyle.of(element).style;
+      final effective = (text.style == null || text.style!.inherit)
+          ? ambient.merge(text.style)
+          : text.style!;
+      expect(effective.decoration, anyOf(isNull, TextDecoration.none));
+      expect(effective.decorationStyle, isNot(TextDecorationStyle.double));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("the story lays out at 1080x1920 without overflow", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final story = buildSessionStory(
+      log: _pullSession(),
+      earlierLogs: _pullHistory(),
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: SessionStoryCard(
@@ -311,7 +389,10 @@ void main() {
     );
     await tester.pump();
 
-    expect(tester.getSize(find.byKey(const Key("session-story-card"))), const Size(1080, 1920));
+    expect(
+      tester.getSize(find.byKey(const Key("session-story-card"))),
+      const Size(1080, 1920),
+    );
     expect(tester.takeException(), isNull);
     expect(find.textContaining("Hale"), findsNothing);
     expect(find.textContaining("@"), findsNothing);
