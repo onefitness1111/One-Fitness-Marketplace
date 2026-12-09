@@ -1,16 +1,25 @@
 import "../../../core/widgets/tap_highlight.dart";
+
+import "dart:async";
 import "dart:convert";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
+import "../../../core/utils/notification_triggers.dart";
 import "../../../data/models/roster_client.dart";
 import "../../../data/models/squad.dart";
+import "../../../data/models/squad_chat_like.dart";
 import "../../../data/models/squad_chat_message.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
+import "../../../data/providers/trainer_providers.dart";
 import "../log_progress/line_chart_painter.dart";
+import "floating_hearts.dart";
+import "squad_chat_like_store.dart";
 
 /// Squad Chat — a group thread scoped to one Squad, entirely separate from
 /// the 1:1 client-coach comms log (chat_screen.dart). Members write; ONE
@@ -25,14 +34,22 @@ class SquadChatTab extends ConsumerStatefulWidget {
     required this.squad,
     required this.members,
     this.readOnly = false,
+    this.likeStore,
+    this.previewHearts = const [],
   });
 
   final Squad squad;
   final List<RosterClient> members;
 
   /// Hides the composer. Used when ONE Fitness staff open a squad thread
-  /// from the owner Chat tab.
+  /// from the owner Chat tab. Hearts stay available.
   final bool readOnly;
+
+  /// Storage for hearts. The real chat uses Supabase. Tests pass their own.
+  final SquadChatLikeStore? likeStore;
+
+  /// Hearts to float as soon as the chat paints. Used to capture a frame.
+  final List<String> previewHearts;
 
   @override
   ConsumerState<SquadChatTab> createState() => _SquadChatTabState();
@@ -41,26 +58,237 @@ class SquadChatTab extends ConsumerStatefulWidget {
 class _SquadChatTabState extends ConsumerState<SquadChatTab> {
   final _msgController = TextEditingController();
   final _scrollController = ScrollController();
+  final _heartsKey = GlobalKey<FloatingHeartOverlayState>();
   final Set<String> _pendingIds = {};
+  final Set<String> _likeBusy = {};
+  late final SquadChatLikeStore _likesStore =
+      widget.likeStore ?? SupabaseSquadChatLikeStore();
+  late final bool _ownsLikes = widget.likeStore == null;
+  List<SquadChatLike> _likes = const [];
+  DateTime? _lastSeenAt;
+  bool _likesReady = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom(animate: false));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToBottom(animate: false);
+      for (final label in widget.previewHearts) {
+        _heartsKey.currentState?.spawn(label);
+      }
+      unawaited(_openLikes());
+    });
   }
 
   @override
   void dispose() {
+    if (_ownsLikes) _likesStore.dispose();
     _msgController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openLikes() async {
+    final snap = await _likesStore.load(widget.squad.id);
+    if (!mounted) return;
+    final me = ref.read(clientInfoProvider).id;
+    final replay = capMissedReplay(
+      likesToReplay(
+        viewerId: me,
+        authorsByMessageId: {
+          for (final message in widget.squad.chat) message.id: message.from,
+        },
+        likes: snap.likes,
+        lastSeenAt: snap.lastSeenAt,
+      ),
+    );
+    setState(() {
+      _likes = [...snap.likes];
+      _lastSeenAt = snap.lastSeenAt;
+      _likesReady = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final like in replay) {
+        _heartsKey.currentState?.spawn(like.label);
+      }
+    });
+    await _markCaughtUp(replay);
+    if (!mounted) return;
+    _likesStore.listen(widget.squad.id, _onLikeEvent);
+  }
+
+  Future<void> _markCaughtUp(Iterable<SquadChatLike> shown) async {
+    final me = ref.read(clientInfoProvider).id;
+    final at = nextLikeSeenAt(
+      previous: _lastSeenAt,
+      shownAt: shown.map((like) => like.createdAt),
+      now: DateTime.now().toUtc(),
+    );
+    _lastSeenAt = at;
+    await _likesStore.markSeen(squadId: widget.squad.id, userId: me, at: at);
+  }
+
+  void _onLikeEvent(SquadChatLikeEvent event) {
+    if (!mounted) return;
+    final incoming = event.like;
+    if (incoming != null) {
+      final known = _likes.any(
+        (like) =>
+            like.id == incoming.id ||
+            (like.userId == incoming.userId &&
+                like.messageId == incoming.messageId),
+      );
+      setState(() {
+        _likes = [
+          for (final like in _likes)
+            if (like.userId != incoming.userId ||
+                like.messageId != incoming.messageId)
+              like,
+          incoming,
+        ];
+      });
+      if (!known) _heartsKey.currentState?.spawn(incoming.label);
+      unawaited(_markCaughtUp([incoming]));
+      return;
+    }
+    final removed = event.removedId;
+    if (removed == null || removed.isEmpty) return;
+    setState(() {
+      _likes = [
+        for (final like in _likes)
+          if (like.id != removed) like,
+      ];
+    });
+  }
+
+  String _myLabel() {
+    final auth = ref.read(trainerAuthProvider);
+    final info = ref.read(clientInfoProvider);
+    if (auth == "owner") return "ONE Fitness";
+    if (auth != null && auth.isNotEmpty) {
+      for (final trainer in ref.read(trainersProvider)) {
+        if (trainer.id == info.id || trainer.id == auth) return trainer.displayTitle;
+      }
+      return "your coach";
+    }
+    return squadMemberLikeLabel(info.name);
+  }
+
+  bool _staff() {
+    final auth = ref.read(trainerAuthProvider);
+    return auth != null && auth.isNotEmpty;
+  }
+
+  Future<void> _toggleLike(SquadChatMessage message) async {
+    if (_pendingIds.contains(message.id) || _likeBusy.contains(message.id)) return;
+    final me = ref.read(clientInfoProvider).id;
+    if (me.isEmpty) return;
+    final mine = _likes
+        .where((like) => like.messageId == message.id && like.userId == me)
+        .toList();
+    setState(() => _likeBusy.add(message.id));
+    try {
+      if (mine.isNotEmpty) {
+        final previous = [..._likes];
+        setState(() {
+          _likes = [
+            for (final like in _likes)
+              if (like.messageId != message.id || like.userId != me) like,
+          ];
+        });
+        try {
+          await _likesStore.unlike(
+            squadId: widget.squad.id,
+            messageId: message.id,
+            userId: me,
+          );
+        } catch (_) {
+          if (!mounted) return;
+          setState(() => _likes = previous);
+          _likeError();
+        }
+        return;
+      }
+      final label = _myLabel();
+      final optimistic = SquadChatLike(
+        id: "local-${message.id}-$me",
+        squadId: widget.squad.id,
+        messageId: message.id,
+        userId: me,
+        label: label,
+        createdAt: DateTime.now().toUtc(),
+      );
+      setState(() => _likes = [..._likes, optimistic]);
+      _heartsKey.currentState?.spawn(label);
+      try {
+        final saved = await _likesStore.like(
+          squadId: widget.squad.id,
+          messageId: message.id,
+          userId: me,
+          label: label,
+        );
+        if (!mounted) return;
+        setState(() {
+          _likes = [
+            for (final like in _likes)
+              if (like.messageId != message.id || like.userId != me) like,
+            saved,
+          ];
+        });
+        final notice = squadLikeNotice(
+          staff: _staff(),
+          authorId: message.from,
+          likerId: me,
+          label: saved.label,
+          squadId: widget.squad.id,
+        );
+        if (notice != null) {
+          unawaited(
+            notifyPush(
+              profileId: notice.authorId,
+              title: notice.title,
+              body: notice.body,
+              sms: notice.sms,
+              data: notificationFields(notice.type, {
+                "squad_id": notice.squadId,
+              }),
+            ),
+          );
+        }
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _likes = [
+            for (final like in _likes)
+              if (like.id != optimistic.id) like,
+          ];
+        });
+        _likeError();
+      }
+    } finally {
+      if (mounted) setState(() => _likeBusy.remove(message.id));
+    }
+  }
+
+  void _likeError() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("That like didn't save. The message is still there."),
+      ),
+    );
   }
 
   void _scrollToBottom({bool animate = true}) {
     if (!_scrollController.hasClients) return;
     final target = _scrollController.position.maxScrollExtent;
     if (animate) {
-      _scrollController.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
     } else {
       _scrollController.jumpTo(target);
     }
@@ -85,11 +313,17 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
     );
     _msgController.clear();
     setState(() => _pendingIds.add(entry.id));
-    final ok = await mutateSquad(ref, widget.squad, (s) => s.copyWith(chat: [entry, ...s.chat]));
+    final ok = await mutateSquad(
+      ref,
+      widget.squad,
+      (s) => s.copyWith(chat: [entry, ...s.chat]),
+    );
     if (mounted) setState(() => _pendingIds.remove(entry.id));
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Couldn't send — check your connection and try again.")),
+        const SnackBar(
+          content: Text("Couldn't send — check your connection and try again."),
+        ),
       );
       return;
     }
@@ -99,43 +333,60 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
   @override
   Widget build(BuildContext context) {
     final info = ref.watch(clientInfoProvider);
-    final thread = [...widget.squad.chat]..sort((a, b) => a.sentAt.compareTo(b.sentAt));
+    final thread = [...widget.squad.chat]
+      ..sort((a, b) => a.sentAt.compareTo(b.sentAt));
 
-    return Column(
+    return ColoredBox(
+      color: AppColors.bg,
+      child: Stack(
+      fit: StackFit.expand,
       children: [
-        if (widget.readOnly) const _StaffReadOnlyBanner(),
-        Expanded(
-          child: thread.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      widget.readOnly
-                          ? "No messages in this squad chat."
-                          : "No messages yet — say hi to your Squad.",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+        Column(
+          children: [
+            if (widget.readOnly) const _StaffReadOnlyBanner(),
+            Expanded(
+              child: thread.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          widget.readOnly
+                              ? "No messages in this squad chat."
+                              : "No messages yet — say hi to your Squad.",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.mute,
+                            height: 1.5,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 72),
+                      children: _buildBubbleList(thread, info.id, info.name),
                     ),
-                  ),
-                )
-              : ListView(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  children: _buildBubbleList(thread, info.id, info.name),
-                ),
+            ),
+            if (!widget.readOnly) ...[
+              const _MemberVisibilityNote(),
+              _SquadComposer(controller: _msgController, onSend: _send),
+            ],
+          ],
         ),
-        if (!widget.readOnly) ...[
-          const _MemberVisibilityNote(),
-          _SquadComposer(
-            controller: _msgController,
-            onSend: _send,
-          ),
-        ],
+        Positioned.fill(
+          child: IgnorePointer(child: FloatingHeartOverlay(key: _heartsKey)),
+        ),
       ],
+      ),
     );
   }
 
-  List<Widget> _buildBubbleList(List<SquadChatMessage> thread, String myId, String myName) {
+  List<Widget> _buildBubbleList(
+    List<SquadChatMessage> thread,
+    String myId,
+    String myName,
+  ) {
     final items = <Widget>[];
     DateTime? lastDay;
     for (final m in thread) {
@@ -144,12 +395,20 @@ class _SquadChatTabState extends ConsumerState<SquadChatTab> {
         items.add(_DaySeparator(label: _dayLabel(day)));
         lastDay = day;
       }
+      final onMessage = _likes.where((like) => like.messageId == m.id).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       items.add(
         _SquadBubble(
           message: m,
           isMine: m.from == myId,
           senderName: _nameFor(m.from, myId, myName),
           isPending: _pendingIds.contains(m.id),
+          likeCount: onMessage.length,
+          likeNames: likedBySummary([for (final like in onMessage) like.label]),
+          likedByMe: onMessage.any((like) => like.userId == myId),
+          onToggleLike: _pendingIds.contains(m.id) || !_likesReady
+              ? null
+              : () => _toggleLike(m),
         ),
       );
     }
@@ -183,8 +442,18 @@ class _DaySeparator extends StatelessWidget {
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(12)),
-          child: Text(label, style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w600)),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.mute,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       ),
     );
@@ -192,11 +461,24 @@ class _DaySeparator extends StatelessWidget {
 }
 
 class _SquadBubble extends StatelessWidget {
-  const _SquadBubble({required this.message, required this.isMine, required this.senderName, required this.isPending});
+  const _SquadBubble({
+    required this.message,
+    required this.isMine,
+    required this.senderName,
+    required this.isPending,
+    required this.likeCount,
+    required this.likeNames,
+    required this.likedByMe,
+    required this.onToggleLike,
+  });
   final SquadChatMessage message;
   final bool isMine;
   final String senderName;
   final bool isPending;
+  final int likeCount;
+  final String likeNames;
+  final bool likedByMe;
+  final VoidCallback? onToggleLike;
 
   @override
   Widget build(BuildContext context) {
@@ -211,35 +493,151 @@ class _SquadBubble extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Column(
-        crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: isMine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           if (!isMine)
             Padding(
               padding: const EdgeInsets.only(left: 3, bottom: 2),
-              child: Text(senderName, style: TextStyle(fontSize: 10.5, color: AppColors.mute, fontWeight: FontWeight.w600)),
-            ),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-            child: Container(
-              padding: EdgeInsets.all(isShare ? 10 : 0).add(isShare ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 13, vertical: 9)),
-              decoration: BoxDecoration(
-                color: isMine ? AppColors.gold : AppColors.card,
-                border: isMine ? null : Border.all(color: AppColors.line),
-                borderRadius: radius,
+              child: Text(
+                senderName,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: AppColors.mute,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              child: isShare
-                  ? _SharedProgressCard(message: message, isMine: isMine)
-                  : Text(
-                      message.text ?? "",
-                      style: TextStyle(color: isMine ? AppColors.onGold : AppColors.txt, fontSize: 14, height: 1.35),
-                    ),
+            ),
+          GestureDetector(
+            onDoubleTap: onToggleLike,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.78,
+              ),
+              child: Container(
+                padding: EdgeInsets.all(isShare ? 10 : 0).add(
+                  isShare
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                ),
+                decoration: BoxDecoration(
+                  color: isMine ? AppColors.gold : AppColors.card,
+                  border: isMine ? null : Border.all(color: AppColors.line),
+                  borderRadius: radius,
+                ),
+                child: isShare
+                    ? _SharedProgressCard(message: message, isMine: isMine)
+                    : Text(
+                        message.text ?? "",
+                        style: TextStyle(
+                          color: isMine ? AppColors.onGold : AppColors.txt,
+                          fontSize: 14,
+                          height: 1.35,
+                        ),
+                      ),
+              ),
             ),
           ),
           const SizedBox(height: 3),
           isPending
-              ? Text("Sending…", style: TextStyle(fontSize: 10.5, color: AppColors.mute, fontStyle: FontStyle.italic))
-              : Text(_timeOnly(message.sentAt), style: TextStyle(fontSize: 10.5, color: AppColors.mute)),
+              ? Text(
+                  "Sending…",
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.mute,
+                    fontStyle: FontStyle.italic,
+                  ),
+                )
+              : Text(
+                  _timeOnly(message.sentAt),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.mute),
+                ),
+          _LikeMark(
+            messageId: message.id,
+            count: likeCount,
+            names: likeNames,
+            likedByMe: likedByMe,
+            onToggle: onToggleLike,
+            alignEnd: isMine,
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _LikeMark extends StatelessWidget {
+  const _LikeMark({
+    required this.messageId,
+    required this.count,
+    required this.names,
+    required this.likedByMe,
+    required this.onToggle,
+    required this.alignEnd,
+  });
+
+  final String messageId;
+  final int count;
+  final String names;
+  final bool likedByMe;
+  final VoidCallback? onToggle;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Align(
+        alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: ValueKey("squad-like-$messageId"),
+                tooltip: likedByMe ? "Unlike" : "Like",
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: onToggle,
+                icon: Icon(
+                  likedByMe ? Icons.favorite : Icons.favorite_border,
+                  size: 16,
+                  color: likedByMe ? Colors.white : AppColors.mute,
+                ),
+              ),
+              if (count > 0)
+                Text(
+                  "$count",
+                  key: ValueKey("squad-like-count-$messageId"),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.txt,
+                  ),
+                ),
+              if (names.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    names,
+                    key: ValueKey("squad-like-names-$messageId"),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.mute,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -256,7 +654,9 @@ class _SharedProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = isMine ? AppColors.onGold : AppColors.txt;
-    final muted = isMine ? AppColors.onGold.withValues(alpha: 0.75) : AppColors.mute;
+    final muted = isMine
+        ? AppColors.onGold.withValues(alpha: 0.75)
+        : AppColors.mute;
     final payload = message.payload ?? const {};
 
     switch (message.shareKind) {
@@ -265,7 +665,14 @@ class _SharedProgressCard extends StatelessWidget {
         if (img == null || !img.startsWith("data:")) {
           return Padding(
             padding: const EdgeInsets.all(8),
-            child: Text("Shared a progress photo", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
+            child: Text(
+              "Shared a progress photo",
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
           );
         }
         final bytes = base64Decode(img.substring(img.indexOf(",") + 1));
@@ -287,7 +694,14 @@ class _SharedProgressCard extends StatelessWidget {
                   children: [
                     Icon(LucideIcons.camera, size: 12, color: muted),
                     const SizedBox(width: 5),
-                    Text("Shared a photo", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
+                    Text(
+                      "Shared a photo",
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -296,7 +710,9 @@ class _SharedProgressCard extends StatelessWidget {
         );
 
       case "exercises":
-        final exercises = (payload["exercises"] as List?)?.whereType<String>().toList() ?? const [];
+        final exercises =
+            (payload["exercises"] as List?)?.whereType<String>().toList() ??
+            const [];
         final seriesMap = (payload["series"] as Map?) ?? const {};
         // On isMine's gold bubble, a gold line would be invisible against
         // the gold background — swap the first (default) series color for
@@ -310,10 +726,14 @@ class _SharedProgressCard extends StatelessWidget {
         final series = <ChartSeries>[];
         var allVals = <double>[];
         for (var i = 0; i < exercises.length; i++) {
-          final vals = ((seriesMap[exercises[i]] as List?) ?? const []).map((v) => (v as num).toDouble()).toList();
+          final vals = ((seriesMap[exercises[i]] as List?) ?? const [])
+              .map((v) => (v as num).toDouble())
+              .toList();
           if (vals.isEmpty) continue;
           allVals = [...allVals, ...vals];
-          series.add(ChartSeries(values: vals, color: colors[i % colors.length]));
+          series.add(
+            ChartSeries(values: vals, color: colors[i % colors.length]),
+          );
         }
         return _ChartCard(
           icon: LucideIcons.dumbbell,
@@ -325,7 +745,9 @@ class _SharedProgressCard extends StatelessWidget {
         );
 
       case "measurements":
-        final values = ((payload["values"] as List?) ?? const []).map((v) => (v as num).toDouble()).toList();
+        final values = ((payload["values"] as List?) ?? const [])
+            .map((v) => (v as num).toDouble())
+            .toList();
         final trend = payload["trend"] as String?;
         final latest = payload["latestValue"];
         final trendArrow = trend == "up" ? "↑" : (trend == "down" ? "↓" : "→");
@@ -333,7 +755,12 @@ class _SharedProgressCard extends StatelessWidget {
           icon: LucideIcons.activity,
           label: "Shared body progress",
           sublabel: latest != null ? "$latest lbs $trendArrow" : null,
-          series: [ChartSeries(values: values, color: isMine ? AppColors.onGold : AppColors.gold)],
+          series: [
+            ChartSeries(
+              values: values,
+              color: isMine ? AppColors.onGold : AppColors.gold,
+            ),
+          ],
           values: values,
           fg: fg,
           muted: muted,
@@ -375,13 +802,25 @@ class _ChartCard extends StatelessWidget {
             children: [
               Icon(icon, size: 12, color: muted),
               const SizedBox(width: 5),
-              Expanded(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg))),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ),
             ],
           ),
           if (sublabel != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(sublabel!, style: TextStyle(fontSize: 11, color: muted)),
+              child: Text(
+                sublabel!,
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
             ),
           if (values.length >= 2)
             Padding(
@@ -419,7 +858,12 @@ class _StaffReadOnlyBanner extends StatelessWidget {
       child: Text(
         "Squad members only · read-only for ONE Fitness staff",
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.mute, height: 1.35),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.mute,
+          height: 1.35,
+        ),
       ),
     );
   }
@@ -470,7 +914,10 @@ class _SquadComposerState extends State<_SquadComposer> {
     final hasText = widget.controller.text.trim().isNotEmpty;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      decoration: BoxDecoration(color: AppColors.bg, border: Border(top: BorderSide(color: AppColors.line))),
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
       child: SafeArea(
         top: false,
         child: Row(
@@ -480,10 +927,11 @@ class _SquadComposerState extends State<_SquadComposer> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 110),
                 child: TextField(
-                  onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                  onTapOutside: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
                   controller: widget.controller,
-      keyboardType: TextInputType.multiline,
-      textCapitalization: TextCapitalization.sentences,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
                   minLines: 1,
                   maxLines: 4,
                   style: TextStyle(color: AppColors.txt, fontSize: 14),
@@ -492,10 +940,22 @@ class _SquadComposerState extends State<_SquadComposer> {
                     hintStyle: TextStyle(color: AppColors.mute, fontSize: 14),
                     filled: true,
                     fillColor: AppColors.card,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: AppColors.line)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: AppColors.line)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: AppColors.gold)),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      borderSide: BorderSide(color: AppColors.line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      borderSide: BorderSide(color: AppColors.line),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      borderSide: BorderSide(color: AppColors.gold),
+                    ),
                   ),
                 ),
               ),
@@ -513,7 +973,11 @@ class _SquadComposerState extends State<_SquadComposer> {
                   color: hasText ? AppColors.gold : AppColors.card,
                   border: hasText ? null : Border.all(color: AppColors.line),
                 ),
-                child: Icon(LucideIcons.send, size: 17, color: hasText ? AppColors.onGold : AppColors.mute),
+                child: Icon(
+                  LucideIcons.send,
+                  size: 17,
+                  color: hasText ? AppColors.onGold : AppColors.mute,
+                ),
               ),
             ),
           ],

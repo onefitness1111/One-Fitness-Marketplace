@@ -10,6 +10,7 @@ import "../../../data/models/squad.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../../client/squad/squad_chat_tab.dart";
 import "../../client/squad/squad_member_search_screen.dart";
 
 void _showMutateError(BuildContext context) {
@@ -172,6 +173,7 @@ class _SquadTabState extends ConsumerState<SquadTab> {
               children: [
                 ("members", "Members"),
                 if (squad.billingShared) ("membership", "Membership"),
+                ("chat", "Chat"),
                 ("activity", "Activity"),
               ]
                   .map((t) => Expanded(
@@ -311,6 +313,23 @@ class _SquadTabState extends ConsumerState<SquadTab> {
                       ],
                     ),
                   ),
+          if (_sub == "chat") ...[
+            SizedBox(
+              height: 480,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.bg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: SquadChatTab(
+                  squad: squad,
+                  members: members,
+                  readOnly: true,
+                ),
+              ),
+            ),
+          ],
           if (_sub == "activity")
             squad.activity.isEmpty
                 ? const HintBox(text: "No activity recorded yet.")

@@ -39,6 +39,7 @@ void main() {
       _Case("habit-reminder", client: "habits", coach: "dashboard", owner: "dashboard"),
       _Case("challenge", client: "challenges", coach: "challenges", owner: "challenges"),
       _Case("squad-invite", client: "squad", coach: "dashboard", owner: "dashboard"),
+      _Case("squad-like", client: "squad", coach: "dashboard", owner: "dashboard"),
       _Case("app-update", client: "dashboard", coach: "dashboard", owner: "dashboard"),
       _Case("announcement", client: "dashboard", coach: "dashboard", owner: "dashboard"),
       _Case("coach-request", client: "dashboard", coach: "requests", owner: "requests"),
