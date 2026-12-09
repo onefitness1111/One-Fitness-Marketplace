@@ -8,9 +8,14 @@ import "../../../data/models/client_info.dart";
 /// it will actually renew at, with overrides for the renewal price, the next
 /// renewal date and the expiration date.
 class RenewalTermsSection extends StatefulWidget {
-  const RenewalTermsSection({super.key, required this.info, required this.onBack});
+  const RenewalTermsSection({super.key, required this.info, required this.onBack, this.onPriceChanged});
   final ClientInfo info;
   final VoidCallback onBack;
+
+  /// The price now on the subscription, and whether it differs from the
+  /// plan's list price. The profile uses this so it shows the same amount
+  /// without waiting for another load.
+  final void Function(int cents, bool custom)? onPriceChanged;
 
   @override
   State<RenewalTermsSection> createState() => _RenewalTermsSectionState();
@@ -37,8 +42,6 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
     _price.dispose();
     super.dispose();
   }
-
-  String _money(num? cents) => cents == null ? "—" : "\$${(cents / 100).toStringAsFixed(2)}";
 
   void _apply(Map<String, dynamic> t) {
     _terms = t;
@@ -98,6 +101,10 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
       );
       if (!mounted) return;
       setState(() => _apply(next));
+      if (newCents != null && newCents != currentCents) {
+        final list = (t["planPriceCents"] as num?)?.round();
+        widget.onPriceChanged?.call(newCents, list == null || newCents != list);
+      }
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Renewal terms updated.")));
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));
@@ -105,16 +112,6 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
       if (mounted) setState(() => _saving = false);
     }
   }
-
-  Widget _row(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: TextStyle(fontSize: 12, color: AppColors.mute))),
-            Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-          ],
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -136,13 +133,12 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
             const HintBox(text: "This membership isn't billed through a subscription, so there is no renewal price or date to change.")
           else ...[
             AppCard(
-              child: Column(
-                children: [
-                  _row("Plan price", "${_money(t["planPriceCents"] as num?)}/${t["interval"] ?? "month"}"),
-                  _row("Renews at", "${_money(t["renewalPriceCents"] as num?)}/${t["interval"] ?? "month"}"),
-                  _row("Next renewal", (t["nextRenewalDate"] as String?) ?? "—"),
-                  _row("Expires", (t["endsOn"] as String?) ?? "Doesn't expire"),
-                ],
+              child: RenewalPriceSummary(
+                renewalCents: (t["renewalPriceCents"] as num?)?.round(),
+                planCents: (t["planPriceCents"] as num?)?.round(),
+                interval: (t["interval"] as String?) ?? "month",
+                nextRenewal: t["nextRenewalDate"] as String?,
+                endsOn: t["endsOn"] as String?,
               ),
             ),
             const SizedBox(height: 14),
@@ -204,4 +200,56 @@ class _RenewalTermsSectionState extends State<RenewalTermsSection> {
       ),
     );
   }
+
 }
+
+/// What this client's membership renews at. The amount is the subscription
+/// price. When that differs from the plan's list price, a small note says so.
+class RenewalPriceSummary extends StatelessWidget {
+  const RenewalPriceSummary({
+    super.key,
+    required this.renewalCents,
+    required this.planCents,
+    required this.interval,
+    required this.nextRenewal,
+    required this.endsOn,
+  });
+
+  final int? renewalCents;
+  final int? planCents;
+  final String interval;
+  final String? nextRenewal;
+  final String? endsOn;
+
+  static String money(int? cents) => cents == null ? "—" : "\$${(cents / 100).toStringAsFixed(2)}";
+
+  @override
+  Widget build(BuildContext context) {
+    final custom = renewalCents != null && planCents != null && renewalCents != planCents;
+    return Column(
+      children: [
+        renewalTermRow("Renews at", "${money(renewalCents)}/$interval"),
+        if (custom)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text("custom price", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+            ),
+          ),
+        renewalTermRow("Next renewal", nextRenewal ?? "—"),
+        renewalTermRow("Expires", endsOn ?? "Doesn't expire"),
+      ],
+    );
+  }
+}
+
+Widget renewalTermRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: TextStyle(fontSize: 12, color: AppColors.mute))),
+            Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );

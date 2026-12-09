@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import "../../../core/payments/membership_price.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
@@ -9,10 +10,13 @@ import "../../../data/models/membership_plan.dart";
 /// Owner-only: this client's own price for [plan]. Leaves the plan's list
 /// price untouched; "Reset" goes back to it.
 class PlanPriceRow extends StatefulWidget {
-  const PlanPriceRow({super.key, required this.info, required this.plan, required this.onChanged});
+  const PlanPriceRow({super.key, required this.info, required this.plan, required this.onChanged, this.stripePriceCents});
   final ClientInfo info;
   final MembershipPlan plan;
   final void Function(List<ClientPlanEnrollment> plans) onChanged;
+
+  /// Live subscription price, used when this client's plan entry has none.
+  final int? stripePriceCents;
 
   @override
   State<PlanPriceRow> createState() => _PlanPriceRowState();
@@ -35,15 +39,32 @@ class _PlanPriceRowState extends State<PlanPriceRow> {
     if (existing == null) return;
     setState(() => _busy = true);
     try {
+      final sameAsList = cents != null && cents == widget.plan.priceCents;
+      final clearing = cents == null || sameAsList;
       final next = [
         for (final e in widget.info.plans)
-          if (identical(e, existing)) e.copyWith(priceCents: cents, clearPrice: cents == null) else e,
+          if (identical(e, existing))
+            e.copyWith(priceCents: clearing ? null : cents, clearPrice: clearing, isCustomPrice: !clearing)
+          else
+            e,
       ];
       await SupabaseService.updateClientPlans(widget.info.id, next);
       widget.onChanged(next);
       if (mounted) {
+        final shown = resolveMembershipPrice(
+          listPriceCents: widget.plan.priceCents,
+          storedPriceCents: clearing ? null : cents,
+          stripePriceCents: widget.stripePriceCents,
+        );
+        final kept = clearing ? null : cents;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(cents == null ? "Back to the plan price." : "Price set to ${_money(cents)}.")),
+          SnackBar(
+            content: Text(
+              kept == null
+                  ? (shown.custom ? "Showing the subscription price, ${shown.dollars}." : "Back to the plan price.")
+                  : "Price set to ${_money(kept)}.",
+            ),
+          ),
         );
       }
     } catch (_) {
@@ -56,7 +77,11 @@ class _PlanPriceRowState extends State<PlanPriceRow> {
   }
 
   Future<void> _edit() async {
-    final current = _enrolment?.priceCents ?? widget.plan.priceCents;
+    final current = resolveMembershipPrice(
+      listPriceCents: widget.plan.priceCents,
+      storedPriceCents: _enrolment?.priceCents,
+      stripePriceCents: widget.stripePriceCents,
+    ).cents;
     final ctrl = TextEditingController(text: (current / 100).toStringAsFixed(2));
     final cents = await showKeyboardSheet<int>(
       context,
@@ -97,8 +122,11 @@ class _PlanPriceRowState extends State<PlanPriceRow> {
 
   @override
   Widget build(BuildContext context) {
-    final custom = _enrolment?.priceCents;
-    final shown = custom ?? widget.plan.priceCents;
+    final shown = resolveMembershipPrice(
+      listPriceCents: widget.plan.priceCents,
+      storedPriceCents: _enrolment?.priceCents,
+      stripePriceCents: widget.stripePriceCents,
+    );
     return Row(
       children: [
         Expanded(
@@ -107,14 +135,12 @@ class _PlanPriceRowState extends State<PlanPriceRow> {
             children: [
               Text("PRICE FOR THIS CLIENT", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
               const SizedBox(height: 2),
-              Text(
-                custom == null ? "${_money(shown)} (plan price)" : "${_money(shown)} (custom)",
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              ),
+              Text(_money(shown.cents), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text(shown.custom ? "custom price" : "plan price", style: TextStyle(fontSize: 11, color: AppColors.mute)),
             ],
           ),
         ),
-        if (custom != null) TextButton(onPressed: _busy ? null : () => _save(null), child: const Text("Reset")),
+        if (_enrolment?.priceCents != null) TextButton(onPressed: _busy ? null : () => _save(null), child: const Text("Reset")),
         TextButton(onPressed: _busy ? null : _edit, child: const Text("Change")),
       ],
     );

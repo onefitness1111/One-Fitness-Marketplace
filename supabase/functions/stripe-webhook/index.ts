@@ -26,6 +26,7 @@ import {
   subscriptionMetadataFromInvoice,
 } from "../_shared/stripeSubscriptionRef.mjs";
 import { EMAIL_SIGNOFF } from "../_shared/businessName.mjs";
+import { customPriceFields } from "../_shared/membershipPrice.mjs";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -405,6 +406,10 @@ serve(async (req) => {
             // Each paid membership keeps its own subscription id, so a client
             // can hold several and each renews / is cancelled on its own.
             ...(subscriptionId ? { subscriptionId } : {}),
+            // The price actually billed, when it isn't the plan's list price.
+            // Older sales have no such metadata; those stay unset and the
+            // app reads the live subscription price instead.
+            ...customPriceFields(meta),
             // An expiry a coach or owner set when selling this. After this
             // date the plan stops counting as held, so its sessions can no
             // longer be booked against — which is what lets staff sell "six
@@ -551,12 +556,17 @@ serve(async (req) => {
         // best-effort, never allowed to affect the actual grant above.
         if (profile?.email) {
           const isSubscription = sessionMode === "subscription";
+          const agreed = customPriceFields(meta);
+          const agreedLine = agreed.priceCents != null
+            ? ` Your price is $${(agreed.priceCents / 100).toFixed(2)}${isSubscription ? " each month" : ""}.`
+            : "";
           try {
             await sendEmail(
               profile.email,
               isSubscription ? "Payment received" : "Package purchased",
               `Hi ${profile.name || "there"},\n\n` +
                 `Your payment of $${(subtotalCents / 100).toFixed(2)} for ${plan?.name || "your plan"} was successful.` +
+                agreedLine +
                 `${isSubscription ? " Your membership is now active." : " Your package has been added to your account."}` +
                 `\n\n${EMAIL_SIGNOFF}`,
             );
@@ -826,6 +836,20 @@ serve(async (req) => {
       const invoice = event.data.object as Stripe.Invoice;
       // Either API shape: invoice.subscription or invoice.parent.subscription_details.
       const subscriptionId = subscriptionIdFromInvoice(invoice);
+      const agreedOnInvoice = customPriceFields(subscriptionMetadataFromInvoice(invoice));
+      if (agreedOnInvoice.priceCents != null && invoice.id && !invoice.metadata?.custom_price_cents) {
+        const copied = subscriptionMetadataFromInvoice(invoice);
+        try {
+          await stripe.invoices.update(invoice.id, {
+            metadata: {
+              custom_price_cents: String(agreedOnInvoice.priceCents),
+              list_price_cents: String(copied.list_price_cents || ""),
+            },
+          });
+        } catch (metaErr) {
+          console.error("stripe-webhook: invoice price metadata failed:", metaErr instanceof Error ? metaErr.message : String(metaErr));
+        }
+      }
       if (subscriptionId) {
         const clientRow = await clientBySubscription(admin, subscriptionId, "profile_id");
         if (clientRow?.profile_id) {
@@ -883,8 +907,21 @@ serve(async (req) => {
           const renewingClient = await clientBySubscription(admin, subscriptionId, "profile_id, membership_plan_id, plans");
           if (renewingClient?.profile_id) {
             await applyRollover(admin, renewingClient, subscriptionId);
+            let renewalCents = customPriceFields(subscriptionMetadataFromInvoice(invoice)).priceCents ?? null;
+            if (renewalCents == null) {
+              try {
+                const sub = await stripe.subscriptions.retrieve(subscriptionId);
+                const unit = sub.items?.data?.[0]?.price?.unit_amount;
+                if (typeof unit === "number") renewalCents = unit;
+              } catch (priceErr) {
+                console.error("stripe-webhook: renewal price read failed:", priceErr instanceof Error ? priceErr.message : String(priceErr));
+              }
+            }
+            const renewed = renewalCents != null
+              ? `Your membership just renewed — $${(renewalCents / 100).toFixed(2)}.`
+              : `Your membership just renewed — $${((invoice.amount_paid ?? 0) / 100).toFixed(2)} charged.`;
             try {
-              await pushToProfile(renewingClient.profile_id, "Membership renewed", `Your membership just renewed — $${((invoice.amount_paid ?? 0) / 100).toFixed(2)} charged.`, {
+              await pushToProfile(renewingClient.profile_id, "Membership renewed", renewed, {
                 type: "membership-renewed",
                 ...(renewingClient.membership_plan_id ? { plan_id: String(renewingClient.membership_plan_id) } : {}),
               });

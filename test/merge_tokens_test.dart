@@ -56,6 +56,25 @@ void main() {
       expect(values()["billing_amount"], r"$480.00");
     });
 
+    test("a price agreed for this client replaces the plan list price", () {
+      const agreed = ClientInfo(
+        id: "c1",
+        name: "Tina Smith",
+        plans: [
+          ClientPlanEnrollment(
+            planId: "p1",
+            status: "active",
+            startDate: "2026-09-01",
+            priceCents: 42310,
+            isCustomPrice: true,
+          ),
+        ],
+      );
+      final v = buildMergeTokenValues(info: agreed, plan: plan);
+      expect(v["billing_amount"], r"$423.10");
+      expect(v["billing_amount"], isNot(contains("432")));
+    });
+
     test("the per-session rate is derived from the allowance", () {
       // $480 across 8 sessions.
       expect(values()["session_rate"], r"$60.00");

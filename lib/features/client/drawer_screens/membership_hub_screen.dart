@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/payments/membership_price.dart";
 import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
 import "../../../data/models/coupon.dart";
@@ -72,6 +73,40 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
 
   /// The held plan (other than the primary one) being cancelled / kept.
   String? _heldBusyPlanId;
+
+  /// Live subscription price, for a membership sold before the agreed price
+  /// was stored on the plan entry. Null until that read comes back.
+  int? _stripeRenewalCents;
+  String? _nextRenewalDate;
+  String? _priceAskedFor;
+
+  void _ensureSubscriptionPrice(ClientInfo info, MembershipPlan? plan) {
+    if (plan == null || plan.kind != PlanKind.membership) return;
+    if (info.stripeSubscriptionId == null) return;
+    if (_priceAskedFor == info.id) return;
+    _priceAskedFor = info.id;
+    final clientId = info.id;
+    Future.microtask(() async {
+      try {
+        final terms = await SupabaseService.ownerSubscriptionTerms(clientId: clientId);
+        if (!mounted || _priceAskedFor != clientId) return;
+        setState(() {
+          _stripeRenewalCents = (terms["renewalPriceCents"] as num?)?.round();
+          _nextRenewalDate = terms["nextRenewalDate"] as String?;
+        });
+      } catch (_) {
+        // The list price still shows if the subscription can't be read.
+      }
+    });
+  }
+
+  ResolvedMembershipPrice _agreed(ClientInfo info, MembershipPlan plan) => priceForClientPlan(
+        info: info,
+        planId: plan.id,
+        listPriceCents: plan.priceCents,
+        stripePriceCents: plan.id == info.membershipPlanId && plan.kind == PlanKind.membership ? _stripeRenewalCents : null,
+        useStripe: plan.id == info.membershipPlanId && plan.kind == PlanKind.membership,
+      );
 
   /// The plan's own contract, open for signing, and the plan to carry on
   /// buying once it's signed.
@@ -590,6 +625,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     final plans = ref.watch(membershipPlansProvider);
     final plansNotifier = ref.watch(membershipPlansProvider.notifier);
     final plan = plansNotifier.byId(info.membershipPlanId);
+    _ensureSubscriptionPrice(info, plan);
     final pendingPlan = info.pendingPlanId != null ? plansNotifier.byId(info.pendingPlanId) : null;
     // Everything held that grants sessions — the membership slot plus every
     // package bought alongside it. `plan` above is just the slot.
@@ -764,6 +800,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                   for (final p in g.value) ...[
                     _CatalogCard(
                       plan: p,
+                      displayCents: _agreed(info, p).cents,
                       isCurrent: current != null && p.id == current.id,
                       held: heldIds.contains(p.id) || info.plans.any((e) => e.planId == p.id && e.status == "active"),
                       busy: _busyPlanId != null,
@@ -939,6 +976,11 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   PlanDetailRow(label: "Plan", value: plan.name),
+                  ClientMembershipPriceRows(
+                    price: _agreed(info, plan),
+                    perMonth: plan.kind == PlanKind.membership,
+                    nextChargeOn: cancelPending || plan.kind != PlanKind.membership ? null : _nextRenewalDate,
+                  ),
                   if ((plan.category ?? "").isNotEmpty)
                     PlanDetailRow(label: "Category", value: plan.category!),
                   if ((plan.startDate ?? "").isNotEmpty)
@@ -1136,7 +1178,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                             children: [
                               Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
                               Text(
-                                p.priceCents > 0 ? "\$${(p.priceCents / 100).toStringAsFixed(2)}${p.kind == PlanKind.membership ? '/mo' : ''}" : "Free",
+                                _priceLabel(p, _agreed(info, p).cents),
                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
                               ),
                             ],
@@ -1550,10 +1592,14 @@ class _CatalogCard extends StatelessWidget {
     required this.held,
     required this.busy,
     required this.onSelect,
+    this.displayCents,
     this.addsToExisting = false,
   });
 
   final MembershipPlan plan;
+
+  /// What this client pays, when they already hold the plan.
+  final int? displayCents;
 
   /// The client already holds a plan — this one would be added alongside.
   final bool addsToExisting;
@@ -1581,9 +1627,7 @@ class _CatalogCard extends StatelessWidget {
               Expanded(child: Text(plan.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
               const SizedBox(width: 8),
               Text(
-                plan.priceCents > 0
-                    ? "\$${(plan.priceCents / 100).toStringAsFixed(2)}${plan.kind == PlanKind.membership ? '/mo' : ''}"
-                    : "Free",
+                _priceLabel(plan, displayCents ?? plan.priceCents),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
               ),
             ],
@@ -1637,6 +1681,39 @@ class _CatalogCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+String _priceLabel(MembershipPlan plan, int cents) =>
+    cents > 0 ? "\$${(cents / 100).toStringAsFixed(2)}${plan.kind == PlanKind.membership ? '/mo' : ''}" : "Free";
+
+/// Price and next charge on the client's own membership screen.
+/// No "custom price" note here — that is only for the owner.
+class ClientMembershipPriceRows extends StatelessWidget {
+  const ClientMembershipPriceRows({super.key, required this.price, required this.perMonth, this.nextChargeOn});
+
+  final ResolvedMembershipPrice price;
+  final bool perMonth;
+  final String? nextChargeOn;
+
+  @override
+  Widget build(BuildContext context) {
+    final suffix = perMonth ? "/mo" : "";
+    final amount = price.cents <= 0 ? "Free" : "${price.dollars}$suffix";
+    String? next;
+    if (nextChargeOn != null && nextChargeOn!.isNotEmpty && price.cents > 0) {
+      try {
+        next = "${price.dollars} on ${niceDate(nextChargeOn!)}";
+      } catch (_) {
+        next = null;
+      }
+    }
+    return Column(
+      children: [
+        PlanDetailRow(label: "Price", value: amount),
+        if (next != null) PlanDetailRow(label: "Next charge", value: next),
+      ],
     );
   }
 }

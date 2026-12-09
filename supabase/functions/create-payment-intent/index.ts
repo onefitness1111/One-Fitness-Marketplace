@@ -27,6 +27,7 @@ import {
   renewalOfferFromSettings,
 } from "../_shared/packageRenewal.ts";
 import { discountCents as couponDiscountCents, firstChargePlanCents, firstChargeSentence, membershipFirstCharge, ongoingDiscountCents } from "../_shared/billingAnchor.mjs";
+import { customPriceMetadata } from "../_shared/membershipPrice.mjs";
 import { stripeCouponDuration } from "../_shared/couponDuration.mjs";
 
 const CORS_HEADERS = {
@@ -109,6 +110,8 @@ serve(async (req) => {
       throw new Error("That price isn't a valid amount.");
     }
     const priceCents = overrideCents ?? (plan.priceCents || 0);
+    const listPriceCents = Math.round(Number(plan.priceCents) || 0);
+    const priceMeta = customPriceMetadata(listPriceCents, overrideCents);
     if (priceCents <= 0) {
       throw new Error(
         overrideCents != null
@@ -313,6 +316,7 @@ serve(async (req) => {
       ...(referringTrainerId ? { referring_trainer_id: referringTrainerId, surcharge_cents: String(referralSurchargeCents) } : {}),
       ...(buyerId !== user.id ? { purchased_by: user.id } : {}),
       ...(accessExpiresAt ? { access_expires_at: String(accessExpiresAt) } : {}),
+      ...(priceMeta ?? {}),
       ...(renewalOfferName ? {
         renewal_offer: renewalOfferName,
         enrollment_start: renewalStart,
@@ -449,6 +453,13 @@ serve(async (req) => {
       });
 
       const invoice = subscription.latest_invoice as Stripe.Invoice;
+      if (priceMeta && invoice?.id) {
+        try {
+          await stripe.invoices.update(invoice.id, { metadata: priceMeta });
+        } catch (invoiceErr) {
+          console.error("create-payment-intent: invoice price metadata failed:", invoiceErr instanceof Error ? invoiceErr.message : String(invoiceErr));
+        }
+      }
       const intent = invoice?.payment_intent as Stripe.PaymentIntent | null;
       clientSecret = intent?.client_secret ?? null;
       amountCents = invoice?.amount_due ?? 0;

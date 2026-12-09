@@ -23,6 +23,7 @@ import {
   renewalOfferFromSettings,
 } from "../_shared/packageRenewal.ts";
 import { planStatus } from "../_shared/planVisibility.mjs";
+import { enrollmentChargeCents } from "../_shared/membershipPrice.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -149,7 +150,7 @@ serve(async (req) => {
           applies: client.membership_plan_id === held.planId,
         });
         const remaining = Math.max(0, max - (used.get(`${clientId}|${held.planId}`) || 0));
-        const price = Number(held.plan.priceCents || 0);
+        const price = enrollmentChargeCents(held.enrollment, held.plan.priceCents);
         const notices = (noticeRows || []).filter((n: {
           client_id: string;
           plan_id: string;
