@@ -16,6 +16,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { applyCustomPriceToPlans } from "../_shared/membershipPrice.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -49,7 +50,15 @@ serve(async (req) => {
 
     const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
     const { data: me } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
-    if (me?.role !== "owner") throw new Error("Only the owner can change what a membership renews at.");
+    const updating = action === "update";
+    const staff = me?.role === "owner" || me?.role === "coach";
+    if (updating && me?.role !== "owner") throw new Error("Only the owner can change what a membership renews at.");
+    // A read returns the price and the renewal dates only — never an email,
+    // phone number, or bank detail. The client can read their own. Staff
+    // can read a client's, which is the same price already shown on the profile.
+    if (!updating && !staff && user.id !== clientId) {
+      throw new Error("You can only look up your own membership price.");
+    }
 
     const { data: row } = await admin.from("clients")
       .select("stripe_subscription_id, membership_plan_id").eq("profile_id", clientId).maybeSingle();
@@ -80,9 +89,20 @@ serve(async (req) => {
           currency: item.price.currency,
           product: typeof item.price.product === "string" ? item.price.product : item.price.product.id,
           recurring: { interval: item.price.recurring?.interval ?? "month", interval_count: item.price.recurring?.interval_count ?? 1 },
-          metadata: { owner_override: "true", set_by: user.id },
+          metadata: {
+            owner_override: "true",
+            set_by: user.id,
+            custom_price_cents: String(cents),
+            list_price_cents: planPriceCents == null ? "" : String(planPriceCents),
+          },
         });
         updates.items = [{ id: item.id, price: price.id }];
+        const differs = planPriceCents == null || cents !== planPriceCents;
+        updates.metadata = {
+          ...sub.metadata,
+          custom_price_cents: differs ? String(cents) : "",
+          list_price_cents: planPriceCents == null ? "" : String(planPriceCents),
+        };
       }
 
       if (renewalDate) {
@@ -103,6 +123,20 @@ serve(async (req) => {
       if (Object.keys(updates).length > 1) {
         sub = await stripe.subscriptions.update(sub.id, updates);
         console.log(`owner-subscription-terms: ${user.id} updated ${clientId}: ${JSON.stringify({ renewalPriceCents, renewalDate, endsOn, clearEnd })}`);
+        if (renewalPriceCents != null) {
+          const cents = Math.round(Number(renewalPriceCents));
+          const { data: fresh } = await admin.from("clients").select("plans").eq("profile_id", clientId).maybeSingle();
+          const applied = applyCustomPriceToPlans(fresh?.plans, {
+            planId: row.membership_plan_id,
+            subscriptionId: sub.id,
+            priceCents: cents,
+            listPriceCents: planPriceCents,
+          });
+          if (applied.updated) {
+            const { error: planErr } = await admin.from("clients").update({ plans: applied.plans }).eq("profile_id", clientId);
+            if (planErr) console.error("owner-subscription-terms: could not store the agreed price:", planErr.message);
+          }
+        }
       }
     }
 

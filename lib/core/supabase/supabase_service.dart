@@ -2477,6 +2477,7 @@ class SupabaseService {
       rolloverMonth: p["rolloverMonth"] as String?,
       endsAt: p["endsAt"] as String?,
       priceCents: _asInt(p["priceCents"]),
+      isCustomPrice: p["isCustomPrice"] == true,
       maxSessionsOverride: _asInt(p["maxSessionsOverride"]),
       maxSessionsOverrideMonth: p["maxSessionsOverrideMonth"] as String?,
       rolloverMaxOverride: _asInt(p["rolloverMaxOverride"]),

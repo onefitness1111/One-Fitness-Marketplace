@@ -11,6 +11,7 @@ class ClientPlanEnrollment {
     this.rolloverMonth,
     this.endsAt,
     this.priceCents,
+    this.isCustomPrice = false,
     this.maxSessionsOverride,
     this.maxSessionsOverrideMonth,
     this.rolloverMaxOverride,
@@ -46,8 +47,14 @@ class ClientPlanEnrollment {
   /// remaining sessions stay usable until this date, but it doesn't renew.
   final String? endsAt;
 
-  /// Owner-set price for this client only (cents); null = the plan's list price.
+  /// What this client is actually charged (cents). Null means the plan's
+  /// list price. Set when a membership is sold at a different price, or when
+  /// the owner sets one for this client only.
   final int? priceCents;
+
+  /// True when [priceCents] was agreed for this client and is not the plan's
+  /// list price. Absent on older rows; the amount itself is what is shown.
+  final bool isCustomPrice;
 
   /// This client's session allowance for this plan only. Null uses the
   /// membership's own count. A membership stamps [maxSessionsOverrideMonth]
@@ -99,6 +106,7 @@ class ClientPlanEnrollment {
     bool clearEndsAt = false,
     int? priceCents,
     bool clearPrice = false,
+    bool? isCustomPrice,
     int? maxSessionsOverride,
     String? maxSessionsOverrideMonth,
     bool clearMaxSessionsOverride = false,
@@ -116,6 +124,7 @@ class ClientPlanEnrollment {
         rolloverMonth: rolloverMonth ?? this.rolloverMonth,
         endsAt: clearEndsAt ? null : (endsAt ?? this.endsAt),
         priceCents: clearPrice ? null : (priceCents ?? this.priceCents),
+        isCustomPrice: clearPrice ? false : (isCustomPrice ?? this.isCustomPrice),
         maxSessionsOverride: clearMaxSessionsOverride ? null : (maxSessionsOverride ?? this.maxSessionsOverride),
         maxSessionsOverrideMonth: clearMaxSessionsOverride ? null : (maxSessionsOverrideMonth ?? this.maxSessionsOverrideMonth),
         rolloverMaxOverride: clearRolloverMaxOverride ? null : (rolloverMaxOverride ?? this.rolloverMaxOverride),
@@ -136,6 +145,7 @@ class ClientPlanEnrollment {
         if (rolloverMonth != null) "rolloverMonth": rolloverMonth,
         if (endsAt != null) "endsAt": endsAt,
         if (priceCents != null) "priceCents": priceCents,
+        if (isCustomPrice) "isCustomPrice": true,
         if (maxSessionsOverride != null) "maxSessionsOverride": maxSessionsOverride,
         if (maxSessionsOverrideMonth != null) "maxSessionsOverrideMonth": maxSessionsOverrideMonth,
         if (rolloverMaxOverride != null) "rolloverMaxOverride": rolloverMaxOverride,

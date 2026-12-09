@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/payments/membership_price.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/widgets/city_state_fields.dart";
 import "../../../core/widgets/password_actions.dart";
@@ -67,6 +68,56 @@ class ProfileTab extends ConsumerStatefulWidget {
 
 class _ProfileTabState extends ConsumerState<ProfileTab> {
   String? _emergencyPhone;
+
+  /// Live Stripe renewal price for this client, when their plan entry does
+  /// not already record what they pay. Loaded once per client opened.
+  int? _stripeRenewalCents;
+  String? _stripeAskedFor;
+
+  @override
+  void didUpdateWidget(ProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientId != widget.clientId) {
+      _stripeAskedFor = null;
+      _stripeRenewalCents = null;
+    }
+  }
+
+  void _ensureStripePrice(ClientInfo info, MembershipPlan? plan) {
+    final role = ref.read(trainerAuthProvider);
+    if (role != "owner" && role != "coach") return;
+    if (plan == null || plan.kind != PlanKind.membership) return;
+    if (info.stripeSubscriptionId == null) return;
+    if (_stripeAskedFor == info.id) return;
+    _stripeAskedFor = info.id;
+    final clientId = info.id;
+    Future.microtask(() async {
+      try {
+        final terms = await SupabaseService.ownerSubscriptionTerms(clientId: clientId);
+        if (!mounted || _stripeAskedFor != clientId) return;
+        setState(() => _stripeRenewalCents = (terms["renewalPriceCents"] as num?)?.round());
+      } catch (_) {
+        // The plan's list price still shows if the subscription can't be read.
+      }
+    });
+  }
+
+  void _applyAgreedPrice(ClientInfo info, int cents, bool custom) {
+    final target = info.membershipPlanId == null
+        ? null
+        : enrollmentForPlan(info.plans, info.membershipPlanId!, subscriptionId: info.stripeSubscriptionId);
+    if (target != null) {
+      final next = [
+        for (final e in info.plans)
+          if (identical(e, target))
+            custom ? e.copyWith(priceCents: cents, isCustomPrice: true) : e.copyWith(clearPrice: true)
+          else
+            e,
+      ];
+      ref.read(trainerRosterProvider.notifier).update(info.id, (c) => c.copyWith(plans: next));
+    }
+    if (mounted) setState(() => _stripeRenewalCents = cents);
+  }
 
   @override
   void initState() {
@@ -166,6 +217,15 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final plan = ref
         .watch(membershipPlansProvider.notifier)
         .byId(info.membershipPlanId);
+    _ensureStripePrice(info, plan);
+    final agreed = plan == null
+        ? null
+        : priceForClientPlan(
+            info: info,
+            planId: plan.id,
+            listPriceCents: plan.priceCents,
+            stripePriceCents: plan.kind == PlanKind.membership ? _stripeRenewalCents : null,
+          );
     final notes = record != null ? getClientProgramNotes(record) : const [];
     final earnedBadges = ref.watch(earnedBadgesProvider);
     final hasActiveBadges = earnedBadges.any(
@@ -214,7 +274,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       return LocalBackScope(
         isOpen: true,
         onBack: () => setState(() => _renewalTerms = false),
-        child: RenewalTermsSection(info: info, onBack: () => setState(() => _renewalTerms = false)),
+        child: RenewalTermsSection(
+          info: info,
+          onBack: () => setState(() => _renewalTerms = false),
+          onPriceChanged: (cents, custom) => _applyAgreedPrice(info, cents, custom),
+        ),
       );
     }
 
@@ -426,15 +490,19 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               letterSpacing: 1,
                             ),
                           ),
-                          Text(
-                            plan != null
-                                ? _membershipLabel(plan, info)
-                                : "No membership selected",
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                          if (plan != null && agreed != null)
+                            MembershipPriceView(
+                              planName: plan.name,
+                              price: agreed,
+                              perMonth: plan.kind == PlanKind.membership,
+                              showCustomLabel: ref.watch(trainerAuthProvider) == "owner",
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                            )
+                          else
+                            const Text(
+                              "No membership selected",
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                             ),
-                          ),
                           if (info.membershipCancelsAt != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 3),
@@ -655,6 +723,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     child: PlanPriceRow(
                       info: info,
                       plan: plan,
+                      stripePriceCents: plan.kind == PlanKind.membership ? _stripeRenewalCents : null,
                       onChanged: (plans) => update((c) => c.copyWith(plans: plans)),
                     ),
                   ),
@@ -1000,17 +1069,6 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       final freshChallenges = await SupabaseService.loadChallenges();
       ref.read(challengesProvider.notifier).setAll(freshChallenges);
     } catch (_) {}
-  }
-
-  String _membershipLabel(MembershipPlan plan, ClientInfo info) {
-    var cents = plan.priceCents;
-    for (final e in info.plans) {
-      if (e.planId == plan.id && e.status == "active" && e.priceCents != null) cents = e.priceCents!;
-    }
-    if (cents <= 0) return "${plan.name} — Free";
-    final price = "\$${(cents / 100).toStringAsFixed(2)}";
-    final suffix = plan.kind == PlanKind.membership ? "/mo" : "";
-    return "${plan.name} — $price$suffix";
   }
 
   Future<void> _ask(ClientInfo info, String kind, String title, String prompt) async {

@@ -6,6 +6,7 @@ import "../../data/models/membership_plan.dart";
 import "../../data/models/signature.dart";
 import "../../data/models/trainer.dart";
 import "../../data/models/waiver_doc.dart";
+import "../payments/membership_price.dart";
 import "date_utils.dart";
 
 /// Variable & Signature Capture spec, §1 — app-wide merge-token variables.
@@ -53,14 +54,14 @@ Map<String, String> buildMergeTokenValues({
     "business_name": businessName ?? "",
     "plan_name": plan?.name ?? "",
     "sessions_per_month": plan?.maxSessions?.toString() ?? "",
-    "billing_amount": plan == null ? "" : _money(plan.priceCents),
+    "billing_amount": plan == null ? "" : _money(_billedCents(info, plan)),
     // Price divided by the monthly allowance. Blank rather than a division
     // by zero for a plan with no session count (an unlimited membership or
     // a program), so the sentence reads oddly rather than showing "\$0.00"
     // as though sessions were free.
     "session_rate": (plan == null || (plan.maxSessions ?? 0) <= 0)
         ? ""
-        : _money((plan.priceCents / plan.maxSessions!).round()),
+        : _money((_billedCents(info, plan) / plan.maxSessions!).round()),
     // "the 14th" — the day of the month their card is charged.
     "billing_anchor_date": info.billingAnchorDay == null ? "" : _ordinalDay(info.billingAnchorDay!),
     "membership_start_date": _planStart(info, plan?.id),
@@ -68,6 +69,16 @@ Map<String, String> buildMergeTokenValues({
 }
 
 String _money(int cents) => "\$${(cents / 100).toStringAsFixed(2)}";
+
+/// What this client is charged for [plan]: their stored price when one was
+/// agreed, otherwise the plan's list price. A contract has to name the
+/// amount that will actually be billed.
+int _billedCents(ClientInfo info, MembershipPlan plan) => priceForClientPlan(
+      info: info,
+      planId: plan.id,
+      listPriceCents: plan.priceCents,
+      useStripe: false,
+    ).cents;
 
 /// "1st", "2nd", "3rd", "11th"… — the ordinals a billing date is spoken as.
 String _ordinalDay(int day) {
