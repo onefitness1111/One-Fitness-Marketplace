@@ -7,6 +7,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/theme/app_colors.dart";
+import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/data/models/client_info.dart";
 import "package:onefitness/data/models/roster_client.dart";
 import "package:onefitness/data/models/squad.dart";
@@ -48,6 +49,17 @@ void main() {
     String? fontFamily,
   }) async {
     AppColors.apply(AppPalette.dark);
+    final base = AppTheme.current;
+    final theme = fontFamily == null
+        ? base
+        : base.copyWith(
+            textTheme: base.textTheme.apply(
+              fontFamily: fontFamily,
+              bodyColor: AppColors.txt,
+              displayColor: AppColors.txt,
+            ),
+            primaryTextTheme: base.primaryTextTheme.apply(fontFamily: fontFamily),
+          );
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.resetPhysicalSize);
@@ -65,14 +77,13 @@ void main() {
         container: container,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(
-            brightness: Brightness.dark,
-            scaffoldBackgroundColor: AppColors.bg,
-            fontFamily: fontFamily,
-          ),
+          themeMode: ThemeMode.dark,
+          theme: theme,
           home: Scaffold(
             backgroundColor: AppColors.bg,
-            body: RepaintBoundary(
+            body: ColoredBox(
+              color: AppColors.bg,
+              child: RepaintBoundary(
               key: const Key("squad-hearts-frame"),
               child: SquadChatTab(
                 squad: thread ?? squad,
@@ -80,6 +91,7 @@ void main() {
                 likeStore: store,
                 previewHearts: previewHearts,
               ),
+            ),
             ),
           ),
         ),
@@ -222,51 +234,75 @@ void main() {
   });
 
   testWidgets("a frame of the chat with hearts mid-float", (tester) async {
-    await tester.runAsync(_loadInter);
+    await tester.runAsync(_loadFonts);
+    final shadows = debugDisableShadows;
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = shadows);
+    final now = DateTime.now().microsecondsSinceEpoch;
     final thread = Squad(
       id: "morning",
       name: "Morning Crew",
       leadId: "m1",
       memberIds: const ["m1", "m2"],
       chat: [
-        for (var i = 0; i < _frameLines.length; i++)
-          SquadChatMessage(
-            id: "${1000 + i}",
-            from: i.isEven ? "m2" : "m1",
-            at: "9:0$i AM",
-            text: _frameLines[i],
-          ),
+        SquadChatMessage(
+          id: "${now + 1000}",
+          from: "m2",
+          at: "9:02 AM",
+          text: "Leg day is on. Who's in?",
+        ),
+        SquadChatMessage(
+          id: "${now + 2000}",
+          from: "m1",
+          at: "9:05 AM",
+          text: "I'll be there after work.",
+        ),
+        SquadChatMessage(
+          id: "${now + 3000}",
+          from: "m2",
+          at: "9:08 AM",
+          type: "shared_progress",
+          shareKind: "measurements",
+          payload: const {
+            "values": [186, 184, 181, 178, 174],
+            "trend": "down",
+            "latestValue": 174,
+          },
+        ),
       ],
     );
     await pumpChat(
       tester,
       thread: thread,
       fontFamily: "Inter",
-      size: const Size(390, 720),
-      previewHearts: const ["Marcus", "Coach Chris"],
+      size: const Size(390, 780),
+      previewHearts: const ["Marcus", "Jordan", "Coach Chris", "Alex"],
       likes: [
-        SquadChatLike(
-          id: "like-marcus",
-          squadId: "morning",
-          messageId: "${1000 + _frameLines.length - 1}",
-          userId: "marcus",
-          label: "Marcus",
-          createdAt: DateTime.utc(2026, 12, 9, 15),
-        ),
-        SquadChatLike(
-          id: "like-coach",
-          squadId: "morning",
-          messageId: "${1000 + _frameLines.length - 1}",
-          userId: "coach-chris",
-          label: "Coach Chris",
-          createdAt: DateTime.utc(2026, 12, 9, 15, 5),
-        ),
+        for (final person in const [
+          ("marcus", "Marcus", 0),
+          ("jordan", "Jordan", 1),
+          ("coach-chris", "Coach Chris", 2),
+          ("alex-friend", "Alex", 3),
+        ])
+          SquadChatLike(
+            id: "like-${person.$1}",
+            squadId: "morning",
+            messageId: "${now + 3000}",
+            userId: person.$1,
+            label: person.$2,
+            createdAt: DateTime.utc(2026, 12, 9, 15, person.$3),
+          ),
       ],
     );
     await tester.pump(const Duration(milliseconds: 700));
-    expect(find.text("Marcus \u2764"), findsWidgets);
-    expect(find.text("Coach Chris \u2764"), findsWidgets);
-    expect(find.text("Marcus, Coach Chris"), findsOneWidget);
+    expect(find.text("Marcus \u2764"), findsOneWidget);
+    expect(find.text("Jordan \u2764"), findsOneWidget);
+    expect(find.text("Coach Chris \u2764"), findsOneWidget);
+    expect(find.text("Alex \u2764"), findsOneWidget);
+    expect(find.text("Shared body progress"), findsOneWidget);
+    expect(find.text("Marcus, Jordan, Coach Chris +1"), findsOneWidget);
+    expect(find.byIcon(Icons.favorite), findsWidgets);
+    expect(find.byIcon(Icons.favorite_border), findsWidgets);
 
     final dir = Directory("/opt/cursor/artifacts");
     if (!dir.existsSync()) return;
@@ -282,19 +318,27 @@ void main() {
   });
 }
 
-const _frameLines = [
-  "Leg day is on. Who's in?",
-  "I'll be there after work.",
-  "Save me a squat rack.",
-  "Done. Bringing the bands too.",
-  "Last week's photo is in the chat.",
-  "That lift looks stronger.",
-  "Same time tomorrow?",
-  "See you at 6.",
-];
+Future<void> _loadFonts() async {
+  Future<void> face(String family, String path) async {
+    final bytes = await File(path).readAsBytes();
+    final loader = FontLoader(family)
+      ..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    await loader.load();
+  }
 
-Future<void> _loadInter() async {
-  final loader = FontLoader("Inter");
+  await face(
+    "MaterialIcons",
+    "/tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf",
+  );
+  await face(
+    "packages/cupertino_icons/CupertinoIcons",
+    "/home/ubuntu/.pub-cache/hosted/pub.dev/cupertino_icons-1.0.9/assets/CupertinoIcons.ttf",
+  );
+  await face(
+    "packages/lucide_flutter/LucideIcons",
+    "/home/ubuntu/.pub-cache/hosted/pub.dev/lucide_flutter-1.25.0/assets/lucide.ttf",
+  );
+  final inter = FontLoader("Inter");
   for (final name in [
     "Inter-Regular.ttf",
     "Inter-Medium.ttf",
@@ -302,9 +346,9 @@ Future<void> _loadInter() async {
     "Inter-Bold.ttf",
   ]) {
     final bytes = await File("/usr/share/fonts/truetype/macos/$name").readAsBytes();
-    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    inter.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
   }
-  await loader.load();
+  await inter.load();
 }
 
 class MemorySquadChatLikeStore implements SquadChatLikeStore {

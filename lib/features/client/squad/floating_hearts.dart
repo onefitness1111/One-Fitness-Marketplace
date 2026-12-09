@@ -23,6 +23,7 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
     with TickerProviderStateMixin {
   final List<_Floater> _floaters = [];
   int _salt = 0;
+  int _slot = 0;
   bool _reduce = false;
 
   @override
@@ -37,7 +38,12 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
     final safe = safeLikeLabel(label);
     final count = heartCountForLike(reduceMotion: _reduce, salt: _salt);
     final burst = _salt;
+    final slot = _slot;
     _salt++;
+    _slot = (_slot + 1) % 4;
+    // Spread across the right quarter. The jitter is stable per burst so a
+    // test can still watch one heart rise, and two likes do not share a spot.
+    final jitter = (((burst * 37) % 29) - 14).toDouble();
     for (var i = 0; i < count; i++) {
       final salt = burst + i;
       final controller = AnimationController(
@@ -49,7 +55,10 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
       final floater = _Floater(
         label: safe,
         showLabel: i == 0,
-        lane: salt % 4,
+        slot: slot,
+        jitter: jitter,
+        satellite: i == 0 ? 0 : (i.isEven ? 28.0 : 52.0),
+        lift: i == 0 ? 0 : 22.0 + (((i - 1) % 3) * 24),
         reduce: _reduce,
         controller: controller,
       );
@@ -95,24 +104,35 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
 
   Widget _place(_Floater floater) {
     final t = floater.controller.value.clamp(0.0, 1.0);
+    final width = MediaQuery.sizeOf(context).width;
+    final band = width * 0.25;
+    final column = floater.slot % 2;
     final wobble = floater.reduce
         ? 0.0
-        : math.sin((t * math.pi * 3) + floater.lane) * 14;
-    final rise = floater.reduce ? 72.0 : 250.0;
-    final scale = floater.reduce ? 1.0 : 0.55 + (0.55 * math.sin(t * math.pi));
+        : math.sin((t * math.pi * 2) + floater.slot) * 6;
+    final rise = floater.reduce ? 64.0 : 210.0;
+    final scale = floater.reduce ? 1.0 : 0.92 + (0.14 * math.sin(t * math.pi));
     final opacity = t < 0.12
-        ? 0.4 + (0.6 * (t / 0.12))
+        ? 0.55 + (0.45 * (t / 0.12))
         : (1 - ((t - 0.12) / 0.88)).clamp(0.0, 1.0);
+    // Right quarter of the chat, plus a vertical step per heart already
+    // on screen, so two names never share the same spot.
+    final right = (20.0 + (column * 54) + (floater.jitter * 0.35) + floater.satellite + wobble)
+        .clamp(16.0, band);
+    final bottom =
+        20.0 + (floater.slot * (floater.reduce ? 48.0 : 108.0)) + floater.lift + (t * rise);
     return Positioned(
-      right: 16 + (floater.lane * 18) + wobble,
-      bottom: 36 + (t * rise),
+      right: right,
+      bottom: bottom,
       child: IgnorePointer(
         child: Opacity(
           opacity: opacity,
           child: Transform.scale(
             scale: scale,
-            alignment: Alignment.bottomRight,
-            child: floater.showLabel ? _labeled(floater.label) : _glowHeart(16),
+            alignment: Alignment.bottomCenter,
+            child: floater.showLabel
+                ? _labeled(floater.label)
+                : _glowHeart(15),
           ),
         ),
       ),
@@ -120,9 +140,12 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
   }
 
   Widget _labeled(String label) {
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        _glowHeart(26),
+        const SizedBox(height: 4),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
@@ -140,25 +163,18 @@ class FloatingHeartOverlayState extends State<FloatingHeartOverlay>
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        _glowHeart(20),
       ],
     );
   }
 
   Widget _glowHeart(double size) {
-    return Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.white.withValues(alpha: 0.55),
-            blurRadius: 10,
-            spreadRadius: 0.5,
-          ),
-        ],
-      ),
-      child: Icon(Icons.favorite, color: Colors.white, size: size),
+    return Icon(
+      Icons.favorite,
+      color: Colors.white,
+      size: size,
+      shadows: size < 20
+          ? null
+          : [Shadow(color: Colors.white.withValues(alpha: 0.55), blurRadius: 4)],
     );
   }
 }
@@ -167,14 +183,20 @@ class _Floater {
   _Floater({
     required this.label,
     required this.showLabel,
-    required this.lane,
+    required this.slot,
+    required this.jitter,
+    required this.satellite,
+    required this.lift,
     required this.reduce,
     required this.controller,
   });
 
   final String label;
   final bool showLabel;
-  final int lane;
+  final int slot;
+  final double jitter;
+  final double satellite;
+  final double lift;
   final bool reduce;
   final AnimationController controller;
 }
