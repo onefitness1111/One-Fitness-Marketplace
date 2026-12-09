@@ -25,3 +25,17 @@ Future<ShareResult> shareLocalBytes({
     ),
   );
 }
+
+/// Opens the share sheet on a file that is already on disk, such as an MP4.
+Future<ShareResult> shareLocalFile({
+  required String path,
+  required String mimeType,
+  Rect? sharePositionOrigin,
+}) {
+  return SharePlus.instance.share(
+    ShareParams(
+      files: [XFile(path, mimeType: mimeType)],
+      sharePositionOrigin: sharePositionOrigin,
+    ),
+  );
+}
