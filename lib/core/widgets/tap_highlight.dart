@@ -75,22 +75,34 @@ class _TapHighlightState extends State<TapHighlight> {
           scale: enabled && _pressed && !reduceMotionOf(context) ? 0.97 : 1,
           duration: motionPress,
           curve: Curves.easeOut,
-          child: _TapWash(
-          show: show,
-          color: color,
-          borderRadius: widget.shape == BoxShape.circle ? null : widget.borderRadius,
-          shape: widget.shape,
-          child: widget.child,
-        ),
+          // Keep the wash mounted while it is clear. Inserting it on
+          // finger-down rebuilds the card and drops a button's press.
+          child: TapWash(
+            color: show ? color : Colors.transparent,
+            borderRadius: widget.shape == BoxShape.circle
+                ? null
+                : widget.borderRadius,
+            shape: widget.shape,
+            child: widget.child,
+          ),
         ),
       ),
     );
   }
 }
 
-/// The wash itself, so a test can find it while a finger is down.
+/// The wash painted over a [TapHighlight].
+///
+/// It stays mounted when [color] is clear, so the child is not rebuilt on
+/// finger-down. Tests read [color] for the press and the held selection.
 class TapWash extends StatelessWidget {
-  const TapWash({super.key, required this.color, required this.child, this.borderRadius, this.shape = BoxShape.rectangle});
+  const TapWash({
+    super.key,
+    required this.color,
+    required this.child,
+    this.borderRadius,
+    this.shape = BoxShape.rectangle,
+  });
 
   final Color color;
   final Widget child;
@@ -108,27 +120,5 @@ class TapWash extends StatelessWidget {
       ),
       child: child,
     );
-  }
-}
-
-class _TapWash extends StatelessWidget {
-  const _TapWash({
-    required this.show,
-    required this.color,
-    required this.child,
-    this.borderRadius,
-    this.shape = BoxShape.rectangle,
-  });
-
-  final bool show;
-  final Color color;
-  final Widget child;
-  final BorderRadius? borderRadius;
-  final BoxShape shape;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!show) return child;
-    return TapWash(color: color, borderRadius: borderRadius, shape: shape, child: child);
   }
 }

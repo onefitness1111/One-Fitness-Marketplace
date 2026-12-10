@@ -28,7 +28,7 @@ void main() {
       ),
     );
 
-    expect(find.byType(TapWash), findsNothing);
+    expect(tester.widget<TapWash>(find.byType(TapWash)).color, Colors.transparent);
 
     final gesture = await tester.startGesture(tester.getCenter(find.text("Leg press")));
     await tester.pump();
@@ -44,7 +44,7 @@ void main() {
 
     await tester.tap(find.text("Leg press"));
     await tester.pump();
-    expect(find.byType(TapWash), findsNothing);
+    expect(tester.widget<TapWash>(find.byType(TapWash)).color, Colors.transparent);
   });
 
   test("buttons and menus take the wash from the theme", () {
