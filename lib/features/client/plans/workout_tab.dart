@@ -8,6 +8,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/source_citations.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/motion/motion.dart";
+import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/program_edit.dart";
 import "../../../core/motion/stagger_in.dart";
 import "../../../core/utils/workout_week.dart";
@@ -120,6 +121,19 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
                 ? r.loggedDates
                 : [...r.loggedDates, isoToday()],
           ),
+        );
+  }
+
+  /// The swap lands on this client's copy. The shared library is left alone.
+  Future<void> _adoptSwap(ClientProgramCopy copy) async {
+    final client = ref.read(clientRecordProvider);
+    await SupabaseService.updateClientWorkoutProgram(
+      client.id,
+      savedPrograms: copy.savedPrograms,
+      programDays: copy.programDays,
+    );
+    ref.read(clientRecordProvider.notifier).update(
+          (r) => r.copyWith(savedPrograms: copy.savedPrograms, programDays: copy.programDays),
         );
   }
 
@@ -377,6 +391,7 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
               authorName: ref.watch(clientInfoProvider).name,
               authorRole: "client",
               onSave: _saveSession,
+              onAdoptSwap: _adoptSwap,
               initialDayId: _loggingDayId,
               initialProgramId: currentWorkoutProgram(
                 programs: client.savedPrograms,

@@ -23,6 +23,7 @@ import "../../../core/utils/client_status_utils.dart";
 import "../../../core/utils/payments_to_collect.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/boxing/boxing_session.dart";
+import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/utils/session_start.dart";
 import "../../../core/utils/domain_labels.dart";
 import "../../../core/utils/notification_triggers.dart";
@@ -256,6 +257,19 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     ref
         .read(trainerClientRecordsProvider.notifier)
         .update(clientId, (r) => r.copyWith(workoutLogs: updatedLogs));
+  }
+
+  /// The swap lands on this client's copy. The shared library is left alone.
+  Future<void> _adoptClientSwap(String clientId, ClientProgramCopy copy) async {
+    await SupabaseService.updateClientWorkoutProgram(
+      clientId,
+      savedPrograms: copy.savedPrograms,
+      programDays: copy.programDays,
+    );
+    ref.read(trainerClientRecordsProvider.notifier).update(
+          clientId,
+          (r) => r.copyWith(savedPrograms: copy.savedPrograms, programDays: copy.programDays),
+        );
   }
 
   @override
@@ -629,6 +643,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   "This client doesn't have an active workout program yet.",
                               onSave: (entry) => _saveCoachSession(id, entry),
                               onSaveClientLog: _saveCoachSession,
+                              onAdoptSwap: (copy) => _adoptClientSwap(id, copy),
                               offerBoxingTimer: _viewDate == isoToday(),
                               sessionSeats: seats,
                               autoOpenBoxingTimer: !_boxingTimerUsed,

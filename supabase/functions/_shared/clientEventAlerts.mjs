@@ -154,7 +154,7 @@ export function buildAlert(classified, facts) {
         ref: `swap:${sw.logId}:${sw.swapsAt}`,
         recipients,
         title: "Exercise swap",
-        body: `${name} swapped ${n} exercise${n === 1 ? "" : "s"} in today's workout. The program was not changed.`,
+        body: `${name} swapped ${n} exercise${n === 1 ? "" : "s"} in today's workout. Their program was updated.`,
       };
     }
     default:

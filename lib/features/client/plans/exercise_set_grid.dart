@@ -59,7 +59,7 @@ class ExerciseSetGrid extends StatefulWidget {
     this.rationalePending = false,
   });
 
-  /// Today's session only. The program is not rewritten.
+  /// Replaces this exercise in the client's own program.
   final void Function(ExerciseDef replacement)? onSwap;
 
   /// The first exercise in a workout shows the swipe hint once.
@@ -479,7 +479,12 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       return;
     }
     if (next == 1) {
-      final last = lastTimeFor(widget.client.workoutLogs, exercise.name, 1);
+      final last = lastTimeFor(
+        widget.client.workoutLogs,
+        exercise.name,
+        1,
+        exerciseId: exercise.swappedIn ? exercise.exerciseId : null,
+      );
       if (last == null || last.reps == null) {
         _tell("Log your first set, then swipe to repeat it.");
         return;
@@ -547,7 +552,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       initialMuscle: muscle.trim().isEmpty ? null : muscle,
       excludeId: exercise.exerciseId,
       excludeName: exercise.name,
-      note: "For this session only. Changing the program needs approval by a lead coach.",
+      note: "This replaces the exercise in the program.",
     );
     if (picked == null || !mounted) return;
     widget.onSwap?.call(picked);
@@ -604,8 +609,25 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     ));
   }
 
+  /// Last weight for a swap comes from every time they logged that exercise.
+  /// A row that was always in this day still uses this day's own log, so
+  /// those numbers stay the same.
+  LastSetData _previousSet(ExercisePrescription exercise, int setNum) {
+    if (!exercise.swappedIn) {
+      return getLastSetData(widget.client, exercise.name, setNum, widget.dayId);
+    }
+    final last = lastTimeFor(
+      widget.client.workoutLogs,
+      exercise.name,
+      setNum,
+      exerciseId: exercise.exerciseId,
+    );
+    if (last == null) return const LastSetData();
+    return LastSetData(weight: last.weight ?? 0, reps: last.reps ?? 0);
+  }
+
   Widget _lastWeightCell(ExercisePrescription exercise, int setNum) {
-    final last = getLastSetData(widget.client, exercise.name, setNum, widget.dayId);
+    final last = _previousSet(exercise, setNum);
     final suggested = double.tryParse(exercise.weight ?? "");
     final label = last.weight > 0 ? "${_fmtNum(last.weight)}×${last.reps}" : (suggested != null ? "Sugg. ${_fmtNum(suggested)}" : "—");
     return _cellWrap(TapHighlight(
@@ -622,7 +644,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     final pr = widget.showsPr?.call(setNum) ?? false;
     final draft = widget.sessionData["${exercise.name}__$setNum"];
     final weight = draft?.weight;
-    final last = getLastSetData(widget.client, exercise.name, setNum, widget.dayId);
+    final last = _previousSet(exercise, setNum);
     final hasPrev = last.weight > 0;
     final suggested = double.tryParse(exercise.weight ?? "");
     final entered = weight != null && weight > 0;

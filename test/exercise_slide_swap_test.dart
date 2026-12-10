@@ -10,8 +10,7 @@ import "package:onefitness/data/providers/trainer_providers.dart";
 import "package:onefitness/features/client/plans/exercise_set_grid.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
-const _note =
-    "For this session only. Changing the program needs approval by a lead coach.";
+const _note = "This replaces the exercise in the program.";
 const _hint = "Swipe right: same as last set · Swipe left: swap";
 
 void main() {
