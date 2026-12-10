@@ -6,26 +6,53 @@ import "notification_triggers.dart";
 ///
 /// Only [logs] are read. Pass that client's own history. A different
 /// exercise, or a set they have never finished, is left empty.
+///
+/// [exerciseId] is the library id. A log matches when that id is the same,
+/// or when the name is the same (older logs stored the name only). The
+/// search is every program and every day, newest first.
 class LastPerformance {
   const LastPerformance({this.reps, this.weight});
   final int? reps;
   final double? weight;
 }
 
-LastPerformance? lastTimeFor(List<WorkoutLogEntry> logs, String exerciseName, int setNum) {
+LastPerformance? lastTimeFor(
+  List<WorkoutLogEntry> logs,
+  String exerciseName,
+  int setNum, {
+  String? exerciseId,
+}) {
   final name = exerciseName.trim().toLowerCase();
-  if (name.isEmpty) return null;
+  final id = exerciseId?.trim() ?? "";
+  if (name.isEmpty && id.isEmpty) return null;
   final sorted = [...logs]..sort(_newestFirst);
   for (final log in sorted) {
-    final matches = log.exercises.where((e) => e.name.trim().toLowerCase() == name);
-    if (matches.isEmpty) continue;
-    final sets = matches.first.sets.where((s) => s.setNum == setNum && s.completed);
+    final exercise = _loggedExercise(log.exercises, name: name, id: id);
+    if (exercise == null) continue;
+    final sets = exercise.sets.where((s) => s.setNum == setNum && s.completed);
     if (sets.isEmpty) continue;
     final set = sets.first;
     if (set.completedReps == null && (set.completedWeight == null || set.completedWeight == 0)) {
       continue;
     }
     return LastPerformance(reps: set.completedReps, weight: set.completedWeight);
+  }
+  return null;
+}
+
+/// The library id wins when both sides have one. Otherwise the same name,
+/// ignoring capitals and extra spaces. A different id with a different name
+/// is a different exercise.
+LoggedExercise? _loggedExercise(List<LoggedExercise> exercises, {required String name, required String id}) {
+  if (id.isNotEmpty) {
+    for (final exercise in exercises) {
+      final logged = exercise.exerciseId?.trim() ?? "";
+      if (logged.isNotEmpty && logged == id) return exercise;
+    }
+  }
+  if (name.isEmpty) return null;
+  for (final exercise in exercises) {
+    if (exercise.name.trim().toLowerCase() == name) return exercise;
   }
   return null;
 }
@@ -170,15 +197,15 @@ int _newestFirst(WorkoutLogEntry a, WorkoutLogEntry b) {
   return (b.loggedAt ?? "").compareTo(a.loggedAt ?? "");
 }
 
-/// Tells every coach that today's session used different equipment.
-/// There is no assigned coach to single out. The program itself is not changed.
+/// Tells every coach that today's session used a different exercise.
+/// The client's own program copy already includes it. The shared library does not.
 void flagSessionSwaps({
   required WorkoutLogEntry entry,
   required String clientName,
 }) {
   if (entry.swaps.isEmpty) return;
   final detail = entry.swaps.map((swap) => "${swap.fromName} for ${swap.toName}").join(", ");
-  final body = "$clientName swapped $detail today. The program was not changed.";
+  final body = "$clientName swapped $detail today. Their program was updated.";
   notifyAllCoaches(title: "Exercise swap", body: body);
 }
 

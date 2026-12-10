@@ -26,6 +26,7 @@ class ExercisePrescription {
     this.clientNoteAt,
     this.rounds,
     this.boxingDrill = false,
+    this.swappedIn = false,
   });
 
   final String id;
@@ -71,6 +72,11 @@ class ExercisePrescription {
   /// True when this row was picked from the boxing drill library.
   final bool boxingDrill;
 
+  /// The person training replaced the original exercise with this one.
+  /// Last weight and reps then come from every time they logged this
+  /// exercise, in any program. A row the coach wrote stays tied to this day.
+  final bool swappedIn;
+
   ExercisePrescription copyWith({
     String? name,
     String? exerciseId,
@@ -105,6 +111,7 @@ class ExercisePrescription {
     bool clearClientNote = false,
     int? rounds,
     bool? boxingDrill,
+    bool? swappedIn,
   }) {
     final nextName = name ?? this.name;
     final nextExerciseId = setExerciseId ? exerciseId : this.exerciseId;
@@ -161,6 +168,7 @@ class ExercisePrescription {
       clientNoteAt: clearClientNote ? null : (clientNoteAt ?? this.clientNoteAt),
       rounds: rounds ?? this.rounds,
       boxingDrill: boxingDrill ?? this.boxingDrill,
+      swappedIn: swappedIn ?? this.swappedIn,
     );
   }
 }

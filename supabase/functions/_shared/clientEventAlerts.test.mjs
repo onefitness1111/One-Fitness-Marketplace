@@ -137,10 +137,10 @@ test("swap alert goes to the program's coach, with a count and no client words",
   const a = buildAlert({ kind: "swap" }, facts);
   assert.deepEqual(a.recipients, [COACH]);
   assert.equal(a.title, "Exercise swap");
-  assert.equal(a.body, "Sam swapped 2 exercises in today's workout. The program was not changed.");
+  assert.equal(a.body, "Sam swapped 2 exercises in today's workout. Their program was updated.");
   assert.equal(a.ref, `swap:log-1:${ago(2)}`);
   assert.equal(buildAlert({ kind: "swap" }, { ...facts, swap: { ...facts.swap, count: 1 } }).body,
-    "Sam swapped 1 exercise in today's workout. The program was not changed.");
+    "Sam swapped 1 exercise in today's workout. Their program was updated.");
 });
 
 test("swap alert falls back to the owner when no coach matches the program", () => {

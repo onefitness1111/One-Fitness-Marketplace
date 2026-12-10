@@ -20,12 +20,17 @@ class LoggedSet {
 class LoggedExercise {
   const LoggedExercise({
     required this.name,
+    this.exerciseId,
     this.sets = const [],
     this.roundsPlanned,
     this.roundsCompleted,
   });
 
   final String name;
+
+  /// Library exercise this log belongs to. Null on logs saved before swaps
+  /// kept the id, which still match by [name].
+  final String? exerciseId;
   final List<LoggedSet> sets;
 
   /// Boxing sessions record rounds instead of weight. Null on a gym log.
@@ -74,7 +79,8 @@ class WorkoutLogEntry {
   final String? coachComment;
   final String? coachCommentAt;
 
-  /// Equipment swaps for this session only. The program itself is unchanged.
+  /// Exercises replaced during this session. The client's own program copy
+  /// is updated separately. The shared library is not.
   final List<LoggedSwap> swaps;
 
   /// How long the session ran, in minutes, when the logger recorded a start.

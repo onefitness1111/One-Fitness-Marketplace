@@ -6,6 +6,7 @@ import "package:supabase_flutter/supabase_flutter.dart";
 import "../../../core/live_log/live_log_sync.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/utils/workout_logging.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/workout_log.dart";
@@ -121,6 +122,18 @@ class LiveWorkoutPage extends ConsumerWidget {
       ref.read(trainerClientRecordsProvider.notifier).update(clientId, (r) => r.copyWith(workoutLogs: logs));
     }
 
+    Future<void> adopt(ClientProgramCopy copy) async {
+      await SupabaseService.updateClientWorkoutProgram(
+        clientId,
+        savedPrograms: copy.savedPrograms,
+        programDays: copy.programDays,
+      );
+      ref.read(trainerClientRecordsProvider.notifier).update(
+            clientId,
+            (r) => r.copyWith(savedPrograms: copy.savedPrograms, programDays: copy.programDays),
+          );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(title: Text(clientName), backgroundColor: AppColors.bg),
@@ -137,6 +150,7 @@ class LiveWorkoutPage extends ConsumerWidget {
               initialDayId: dayId,
               emptyProgramText: "This client doesn't have an active workout program yet.",
               onSave: save,
+              onAdoptSwap: adopt,
               // Ending from Watch live goes back to the dashboard.
               onEnded: () {
                 if (Navigator.of(context).canPop()) Navigator.of(context).pop();

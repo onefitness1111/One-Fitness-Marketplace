@@ -1784,6 +1784,7 @@ class SupabaseService {
         : null,
     rounds: _asInt(j["rounds"]),
     boxingDrill: j["boxingDrill"] == true,
+    swappedIn: j["swappedIn"] == true,
   );
 
   static WorkoutLogEntry _workoutLogFromJson(Map<String, dynamic> j) =>
@@ -1814,16 +1815,19 @@ class SupabaseService {
         ),
       );
 
-  static LoggedExercise _loggedExerciseFromJson(Map<String, dynamic> j) =>
-      LoggedExercise(
-        name: j["name"] as String? ?? "",
-        sets: _safeMap(
-          ((j["sets"] as List?) ?? const []).whereType<Map>(),
-          (m) => _loggedSetFromJson(m.cast<String, dynamic>()),
-        ),
-        roundsPlanned: _asInt(j["roundsPlanned"]),
-        roundsCompleted: _asInt(j["roundsCompleted"]),
-      );
+  static LoggedExercise _loggedExerciseFromJson(Map<String, dynamic> j) {
+    final rawId = j["exerciseId"]?.toString().trim() ?? "";
+    return LoggedExercise(
+      name: j["name"] as String? ?? "",
+      exerciseId: rawId.isEmpty ? null : rawId,
+      sets: _safeMap(
+        ((j["sets"] as List?) ?? const []).whereType<Map>(),
+        (m) => _loggedSetFromJson(m.cast<String, dynamic>()),
+      ),
+      roundsPlanned: _asInt(j["roundsPlanned"]),
+      roundsCompleted: _asInt(j["roundsCompleted"]),
+    );
+  }
 
   static LoggedSet _loggedSetFromJson(Map<String, dynamic> j) => LoggedSet(
     setNum: _asInt(j["setNum"]) ?? 0,
@@ -6263,6 +6267,7 @@ class SupabaseService {
         : null,
     if (e.rounds != null) "rounds": e.rounds,
     if (e.boxingDrill) "boxingDrill": true,
+    if (e.swappedIn) "swappedIn": true,
   };
 
   static Map<String, dynamic> _workoutLogToJson(WorkoutLogEntry w) => {
@@ -6287,6 +6292,7 @@ class SupabaseService {
 
   static Map<String, dynamic> _loggedExerciseToJson(LoggedExercise e) => {
     "name": e.name,
+    if (e.exerciseId != null && e.exerciseId!.trim().isNotEmpty) "exerciseId": e.exerciseId!.trim(),
     "sets": e.sets.map(_loggedSetToJson).toList(),
     if (e.roundsPlanned != null) "roundsPlanned": e.roundsPlanned,
     if (e.roundsCompleted != null) "roundsCompleted": e.roundsCompleted,

@@ -17,6 +17,7 @@ import "../../core/motion/pr_logic.dart";
 import "../../core/motion/stagger_in.dart";
 import "../../core/live_log/live_log_sync.dart";
 import "../../core/navigation/local_back_stack.dart";
+import "../../core/programs/exchange_exercise.dart";
 import "../../core/programs/rationale_queue.dart";
 import "../../core/programs/suggested_days.dart";
 import "../../core/programs/suggested_days_view.dart";
@@ -66,6 +67,7 @@ class SessionLoggerView extends StatefulWidget {
     super.key,
     required this.client,
     required this.onSave,
+    this.onAdoptSwap,
     this.loggedBy = "client",
     this.loggedByName,
     this.emptyProgramText =
@@ -157,6 +159,10 @@ class SessionLoggerView extends StatefulWidget {
   /// session.
   final Future<void> Function(WorkoutLogEntry entry) onSave;
 
+  /// Writes the swap into this client's own program. The shared library is
+  /// not included. Null leaves the swap on this workout only.
+  final Future<void> Function(ClientProgramCopy copy)? onAdoptSwap;
+
   final String emptyProgramText;
 
   /// Beep Your Coach, rendered directly under the view toggle and above
@@ -196,6 +202,8 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   WorkoutLogEntry? _finished;
   DateTime? _openedAt;
   final Map<String, ExerciseDef> _swaps = {};
+  final Map<String, String> _swapFrom = {};
+  ClientProgramCopy? _adopted;
   final Map<String, String> _liveRationale = {};
   final Set<String> _rationalePending = {};
   late final RationaleQueue _rationales = RationaleQueue(
@@ -830,6 +838,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       setExerciseId: true,
       group: swap.primaryMuscle,
       setGroup: true,
+      swappedIn: true,
       setRationale: sentence != null,
       rationale: sentence,
       rationaleExerciseId: swap.id,
@@ -837,17 +846,35 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     );
   }
 
-  /// A live swap is for this session. The saved program is not rewritten.
-  /// The new sentence is kept on the row the coach is looking at.
-  void _swapExercise(ExercisePrescription ex, ExerciseDef replacement, ProgramDay day) {
+  /// The swap stays on this workout and is written into the client's own
+  /// program. The new sentence is kept on the row the coach is looking at.
+  void _swapExercise(ExercisePrescription ex, ExerciseDef replacement, ProgramDay day, SavedProgram prog) {
+    final adopted = adoptSwappedExercise(
+      savedPrograms: _adopted?.savedPrograms ?? widget.client.savedPrograms,
+      programDays: _adopted?.programDays ?? widget.client.programDays,
+      programId: prog.id,
+      dayId: day.id,
+      prescriptionId: ex.id,
+      name: replacement.name,
+      exerciseId: replacement.id,
+      group: replacement.primaryMuscle,
+    );
     if (widget.loggedBy == "client") {
-      setState(() => _swaps[ex.id] = replacement);
+      setState(() {
+        _swapFrom.putIfAbsent(ex.id, () => ex.name);
+        _swaps[ex.id] = replacement;
+        if (adopted.changed) _adopted = adopted;
+      });
+      if (adopted.changed) _persistSwap(adopted);
       return;
     }
     setState(() {
+      _swapFrom.putIfAbsent(ex.id, () => ex.name);
       _swaps[ex.id] = replacement;
       _liveRationale.remove(ex.id);
+      if (adopted.changed) _adopted = adopted;
     });
+    if (adopted.changed) _persistSwap(adopted);
     _rationales.schedule(
       key: ex.id,
       request: RationaleAsk(
@@ -877,6 +904,22 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     );
   }
 
+  void _persistSwap(ClientProgramCopy adopted) {
+    final save = widget.onAdoptSwap;
+    if (save == null) return;
+    unawaited(() async {
+      try {
+        await save(adopted);
+      } catch (_) {
+        if (!mounted) return;
+        final whose = widget.loggedBy == "client" ? "your" : "their";
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Couldn't update $whose program. This exercise stays for this workout.")),
+        );
+      }
+    }());
+  }
+
   Future<void> _saveSession(SavedProgram prog, ProgramDay day) async {
     final exercises = day.exercises.map((raw) {
       final ex = _shown(raw);
@@ -891,7 +934,12 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
           completed: d?.reps != null || d?.weight != null,
         );
       });
-      return LoggedExercise(name: ex.name, sets: sets);
+      final catalogId = ex.exerciseId?.trim() ?? "";
+      return LoggedExercise(
+        name: ex.name,
+        exerciseId: catalogId.isEmpty ? null : catalogId,
+        sets: sets,
+      );
     }).toList();
 
     final entry = WorkoutLogEntry(
@@ -914,7 +962,12 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       swaps: [
         for (final raw in day.exercises)
           if (_swaps[raw.id] case final swap?)
-            LoggedSwap(fromName: raw.name, toName: swap.name, muscle: swap.primaryMuscle),
+            if ((_swapFrom[raw.id] ?? raw.name) != swap.name)
+              LoggedSwap(
+                fromName: _swapFrom[raw.id] ?? raw.name,
+                toName: swap.name,
+                muscle: swap.primaryMuscle,
+              ),
       ],
     );
 
@@ -945,6 +998,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _saved = true;
       _sessionStarted = false;
       _swaps.clear();
+      _swapFrom.clear();
     });
   }
 
@@ -1463,7 +1517,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                             ExerciseSetGrid(
                               key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
                               exercise: _shown(ex),
-                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay),
+                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay, prog),
                               showSwipeHint: ex.id == activeDay.exercises.first.id,
                               rationalePending: _rationalePending.contains(ex.id),
                               client: client,
@@ -1533,7 +1587,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                             ExerciseSetGrid(
                               key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
                               exercise: _shown(ex),
-                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay),
+                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay, prog),
                               showSwipeHint: ex.id == activeDay.exercises.first.id,
                               rationalePending: _rationalePending.contains(ex.id),
                               client: client,
