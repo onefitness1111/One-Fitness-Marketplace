@@ -1,6 +1,7 @@
 import "../../data/models/exercise_prescription.dart";
 import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
+import "rationale_queue.dart";
 
 /// Swap the library exercise in one row, on one day.
 ///
@@ -157,4 +158,69 @@ bool _differs(ExercisePrescription? before, ExercisePrescription? after) {
       before.exerciseId != after.exerciseId ||
       before.swappedIn != after.swappedIn ||
       before.group != after.group;
+}
+
+/// Writes a hand-edited cue onto the exercise, on the live split and on the
+/// saved program that holds that row.
+///
+/// Other programs and other exercises stay as they are. The shared library
+/// is not part of this. An empty [text] clears the line and still marks it
+/// coach-set, so a later automatic sentence does not fill it back in.
+ClientProgramCopy adoptExerciseRationale({
+  required List<SavedProgram> savedPrograms,
+  required List<ProgramDay> programDays,
+  required String programId,
+  required String dayId,
+  required String prescriptionId,
+  required String? text,
+}) {
+  List<ProgramDay> write(List<ProgramDay> days) => [
+        for (final day in days)
+          if (day.id != dayId)
+            day
+          else
+            day.copyWith(
+              exercises: [
+                for (final exercise in day.exercises)
+                  if (exercise.id != prescriptionId) exercise else withCoachRationale(exercise, text),
+              ],
+            ),
+      ];
+
+  final target = _programHolding(
+    savedPrograms,
+    programId: programId,
+    dayId: dayId,
+    prescriptionId: prescriptionId,
+  );
+  final nextPrograms = [
+    for (final program in savedPrograms)
+      if (target != null && program.id == target.id)
+        program.copyWith(programDays: write(program.programDays))
+      else
+        program,
+  ];
+  final live = _hasRow(programDays, dayId, prescriptionId);
+  final nextDays = live ? write(programDays) : programDays;
+  final afterSaved = target == null
+      ? null
+      : _rowOn(nextPrograms.firstWhere((program) => program.id == target.id).programDays, dayId, prescriptionId);
+  final beforeSaved = target == null ? null : _rowOn(target.programDays, dayId, prescriptionId);
+  return ClientProgramCopy(
+    savedPrograms: nextPrograms,
+    programDays: nextDays,
+    changed: _rationaleDiffers(beforeSaved, afterSaved) ||
+        _rationaleDiffers(_rowOn(programDays, dayId, prescriptionId), _rowOn(nextDays, dayId, prescriptionId)),
+  );
+}
+
+bool _rationaleDiffers(ExercisePrescription? before, ExercisePrescription? after) {
+  if (identical(before, after)) return false;
+  if (before == null || after == null) return true;
+  return (before.rationale ?? "") != (after.rationale ?? "") ||
+      before.rationaleByCoach != after.rationaleByCoach ||
+      before.rationaleExerciseId != after.rationaleExerciseId ||
+      before.rationaleExerciseName != after.rationaleExerciseName ||
+      (before.notes ?? "") != (after.notes ?? "") ||
+      before.notesByCoach != after.notesByCoach;
 }

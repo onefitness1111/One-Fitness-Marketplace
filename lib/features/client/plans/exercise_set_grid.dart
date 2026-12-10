@@ -1,6 +1,10 @@
 import "dart:async";
 
 import "../../../core/programs/exercise_rationale.dart";
+import "../../../core/programs/exchange_exercise.dart";
+import "../../../core/programs/program_edit.dart";
+import "../../../core/programs/rationale_queue.dart";
+import "../../../core/widgets/app_buttons.dart";
 import "../../../core/widgets/sync_controller_text.dart";
 import "../../../core/widgets/tap_highlight.dart";
 import "package:flutter/material.dart";
@@ -21,6 +25,9 @@ import "../../../data/models/client_record.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/models/exercise_def.dart";
 import "../../../data/models/exercise_prescription.dart";
+import "../../../data/models/program_day.dart";
+import "../../../data/models/saved_program.dart";
+import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../log_progress/line_chart_painter.dart";
 
@@ -33,8 +40,8 @@ class SetDraft {
 
 /// Mirrors ExerciseSetGrid.jsx, trimmed to the interactive logging grid
 /// (name/unilateral tag, prescribed weight/time/distance/rest, notes, and
-/// the sets-as-columns grid) — canonical-exercise metadata (video, cues,
-/// equipment, tempo) belongs to the not-yet-built Exercise Library feature.
+/// the sets-as-columns grid). The exercise library's own cue text stays in
+/// the library. The line under the name is this exercise's note.
 ///
 /// Built on a [Table] rather than two independent [Column]s for the label
 /// strip and the value columns — Table guarantees every row lines up across
@@ -57,6 +64,10 @@ class ExerciseSetGrid extends StatefulWidget {
     this.showSwipeHint = false,
     this.showsPr,
     this.rationalePending = false,
+    this.programId,
+    this.savedPrograms,
+    this.liveDays,
+    this.onSaveCue,
   });
 
   /// Replaces this exercise in the client's own program.
@@ -97,6 +108,20 @@ class ExerciseSetGrid extends StatefulWidget {
   /// still show. The line itself stays blank until the sentence arrives.
   final bool rationalePending;
 
+  /// The program on screen. The cue is written there when that program
+  /// holds the row, and onto the live split when the split has it too.
+  final String? programId;
+
+  /// Programs and live days to write. When omitted, the client's own lists
+  /// are used. The logger passes the copy it has already adopted so a cue
+  /// edit does not drop a swap that has not landed on the record yet.
+  final List<SavedProgram>? savedPrograms;
+  final List<ProgramDay>? liveDays;
+
+  /// Persists the edited cue. The logger saves it the same way it saves a
+  /// swapped exercise.
+  final void Function(ClientProgramCopy copy)? onSaveCue;
+
   @override
   State<ExerciseSetGrid> createState() => _ExerciseSetGridState();
 }
@@ -108,6 +133,8 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   late List<TextEditingController> _weightControllers;
   late List<FocusNode> _repsFocus;
   late List<FocusNode> _weightFocus;
+  bool _cueDraftOn = false;
+  String _cueDraft = "";
 
   @override
   void initState() {
@@ -123,6 +150,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         old.exercise.id != widget.exercise.id ||
         old.logExerciseId != widget.logExerciseId;
     if (identityChanged) {
+      _cueDraftOn = false;
       FocusManager.instance.primaryFocus?.unfocus();
       for (final node in [..._repsFocus, ..._weightFocus]) {
         node.unfocus();
@@ -132,6 +160,17 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     } else if (old.syncTick != widget.syncTick) {
       _pullFromStore();
     }
+    if (_cueDraftOn) {
+      final incoming = widget.exercise.rationale?.trim() ?? "";
+      if (widget.exercise.rationaleByCoach && incoming == _cueDraft.trim()) {
+        _cueDraftOn = false;
+      }
+    }
+  }
+
+  ExercisePrescription get _cueExercise {
+    if (!_cueDraftOn) return widget.exercise;
+    return withCoachRationale(widget.exercise, _cueDraft);
   }
 
   String _stored(String field, int setNum) {
@@ -308,8 +347,13 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         _PrescriptionFacts(exercise: exercise, onPlates: (pounds) => _showPlates(context, pounds)),
         Consumer(builder: (context, ref, _) {
           final catalog = ref.watch(exerciseCatalogProvider);
+          final canEdit = mayEditClientWorkouts(
+            trainerAuth: ref.watch(trainerAuthProvider),
+            coachCanEditClientWorkouts: ref.watch(platformSettingsProvider).coachCanEditClientWorkouts,
+          );
+          final noted = _cueExercise;
           final shown = shownExerciseNote(
-            exercise: exercise,
+            exercise: noted,
             peers: [
               for (final program in widget.client.savedPrograms)
                 for (final day in program.programDays) ...day.exercises,
@@ -320,66 +364,49 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
                 ExerciseLabel(id: item.id, name: item.name, muscle: item.primaryMuscle),
             ],
           );
-          final lines = [
-            if (shown.rationale != null) shown.rationale!,
-            if (widget.rationalePending && shown.rationale == null) "Writing a line…",
-            if (shown.coachNote != null) shown.coachNote!,
-          ];
-          if (lines.isEmpty) return const SizedBox.shrink();
+          final pending = widget.rationalePending && !_cueDraftOn && shown.rationale == null;
+          final note = shown.rationale;
+          final coachNote = shown.coachNote;
+          final hasNote = note != null || pending || coachNote != null;
+          if (!hasNote && !canEdit) return const SizedBox.shrink();
+          final faint = AppColors.mute.withValues(alpha: 0.55);
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final line in lines)
-                  Text(line, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
+                if (hasNote) ...[
+                  Text(
+                    "CUES",
+                    style: TextStyle(fontSize: 9.5, color: AppColors.gold, fontWeight: FontWeight.w800, letterSpacing: 1),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                if (note != null)
+                  _CueLine(text: note, faint: faint, onEdit: canEdit ? () => _editCue(note) : null),
+                if (pending)
+                  _CueLine(text: "Writing a line…", faint: faint, onEdit: canEdit ? () => _editCue("") : null),
+                if (coachNote != null)
+                  Text(coachNote, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
+                if (canEdit && note == null && !pending)
+                  _AddCuesButton(faint: faint, onTap: () => _editCue("")),
               ],
             ),
           );
         }),
-        // The catalogue's coaching cues are for the client — how to do the
-        // movement. Its coachNotes are deliberately not read here: those are
-        // the coach's private notes about the exercise and never reach the
-        // client's screen.
-        // The demo clip a coach filmed comes from the same catalogue entry,
-        // so both are resolved from one lookup.
+        // The library's cue text stays in the library. The demo clip still
+        // comes from the same catalogue entry. Coach notes on the catalogue
+        // exercise are private and are not read here.
         Consumer(builder: (context, ref, _) {
           final catalog = ref.watch(exerciseCatalogProvider);
           final matches = catalog.where((d) =>
               (exercise.exerciseId != null && d.id == exercise.exerciseId) ||
               (exercise.exerciseId == null && d.name.toLowerCase() == exercise.name.toLowerCase()));
-          final def = matches.isEmpty ? null : matches.first;
-          final cues = (def?.cues ?? "").trim();
-          final videoPath = def?.videoPath ?? "";
-          if (cues.isEmpty && videoPath.isEmpty) return const SizedBox.shrink();
+          final videoPath = matches.isEmpty ? "" : (matches.first.videoPath ?? "");
+          if (videoPath.isEmpty) return const SizedBox.shrink();
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (videoPath.isNotEmpty)
-                  WatchDemoButton(title: exercise.name, videoPath: videoPath),
-                if (videoPath.isNotEmpty && cues.isNotEmpty) const SizedBox(height: 6),
-                if (cues.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: 0.08),
-                      border: Border.all(color: AppColors.goldDim),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text("CUES", style: TextStyle(fontSize: 9.5, color: AppColors.gold, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                        const SizedBox(height: 2),
-                        Text(cues, style: TextStyle(fontSize: 12, color: AppColors.txt, height: 1.4)),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+            child: WatchDemoButton(title: exercise.name, videoPath: videoPath),
           );
         }),
         const SizedBox(height: 6),
@@ -538,6 +565,24 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         ),
       ),
     );
+  }
+
+  Future<void> _editCue(String current) async {
+    final next = await _showExerciseCueSheet(context, initial: current);
+    if (next == null || !mounted) return;
+    final copy = adoptExerciseRationale(
+      savedPrograms: widget.savedPrograms ?? widget.client.savedPrograms,
+      programDays: widget.liveDays ?? widget.client.programDays,
+      programId: widget.programId ?? "",
+      dayId: widget.dayId ?? "",
+      prescriptionId: widget.exercise.id,
+      text: next,
+    );
+    setState(() {
+      _cueDraftOn = true;
+      _cueDraft = next.trim();
+    });
+    widget.onSaveCue?.call(copy);
   }
 
   Future<void> _openSwap() async {
@@ -733,6 +778,161 @@ class _RowLabel extends StatelessWidget {
 }
 
 String _fmtNum(double n) => n % 1 == 0 ? n.toInt().toString() : n.toString();
+
+/// The note, with the edit control at the end of the words.
+class _CueLine extends StatelessWidget {
+  const _CueLine({required this.text, required this.faint, this.onEdit});
+
+  final String text;
+  final Color faint;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final edit = onEdit;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: text,
+            style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic),
+          ),
+          if (edit != null)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Tooltip(
+                  message: "Edit",
+                  child: InkWell(
+                    onTap: edit,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(LucideIcons.pencil, size: 13, color: faint),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddCuesButton extends StatelessWidget {
+  const _AddCuesButton({required this.faint, required this.onTap});
+
+  final Color faint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Text(
+          "Add cues",
+          style: TextStyle(fontSize: 12, color: faint, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+}
+
+/// Edits the cue under one exercise. Cancel returns null. Save returns the
+/// trimmed text, which may be empty when the cue is being cleared.
+Future<String?> _showExerciseCueSheet(BuildContext context, {required String initial}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.card,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: _CueSheet(initial: initial),
+    ),
+  );
+}
+
+class _CueSheet extends StatefulWidget {
+  const _CueSheet({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_CueSheet> createState() => _CueSheetState();
+}
+
+class _CueSheetState extends State<_CueSheet> {
+  late final TextEditingController _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: AppColors.line),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text("Cues", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt)),
+          const SizedBox(height: 4),
+          Text("Shown under this exercise.", style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.4)),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key("exercise-cue-editor"),
+            controller: _text,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            style: TextStyle(color: AppColors.txt, fontSize: 15),
+            decoration: InputDecoration(
+              hintText: "Cues for this exercise",
+              hintStyle: TextStyle(color: AppColors.mute),
+              filled: true,
+              fillColor: AppColors.bg,
+              isDense: true,
+              border: border,
+              enabledBorder: border,
+              focusedBorder: border.copyWith(borderSide: BorderSide(color: AppColors.gold)),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: BtnGhost(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("Cancel"),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: BtnGold(
+                  onPressed: () => Navigator.pop(context, _text.text.trim()),
+                  child: const Text("Save"),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _EquipmentPicture extends StatelessWidget {
   const _EquipmentPicture({required this.photoPath});

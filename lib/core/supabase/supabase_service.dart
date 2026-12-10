@@ -1774,6 +1774,7 @@ class SupabaseService {
       "aiNoteExerciseName",
       "purposeExerciseName",
     ]),
+    rationaleByCoach: j["rationaleByCoach"] == true,
     laterality: j["laterality"] as String? ?? "bilateral",
     supersetId: j["supersetId"] as String?,
     clientNoteText: j["clientFlag"] is Map
@@ -6284,6 +6285,7 @@ class SupabaseService {
     if (e.rationale != null && e.rationale!.trim().isNotEmpty) "rationale": e.rationale,
     if (e.rationaleExerciseId != null) "rationaleExerciseId": e.rationaleExerciseId,
     if (e.rationaleExerciseName != null) "rationaleExerciseName": e.rationaleExerciseName,
+    if (e.rationaleByCoach) "rationaleByCoach": true,
     "laterality": e.laterality,
     "supersetId": e.supersetId,
     "clientFlag": e.clientNoteText != null

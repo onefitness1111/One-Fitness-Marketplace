@@ -125,10 +125,22 @@ void main() {
     );
     final renamed = coach.copyWith(name: "Incline Press", exerciseId: "incline", setExerciseId: true);
     expect(renamed.rationale, isNull);
+    expect(renamed.rationaleByCoach, isFalse);
     expect(renamed.notes, "Pause at the bottom");
     expect(renamed.notesByCoach, isTrue);
     expect(renamed.notesExerciseName, "Incline Press");
     expect(renamed.notesExerciseId, "incline");
+    final hand = coach.copyWith(
+      setRationale: true,
+      rationale: coach.rationale,
+      rationaleExerciseId: "bench",
+      rationaleExerciseName: "Bench Press",
+      rationaleByCoach: true,
+    );
+    final moved = hand.copyWith(name: "Incline Press", exerciseId: "incline", setExerciseId: true);
+    expect(moved.rationale, isNull);
+    expect(moved.rationaleByCoach, isFalse);
+    expect(moved.notesByCoach, isTrue);
 
     final added = [
       coach,

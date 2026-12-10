@@ -11,6 +11,32 @@ export function callerMayAsk(role) {
   return role === "coach" || role === "owner";
 }
 
+/// True when this exercise's cue was typed by a coach or the owner.
+/// A hand-edited line, including one they cleared, is not rewritten.
+export function handEditedCue(days, { dayId, exerciseId, exerciseName } = {}) {
+  if (!Array.isArray(days)) return false;
+  const wantDay = String(dayId ?? "").trim();
+  const wantId = String(exerciseId ?? "").trim();
+  const wantName = String(exerciseName ?? "").trim().toLowerCase();
+  if (!wantId && !wantName) return false;
+  for (const day of days) {
+    if (!day || typeof day !== "object") continue;
+    if (wantDay && String(day.id ?? "") !== wantDay) continue;
+    const exercises = Array.isArray(day.exercises) ? day.exercises : [];
+    for (const exercise of exercises) {
+      if (!exercise || exercise.rationaleByCoach !== true) continue;
+      const id = String(exercise.exerciseId ?? "").trim();
+      const name = String(exercise.name ?? "").trim().toLowerCase();
+      if (wantId && id) {
+        if (id === wantId) return true;
+        continue;
+      }
+      if (wantName && name === wantName) return true;
+    }
+  }
+  return false;
+}
+
 export function clientAccessible(row) {
   if (!row || row.role !== "client") return false;
   if (row.deleted_at || row.banned_at) return false;

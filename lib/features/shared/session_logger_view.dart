@@ -206,6 +206,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   ClientProgramCopy? _adopted;
   final Map<String, String> _liveRationale = {};
   final Set<String> _rationalePending = {};
+  final Set<String> _cueLocked = {};
   late final RationaleQueue _rationales = RationaleQueue(
     ask: (request) => SupabaseService.exerciseRationale(
       clientId: request.clientId,
@@ -831,19 +832,44 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   ExercisePrescription _shown(ExercisePrescription ex) {
     final swap = _swaps[ex.id];
     if (swap == null) return ex;
-    final sentence = _liveRationale[ex.id];
-    return ex.copyWith(
+    final swapped = ex.copyWith(
       name: swap.name,
       exerciseId: swap.id,
       setExerciseId: true,
       group: swap.primaryMuscle,
       setGroup: true,
       swappedIn: true,
-      setRationale: sentence != null,
-      rationale: sentence,
-      rationaleExerciseId: swap.id,
-      rationaleExerciseName: swap.name,
     );
+    if (_cueLocked.contains(ex.id)) return swapped;
+    return withGeneratedRationale(swapped, _liveRationale[ex.id]);
+  }
+
+  bool _coachHoldsCue(List<ProgramDay> days, String dayId, String prescriptionId) {
+    for (final day in days) {
+      if (day.id != dayId) continue;
+      for (final exercise in day.exercises) {
+        if (exercise.id == prescriptionId && exercise.rationaleByCoach) return true;
+      }
+    }
+    return false;
+  }
+
+  bool _copyHoldsCue(ClientProgramCopy copy, String dayId, String prescriptionId) {
+    if (_coachHoldsCue(copy.programDays, dayId, prescriptionId)) return true;
+    for (final program in copy.savedPrograms) {
+      if (_coachHoldsCue(program.programDays, dayId, prescriptionId)) return true;
+    }
+    return false;
+  }
+
+  void _persistCue(String exerciseId, ClientProgramCopy copy) {
+    setState(() {
+      _cueLocked.add(exerciseId);
+      _rationalePending.remove(exerciseId);
+      _liveRationale.remove(exerciseId);
+      if (copy.changed) _adopted = copy;
+    });
+    if (copy.changed) _persistSwap(copy);
   }
 
   /// The swap stays on this workout and is written into the client's own
@@ -872,9 +898,13 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _swapFrom.putIfAbsent(ex.id, () => ex.name);
       _swaps[ex.id] = replacement;
       _liveRationale.remove(ex.id);
-      if (adopted.changed) _adopted = adopted;
+      if (adopted.changed) {
+        _adopted = adopted;
+        _cueLocked.remove(ex.id);
+      }
     });
     if (adopted.changed) _persistSwap(adopted);
+    if (_copyHoldsCue(adopted, day.id, ex.id)) return;
     _rationales.schedule(
       key: ex.id,
       request: RationaleAsk(
@@ -898,7 +928,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
         final stillThisSwap = _swaps[ex.id]?.id == replacement.id;
         setState(() {
           _rationalePending.remove(ex.id);
-          if (sentence != null && stillThisSwap) _liveRationale[ex.id] = sentence;
+          if (sentence != null && stillThisSwap && !_cueLocked.contains(ex.id)) {
+            _liveRationale[ex.id] = sentence;
+          }
         });
       },
     );
@@ -1530,6 +1562,10 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                               clientId: client.id,
                               coachLed: widget.loggedBy != "client",
                               showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
+                              programId: prog.id,
+                              savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
+                              liveDays: _adopted?.programDays ?? client.programDays,
+                              onSaveCue: (copy) => _persistCue(ex.id, copy),
                             ),
                             if (_live != null)
                               LiveNotesBox(
@@ -1600,6 +1636,10 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                               clientId: client.id,
                               coachLed: widget.loggedBy != "client",
                               showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
+                              programId: prog.id,
+                              savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
+                              liveDays: _adopted?.programDays ?? client.programDays,
+                              onSaveCue: (copy) => _persistCue(ex.id, copy),
                             ),
                             if (_live != null)
                               LiveNotesBox(
