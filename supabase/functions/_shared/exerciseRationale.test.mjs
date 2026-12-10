@@ -8,6 +8,7 @@ import {
   clientAccessible,
   coachSentence,
   firstNameOnly,
+  handEditedCue,
 } from "./exerciseRationale.mjs";
 
 test("only a coach or the owner may ask", () => {
@@ -60,11 +61,32 @@ test("a sentence that uses a last name or mentions AI is dropped or cleaned", ()
   assert.equal(coachSentence("   ", "Dylan"), null);
 });
 
+test("a hand-edited cue is left alone", () => {
+  const days = [{
+    id: "day-c",
+    title: "Back",
+    exercises: [
+      { id: "slot", name: "EZ-bar curl", exerciseId: "ex-ez-bar-curl", rationaleByCoach: true, rationale: "Keep the elbows quiet." },
+      { id: "other", name: "Chin-up", exerciseId: "ex-chin-up", rationale: "Back width." },
+    ],
+  }];
+  assert.equal(handEditedCue(days, { dayId: "day-c", exerciseId: "ex-ez-bar-curl", exerciseName: "EZ-bar curl" }), true);
+  assert.equal(handEditedCue(days, { dayId: "day-c", exerciseId: "ex-chin-up", exerciseName: "Chin-up" }), false);
+  assert.equal(handEditedCue(days, { dayId: "other-day", exerciseId: "ex-ez-bar-curl", exerciseName: "EZ-bar curl" }), false);
+  assert.equal(handEditedCue(null, { exerciseName: "EZ-bar curl" }), false);
+  const cleared = [{
+    id: "day-c",
+    exercises: [{ name: "EZ-bar curl", rationaleByCoach: true }],
+  }];
+  assert.equal(handEditedCue(cleared, { dayId: "day-c", exerciseName: "EZ-bar curl" }), true);
+});
+
 test("the function checks a signed-in coach and writes no program", () => {
   const fn = readFileSync(new URL("../exercise-rationale/index.ts", import.meta.url), "utf8");
   const body = fn.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
   assert.match(body, /callerMayAsk/);
   assert.match(body, /clientAccessible/);
+  assert.match(body, /handEditedCue/);
   assert.equal(body.includes("savedPrograms"), false);
   assert.equal(body.includes("primary_trainer_id"), false);
   assert.equal(body.includes("ANTHROPIC_API_KEY") && body.includes("console"), true);

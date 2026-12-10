@@ -34,8 +34,10 @@ class RationaleAsk {
 }
 
 /// Stores a generated sentence on the exercise it was written for.
-/// The coach's own notes and cues are left as they are.
+/// The coach's own notes stay. A hand-edited cue stays too: once
+/// [ExercisePrescription.rationaleByCoach] is set, this returns the same row.
 ExercisePrescription withGeneratedRationale(ExercisePrescription exercise, String? sentence) {
+  if (exercise.rationaleByCoach) return exercise;
   final text = sentence?.trim() ?? "";
   if (text.isEmpty) return exercise;
   return exercise.copyWith(
@@ -45,7 +47,30 @@ ExercisePrescription withGeneratedRationale(ExercisePrescription exercise, Strin
         ? exercise.exerciseId
         : exercise.id,
     rationaleExerciseName: exercise.name,
+    rationaleByCoach: false,
   );
+}
+
+/// A coach or the owner wrote this cue, or cleared it on purpose.
+/// Empty text removes the line and still marks the row so a later
+/// automatic sentence cannot fill it back in. A leftover line that was
+/// stored in notes, and was not typed as the coach's own note, is cleared
+/// so it does not reappear once the cue is gone.
+ExercisePrescription withCoachRationale(ExercisePrescription exercise, String? text) {
+  final trimmed = text?.trim() ?? "";
+  final sourceId = (exercise.exerciseId != null && exercise.exerciseId!.trim().isNotEmpty)
+      ? exercise.exerciseId
+      : exercise.id;
+  final next = exercise.copyWith(
+    setRationale: true,
+    rationale: trimmed.isEmpty ? null : trimmed,
+    rationaleExerciseId: trimmed.isEmpty ? null : sourceId,
+    rationaleExerciseName: trimmed.isEmpty ? null : exercise.name,
+    rationaleByCoach: true,
+  );
+  final leftover = exercise.notes?.trim() ?? "";
+  if (exercise.notesByCoach || leftover.isEmpty) return next;
+  return next.copyWith(setNotes: true, notes: null, notesByCoach: false);
 }
 
 /// One in-flight request per exercise. A quick series of edits to the same

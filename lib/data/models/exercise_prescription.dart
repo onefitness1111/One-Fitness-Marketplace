@@ -20,6 +20,7 @@ class ExercisePrescription {
     this.rationale,
     this.rationaleExerciseId,
     this.rationaleExerciseName,
+    this.rationaleByCoach = false,
     this.laterality = "bilateral",
     this.supersetId,
     this.clientNoteText,
@@ -52,13 +53,18 @@ class ExercisePrescription {
   final String? notesExerciseId;
   final String? notesExerciseName;
 
-  /// Short AI reason this movement is in the day. Travels on this object.
+  /// Short reason this movement is in the day. Travels on this object.
   /// Cleared when the movement is replaced or renamed. Hidden when
   /// [rationaleExerciseId] or [rationaleExerciseName] names a different
   /// exercise than the one this row currently is.
   final String? rationale;
   final String? rationaleExerciseId;
   final String? rationaleExerciseName;
+
+  /// True once a coach or the owner typed [rationale] themselves, including
+  /// when they cleared it. Automatic note writing leaves that row alone.
+  /// Replacing the movement drops the flag with the old sentence.
+  final bool rationaleByCoach;
 
   final String laterality; // "bilateral" | "unilateral"
   final String? supersetId; // shared id links consecutive exercises into a superset
@@ -101,6 +107,7 @@ class ExercisePrescription {
     String? rationale,
     String? rationaleExerciseId,
     String? rationaleExerciseName,
+    bool? rationaleByCoach,
     bool setRationale = false,
     bool clearRationale = false,
     String? laterality,
@@ -162,6 +169,7 @@ class ExercisePrescription {
       rationale: dropRationale ? null : (setRationale ? rationale : this.rationale),
       rationaleExerciseId: dropRationale ? null : (setRationale ? rationaleExerciseId : this.rationaleExerciseId),
       rationaleExerciseName: dropRationale ? null : (setRationale ? rationaleExerciseName : this.rationaleExerciseName),
+      rationaleByCoach: dropRationale ? false : (setRationale ? (rationaleByCoach ?? this.rationaleByCoach) : this.rationaleByCoach),
       laterality: laterality ?? this.laterality,
       supersetId: clearSupersetId ? null : (supersetId ?? this.supersetId),
       clientNoteText: clearClientNote ? null : (clientNoteText ?? this.clientNoteText),

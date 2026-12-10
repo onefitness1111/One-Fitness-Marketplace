@@ -2,6 +2,21 @@ import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
 import "../utils/ai_visibility.dart";
 
+/// Who may change a client's workout program.
+///
+/// The same rule as the program builder: the owner always may, and a coach
+/// may only when coaches are allowed to edit client workouts. A client is
+/// not signed in as staff, so [trainerAuth] is empty and this is false.
+bool mayEditClientWorkouts({
+  required String? trainerAuth,
+  required bool coachCanEditClientWorkouts,
+}) {
+  final auth = trainerAuth?.trim() ?? "";
+  if (auth.isEmpty) return false;
+  if (auth == "owner") return true;
+  return coachCanEditClientWorkouts;
+}
+
 /// How a coach's edit lands on the client's current program.
 ///
 /// Adding a day, removing a day, editing a day, an AI-draft review, and

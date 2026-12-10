@@ -87,6 +87,40 @@ void main() {
     expect(next.rationaleExerciseName, "EZ-bar curl");
     expect(next.notes, "Pause at the bottom");
     expect(next.notesByCoach, isTrue);
+    expect(next.rationaleByCoach, isFalse);
     expect(withGeneratedRationale(exercise, "  "), same(exercise));
+  });
+
+  test("a hand-edited cue is not replaced, and clearing it stays cleared", () {
+    const exercise = ExercisePrescription(
+      id: "slot",
+      name: "EZ-bar curl",
+      exerciseId: "ex-ez-bar-curl",
+      rationale: "Keep the elbows quiet.",
+      rationaleByCoach: true,
+    );
+    expect(
+      withGeneratedRationale(exercise, "EZ-bar curl adds biceps work while the back is fresh."),
+      same(exercise),
+    );
+    final cleared = withCoachRationale(exercise, "  ");
+    expect(cleared.rationale, isNull);
+    expect(cleared.rationaleByCoach, isTrue);
+    expect(withGeneratedRationale(cleared, "A new sentence."), same(cleared));
+
+    const legacy = ExercisePrescription(
+      id: "slot",
+      name: "EZ-bar curl",
+      exerciseId: "ex-ez-bar-curl",
+      notes: "EZ-bar curl stays strict at the bottom.",
+    );
+    final claimed = withCoachRationale(legacy, "Keep the elbows quiet.");
+    expect(claimed.rationale, "Keep the elbows quiet.");
+    expect(claimed.notes, isNull);
+    expect(claimed.rationaleByCoach, isTrue);
+    final emptied = withCoachRationale(claimed, "");
+    expect(emptied.rationale, isNull);
+    expect(emptied.notes, isNull);
+    expect(withGeneratedRationale(emptied, "Filled back in."), same(emptied));
   });
 }

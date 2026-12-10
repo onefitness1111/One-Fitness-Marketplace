@@ -13,6 +13,7 @@ import {
   clientAccessible,
   coachSentence,
   firstNameOnly,
+  handEditedCue,
 } from "../_shared/exerciseRationale.mjs";
 
 const CORS = {
@@ -79,6 +80,13 @@ serve(async (req) => {
         const { data: record } = await admin.from("client_records").select("data").eq("profile_id", clientId).maybeSingle();
         const days = record?.data?.programDays;
         if (Array.isArray(days)) {
+          if (handEditedCue(days, {
+            dayId,
+            exerciseId: String(body.exerciseId ?? ""),
+            exerciseName,
+          })) {
+            return json({ sentence: null });
+          }
           otherDays = days
             .filter((day: { id?: string; title?: string }) => day && day.id !== dayId && day.title)
             .map((day: { title?: string }) => String(day.title))

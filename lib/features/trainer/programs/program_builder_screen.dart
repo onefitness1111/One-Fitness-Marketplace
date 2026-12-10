@@ -589,6 +589,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   /// not wipe a line that has since been stored, and must not touch notes
   /// the coach just typed.
   ExercisePrescription _keepArrivedRationale(ExercisePrescription existing, ExercisePrescription edited) {
+    if (edited.rationaleByCoach) return edited;
     final arrived = filledText(existing.rationale);
     final editedLine = filledText(edited.rationale);
     if (arrived == null || editedLine != null) return edited;
@@ -602,7 +603,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   }
 
   void _askRationale(ProgramDay day, ExercisePrescription exercise) {
-    if (exercise.boxingDrill) return;
+    if (exercise.boxingDrill || exercise.rationaleByCoach) return;
     final dayId = day.id;
     final catalogId = exercise.exerciseId;
     final name = exercise.name;
