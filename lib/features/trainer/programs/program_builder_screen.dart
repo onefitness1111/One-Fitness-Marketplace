@@ -122,6 +122,11 @@ Future<String> persistBuiltProgram({
         savedPrograms: edit.persistPrograms ? edit.programs : r.savedPrograms,
       );
     });
+    // A new program only. An edit of the one they already have does not
+    // email again. The note is sent after the save and cannot fail it.
+    if (edit.created && edit.updated != null) {
+      SupabaseService.notifyProgramReady(clientId: clientId, kind: "workout", programId: edit.updated!.id);
+    }
   }
   final libraryUpdate = edit.libraryUpdate;
   if (libraryUpdate != null) {

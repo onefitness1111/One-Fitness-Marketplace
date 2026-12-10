@@ -7,6 +7,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/utils/notification_triggers.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
@@ -66,6 +67,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
   bool _generatingDraft = false;
   bool _regeneratingDraft = false;
   bool _saving = false;
+  late final bool _nutritionWasBuilt = nutritionPlanIsBuilt(widget.existing);
+  bool _announcedNutrition = false;
   bool _copied = false;
   String? _error;
   String? _fileErr;
@@ -122,6 +125,16 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
         scaledMacros: scaling?.scaledMacros,
       ),
     ]);
+  }
+
+  /// One note per newly published plan on this screen. Applying a draft and
+  /// then hitting Save must not send two.
+  void _announceNutrition(String programId) {
+    if (_announcedNutrition) return;
+    final clientId = widget.clientId;
+    if (clientId == null || clientId.isEmpty) return;
+    _announcedNutrition = true;
+    SupabaseService.notifyProgramReady(clientId: clientId, kind: "nutrition", programId: programId);
   }
 
   NutritionPlan _buildPlan() => NutritionPlan(
@@ -242,6 +255,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
             widget.clientId!,
             (r) => r.copyWith(nutrition: _buildPlan(), savedNutritionPrograms: nextPrograms),
           );
+      _announceNutrition(draft.id);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = "Couldn't apply this draft — check your connection and try again.");
@@ -273,6 +287,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
       try {
         await SupabaseService.updateClientNutrition(widget.clientId!, plan);
         ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId!, (r) => r.copyWith(nutrition: plan));
+        if (!_nutritionWasBuilt && nutritionPlanIsBuilt(plan)) _announceNutrition("live");
         if (mounted) Navigator.of(context).maybePop();
       } catch (e) {
         if (!mounted) return;
