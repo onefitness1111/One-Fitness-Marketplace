@@ -1062,7 +1062,8 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't assign — check your connection and try again.")));
                       }
-                    }),
+                    });
+                  },
                   onDuplicate: null,
                   onDelete: () async {
                     if (!await _confirm("Delete template \"${e.name}\"? This can't be undone.", confirmLabel: "Delete")) return;
