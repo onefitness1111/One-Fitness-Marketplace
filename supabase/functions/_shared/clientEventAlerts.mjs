@@ -10,8 +10,8 @@
 //   - writes the title and body itself,
 //   - sends each alert once (dedupe) and never by text message.
 // A new-client signup also emails each owner once, on that same claim, so a
-// retry cannot send the email twice. The client's email and phone appear
-// only in that owner email, never on the push.
+// retry cannot send the email twice. The client's email, phone, city, state,
+// and billing details appear only in that owner email, never on the push.
 // Anything else from a client is refused, so a client can't message
 // arbitrary people or send words of their own.
 
@@ -200,12 +200,96 @@ export function formatSignupTime(iso) {
   return `${clock} (${SIGNUP_TIME_ZONE})`;
 }
 
+/** A stored billing address counts only when the street line is filled in. */
+export function billingAddressOnFile(address) {
+  return !!address && typeof address === "object" && cleanLine(address.line1) !== "";
+}
+
+/** One line: street, city, state, postal code. Blank parts are left off. */
+export function formatStoredAddress(address) {
+  if (!address || typeof address !== "object") return "";
+  const line1 = cleanLine(address.line1);
+  const line2 = cleanLine(address.line2);
+  const city = cleanLine(address.city);
+  const state = cleanLine(address.state);
+  const postal = cleanLine(address.postal_code ?? address.postalCode);
+  const country = cleanLine(address.country);
+  const region = [state, postal].filter(Boolean).join(" ");
+  const cityLine = [city, region].filter(Boolean).join(", ");
+  const parts = [line1, line2, cityLine];
+  if (country && country.toUpperCase() !== "US" && country.toUpperCase() !== "USA") parts.push(country);
+  return parts.filter(Boolean).join(", ");
+}
+
+function titleBrand(brand) {
+  const clean = cleanLine(brand).replace(/[^a-zA-Z ]/g, "").trim();
+  if (!clean) return "Card";
+  return clean.slice(0, 24).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
+function formatExpiry(month, year) {
+  const m = Number(month);
+  const y = Number(year);
+  if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y)) return "";
+  const yy = String(Math.abs(y) % 100).padStart(2, "0");
+  return `${String(m).padStart(2, "0")}/${yy}`;
+}
+
+/**
+ * Brand, last 4, and expiry only. Anything that is not a 4-digit last 4
+ * is dropped, so a full card number cannot be printed.
+ */
+export function cardSummaryLine(card) {
+  if (!card || typeof card !== "object") return "";
+  const last4 = String(card.last4 ?? "").trim();
+  if (!/^\d{4}$/.test(last4)) return "";
+  const summary = `${titleBrand(card.brand)} •••• ${last4}`;
+  const exp = formatExpiry(card.expMonth, card.expYear);
+  return exp ? `${summary}, exp ${exp}` : summary;
+}
+
+/**
+ * What the owner email should say about billing.
+ * lookupFailed wins: we do not guess "none" when the read did not finish.
+ * A saved card, a saved bank method (with no account number), or a street
+ * address already stored on the client counts as on file.
+ */
+export function billingFromRecords({ billingAddress, cardAddress, card, bankOnFile, lookupFailed } = {}) {
+  if (lookupFailed) return { status: "unavailable" };
+  const stored = billingAddressOnFile(billingAddress) ? billingAddress : null;
+  const fromCard = !stored && cardAddress && typeof cardAddress === "object" ? cardAddress : null;
+  const addressText = formatStoredAddress(stored || fromCard);
+  const summary = cardSummaryLine(card);
+  const onFile = !!stored || !!summary || bankOnFile === true;
+  if (!onFile) return { status: "none" };
+  return {
+    status: "on_file",
+    addressText,
+    card: summary ? { brand: card.brand, last4: card.last4, expMonth: card.expMonth, expYear: card.expYear } : null,
+  };
+}
+
+function billingLines(billing) {
+  const status = billing?.status;
+  if (status === "unavailable") return ["Billing status unavailable"];
+  if (status !== "on_file") return ["❌ No billing info yet"];
+  const lines = ["✅ Billing info on file"];
+  const address = cleanLine(billing.addressText);
+  const card = cardSummaryLine(billing.card);
+  if (address) lines.push(`Billing address: ${address}`);
+  if (card) lines.push(`Card: ${card}`);
+  return lines;
+}
+
 /**
  * The owner-only signup email. Null unless the recipient's role is owner
- * and that owner account has an email address. Phone is omitted when the
- * client has none. No coach field: clients are not assigned to a coach.
+ * and that owner account has an email address. Phone, city, and state are
+ * omitted when missing. No coach field: clients are not assigned to a coach.
+ * Card text is brand, last 4, and expiry only.
  */
-export function signupOwnerEmail({ recipientRole, ownerEmail, clientName, clientEmail, clientPhone, signedUpAt }) {
+export function signupOwnerEmail({
+  recipientRole, ownerEmail, clientName, clientEmail, clientPhone, signedUpAt, city, state, billing,
+}) {
   if (String(recipientRole ?? "").trim() !== "owner") return null;
   const to = cleanLine(ownerEmail);
   if (!to || !to.includes("@")) return null;
@@ -219,7 +303,11 @@ export function signupOwnerEmail({ recipientRole, ownerEmail, clientName, client
     `Email: ${email}`,
   ];
   if (phone) lines.push(`Phone: ${phone}`);
-  lines.push(`Signed up: ${formatSignupTime(signedUpAt)}`, "", EMAIL_SIGNOFF);
+  const cityLine = cleanLine(city);
+  const stateLine = cleanLine(state);
+  if (cityLine) lines.push(`City: ${cityLine}`);
+  if (stateLine) lines.push(`State: ${stateLine}`);
+  lines.push(`Signed up: ${formatSignupTime(signedUpAt)}`, ...billingLines(billing), "", EMAIL_SIGNOFF);
   return {
     to,
     subject: `New client signup: ${name}`,
@@ -249,6 +337,9 @@ export async function deliverOneRecipient({ claim, alertKind, recipientRole, own
       clientEmail: client.clientEmail,
       clientPhone: client.clientPhone,
       signedUpAt: client.signedUpAt,
+      city: client.city,
+      state: client.state,
+      billing: client.billing,
     })
     : null;
   if (!mail) return { pushed: true, emailed: false };

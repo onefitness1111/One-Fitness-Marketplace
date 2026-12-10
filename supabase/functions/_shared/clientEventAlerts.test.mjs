@@ -6,6 +6,8 @@ import {
   buildAlert,
   callerTargetAllowed,
   classifyClientPush,
+  billingFromRecords,
+  cardSummaryLine,
   deliverOneRecipient,
   formatSignupTime,
   formatWhen,
@@ -125,6 +127,8 @@ const signupClient = {
   clientEmail: "sam@client.test",
   clientPhone: "(310) 555-0100",
   signedUpAt: SIGNED_UP,
+  city: "Burbank",
+  state: "CA",
 };
 
 test("signup time is Pacific, with the zone name and the zone id", () => {
@@ -152,6 +156,9 @@ test("each owner gets one signup email with the client's details", async () => {
     assert.match(mail.text, /Name: Sam Taylor/);
     assert.match(mail.text, /Email: sam@client.test/);
     assert.match(mail.text, /Phone: \(310\) 555-0100/);
+    assert.match(mail.text, /City: Burbank/);
+    assert.match(mail.text, /State: CA/);
+    assert.match(mail.text, /❌ No billing info yet/);
     assert.match(mail.text, /Signed up: Sun, Nov 22, 2026 at 10:00 AM PST \(America\/Los_Angeles\)/);
     assert.equal(/\bAI\b/i.test(`${mail.subject}\n${mail.text}`), false);
     assert.equal(/assigned coach|primary_trainer/i.test(mail.text), false);
@@ -248,8 +255,109 @@ test("coaches, clients, and other alert kinds never get the signup email", async
     assert.equal(result.emailed, false, kind);
   }
   assert.equal(emails.length, 0);
-  assert.equal(signupOwnerEmail({ recipientRole: "coach", ownerEmail: "coach@one.test", ...client }), null);
+  assert.equal(signupOwnerEmail({
+    recipientRole: "coach",
+    ownerEmail: "coach@one.test",
+    ...client,
+    billing: billingFromRecords({
+      billingAddress: { line1: "123 Main St", city: "Burbank", state: "CA", postal_code: "91502" },
+      card: { brand: "visa", last4: "4242", expMonth: 8, expYear: 2028 },
+    }),
+  }), null);
   assert.equal(signupOwnerEmail({ recipientRole: "owner", ownerEmail: "  ", ...client }), null);
+});
+
+test("city and state are included when present and left off when missing", () => {
+  const both = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, city: "Burbank", state: "CA",
+  });
+  assert.match(both.text, /City: Burbank/);
+  assert.match(both.text, /State: CA/);
+  const cityOnly = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, city: "Burbank", state: "  ",
+  });
+  assert.match(cityOnly.text, /City: Burbank/);
+  assert.equal(cityOnly.text.includes("State:"), false);
+  const neither = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, city: "", state: null,
+  });
+  assert.equal(neither.text.includes("City:"), false);
+  assert.equal(neither.text.includes("State:"), false);
+  assert.match(neither.text, /Email: sam@client.test/);
+});
+
+test("billing on file shows the address and a card summary, nothing more", () => {
+  const billing = billingFromRecords({
+    billingAddress: { line1: "123 Main St", line2: "Apt 4", city: "Burbank", state: "CA", postal_code: "91502", country: "US" },
+    card: { brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, number: "4242424242424242", cvc: "123" },
+  });
+  const mail = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, billing,
+  });
+  assert.match(mail.text, /✅ Billing info on file/);
+  assert.match(mail.text, /Billing address: 123 Main St, Apt 4, Burbank, CA 91502/);
+  assert.match(mail.text, /Card: Visa •••• 4242, exp 08\/28/);
+  assert.equal(mail.text.includes("4242424242424242"), false);
+  assert.equal(/\bcvc\b/i.test(mail.text), false);
+  assert.equal(mail.text.includes("❌"), false);
+  assert.equal(cardSummaryLine({ brand: "mastercard", last4: "4242424242424242", expMonth: 1, expYear: 2030 }), "");
+  const fromCard = billingFromRecords({
+    cardAddress: { city: "Glendale", state: "CA", postal_code: "91201" },
+    card: { brand: "amex", last4: "0005", expMonth: 12, expYear: 27 },
+  });
+  const cardMail = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, city: "", state: "", billing: fromCard,
+  });
+  assert.match(cardMail.text, /Card: Amex •••• 0005, exp 12\/27/);
+  assert.match(cardMail.text, /Billing address: Glendale, CA 91201/);
+  assert.equal(cardMail.text.includes("City:"), false);
+});
+
+test("no billing info shows only the not-yet line", () => {
+  const billing = billingFromRecords({
+    billingAddress: { line1: "", city: "Burbank", state: "CA" },
+    card: null,
+  });
+  assert.equal(billing.status, "none");
+  const mail = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, billing,
+  });
+  assert.match(mail.text, /❌ No billing info yet/);
+  assert.equal(mail.text.includes("Billing address:"), false);
+  assert.equal(mail.text.includes("Card:"), false);
+  assert.equal(mail.text.includes("✅"), false);
+  const bankOnly = billingFromRecords({ bankOnFile: true });
+  assert.equal(bankOnly.status, "on_file");
+  assert.equal(bankOnly.card, null);
+  const bankMail = signupOwnerEmail({
+    recipientRole: "owner", ownerEmail: "owner@one.test", ...signupClient, billing: bankOnly,
+  });
+  assert.match(bankMail.text, /✅ Billing info on file/);
+  assert.equal(bankMail.text.includes("6789"), false);
+  assert.equal(bankMail.text.includes("Card:"), false);
+});
+
+test("a billing lookup failure still sends the email and does not claim there is no billing", async () => {
+  let pushed = 0;
+  const emails = [];
+  const result = await deliverOneRecipient({
+    claim: async () => true,
+    alertKind: "signup",
+    recipientRole: "owner",
+    ownerEmail: "owner@one.test",
+    client: { ...signupClient, billing: { status: "unavailable" } },
+    push: async () => { pushed += 1; },
+    sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }); },
+  });
+  assert.equal(result.pushed, true);
+  assert.equal(result.emailed, true);
+  assert.equal(pushed, 1);
+  assert.equal(emails.length, 1);
+  assert.match(emails[0].text, /Billing status unavailable/);
+  assert.match(emails[0].text, /City: Burbank/);
+  assert.equal(emails[0].text.includes("❌"), false);
+  assert.equal(emails[0].text.includes("Card:"), false);
+  assert.equal(billingFromRecords({ lookupFailed: true, card: { brand: "visa", last4: "4242", expMonth: 8, expYear: 2028 } }).status, "unavailable");
 });
 
 async function deliverSignup(recipients, client, { seen, emails, pushes }) {
@@ -368,10 +476,22 @@ test("signup contact details are loaded only for the owner email", () => {
   assert.ok(src.includes('onConflict: "kind,ref,recipient_id"'));
   assert.ok(src.includes("ignoreDuplicates: true"));
   assert.ok(src.includes("sendPush(tokens, alert.title, alert.body, data)"));
+  assert.ok(src.includes('.select("city, state, billing_address, stripe_customer_id")'));
+  assert.ok(src.includes('method: "GET"'));
+  assert.ok(src.includes("STRIPE_SECRET_KEY"));
+  assert.ok(src.includes("signup billing lookup failed"));
   assert.equal(src.includes("data.email"), false);
   assert.equal(src.includes("data.phone"), false);
+  assert.equal(src.includes("data.city"), false);
+  assert.equal(src.includes("data.card"), false);
+  assert.equal(src.includes("us_bank_account.last4"), false);
+  assert.equal(src.includes("us_bank_account?.last4"), false);
+  assert.equal(/method:\s*"POST"/.test(src), false);
+  assert.equal(/paymentMethods\.(create|update|detach|attach)/.test(src), false);
   assert.equal(src.includes("smsClientIfOptedIn"), false);
   assert.equal(src.includes("sendSms"), false);
   const measurement = src.slice(src.indexOf('case "measurement"'), src.indexOf('case "intake"'));
   assert.equal(measurement.includes("email, phone"), false);
+  assert.equal(measurement.includes("billing_address"), false);
+  assert.equal(measurement.includes("stripe_customer_id"), false);
 });

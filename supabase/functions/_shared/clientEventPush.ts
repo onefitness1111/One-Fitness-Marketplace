@@ -4,14 +4,16 @@
 // Every read here filters on the caller's own id, so the event must be the
 // caller's own. Recipients, title, and body come only from the server.
 // Push for every alert. A signup also emails each owner once, on the same
-// claim as the push. Never SMS. The client's email and phone are read only
-// for that owner email and are not put on the push.
+// claim as the push. Never SMS. The client's email, phone, city, state, and
+// billing details are read only for that owner email and are not put on the push.
 import { sendPush } from "./sendPush.ts";
 import { sendEmail } from "./sendEmail.ts";
 import type { Admin } from "./messagingGuard.ts";
 import {
   CLIENT_ALERTS_PER_HOUR,
   EVENT_WINDOW_MIN,
+  billingAddressOnFile,
+  billingFromRecords,
   buildAlert,
   callerTargetAllowed,
   classifyClientPush,
@@ -34,6 +36,118 @@ async function signupOwners(admin: Admin): Promise<{ id: string; email: string }
     id: r.id,
     email: String(r.email ?? "").trim(),
   }));
+}
+
+type SignupBilling = { status: string; addressText?: string; card?: { brand?: string; last4?: string; expMonth?: number; expYear?: number } | null };
+
+// Read-only Stripe GET. Never logs the response, which can carry a last 4.
+async function stripeGet(path: string): Promise<Record<string, unknown>> {
+  const secret = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
+  if (!secret) throw new Error("STRIPE_SECRET_KEY is not set");
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${secret}`, "Stripe-Version": "2024-06-20" },
+  });
+  if (!res.ok) throw new Error(`Stripe read failed (${res.status})`);
+  return await res.json() as Record<string, unknown>;
+}
+
+function addressParts(raw: unknown): { line1: string; line2: string; city: string; state: string; postal_code: string } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  return {
+    line1: String(a.line1 ?? ""),
+    line2: String(a.line2 ?? ""),
+    city: String(a.city ?? ""),
+    state: String(a.state ?? ""),
+    postal_code: String(a.postal_code ?? ""),
+  };
+}
+
+// The customer's default payment method, or the first saved card.
+// A bank account counts as on file and its account number is not read.
+async function readSavedPaymentMethod(customerId: string): Promise<{
+  card: { brand: string; last4: string; expMonth: number; expYear: number } | null;
+  cardAddress: { line1: string; line2: string; city: string; state: string; postal_code: string } | null;
+  bankOnFile: boolean;
+}> {
+  const none = { card: null, cardAddress: null, bankOnFile: false };
+  const customer = await stripeGet(`customers/${encodeURIComponent(customerId)}`);
+  if (customer.deleted === true) return none;
+  const invoice = customer.invoice_settings as { default_payment_method?: unknown } | undefined;
+  const fallback = invoice?.default_payment_method;
+  const defaultId = typeof fallback === "string" ? fallback : (fallback && typeof fallback === "object" ? String((fallback as { id?: string }).id ?? "") : "");
+  const describe = (pm: Record<string, unknown>) => {
+    const attached = pm.customer === customerId;
+    if (!attached) return none;
+    if (pm.type === "us_bank_account") return { card: null, cardAddress: null, bankOnFile: true };
+    if (pm.type !== "card" || !pm.card || typeof pm.card !== "object") return none;
+    const card = pm.card as { brand?: string; last4?: string; exp_month?: number; exp_year?: number };
+    const details = pm.billing_details as { address?: unknown } | undefined;
+    return {
+      card: {
+        brand: String(card.brand ?? ""),
+        last4: String(card.last4 ?? ""),
+        expMonth: Number(card.exp_month),
+        expYear: Number(card.exp_year),
+      },
+      cardAddress: addressParts(details?.address),
+      bankOnFile: false,
+    };
+  };
+  let bankOnFile = false;
+  if (defaultId) {
+    const pm = await stripeGet(`payment_methods/${encodeURIComponent(defaultId)}`);
+    const described = describe(pm);
+    if (described.card) return described;
+    bankOnFile = described.bankOnFile;
+  }
+  const list = await stripeGet(`customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=1`);
+  const first = Array.isArray(list.data) ? list.data[0] as Record<string, unknown> | undefined : undefined;
+  const card = first ? describe(first) : none;
+  return { card: card.card, cardAddress: card.cardAddress, bankOnFile: bankOnFile || card.bankOnFile };
+}
+
+// City and state live on the client row. Billing is the saved address
+// and/or the Stripe customer's saved payment method. A failed read does
+// not throw: the email still goes out, with billing marked unavailable.
+async function readSignupClientFacts(admin: Admin, callerId: string): Promise<{ city: string; state: string; billing: SignupBilling }> {
+  const unknown = { city: "", state: "", billing: { status: "unavailable" } as SignupBilling };
+  try {
+    const { data, error } = await admin.from("clients")
+      .select("city, state, billing_address, stripe_customer_id")
+      .eq("profile_id", callerId)
+      .maybeSingle();
+    if (error) {
+      console.error("send-push: signup billing lookup failed:", error.message);
+      return unknown;
+    }
+    const city = String(data?.city ?? "");
+    const state = String(data?.state ?? "");
+    const billingAddress = data?.billing_address ?? null;
+    const customerId = String(data?.stripe_customer_id ?? "").trim();
+    if (!customerId) return { city, state, billing: billingFromRecords({ billingAddress }) };
+    try {
+      const saved = await readSavedPaymentMethod(customerId);
+      return {
+        city,
+        state,
+        billing: billingFromRecords({
+          billingAddress,
+          cardAddress: saved.cardAddress,
+          card: saved.card,
+          bankOnFile: saved.bankOnFile,
+        }),
+      };
+    } catch (e) {
+      console.error("send-push: signup billing lookup failed:", e instanceof Error ? e.message : String(e));
+      if (billingAddressOnFile(billingAddress)) return { city, state, billing: billingFromRecords({ billingAddress }) };
+      return { city, state, billing: { status: "unavailable" } };
+    }
+  } catch (e) {
+    console.error("send-push: signup billing lookup failed:", e instanceof Error ? e.message : String(e));
+    return unknown;
+  }
 }
 
 export async function handleClientPush(
@@ -61,6 +175,9 @@ export async function handleClientPush(
     clientEmail: string;
     clientPhone: string;
     signedUpAt: string;
+    city: string;
+    state: string;
+    billing: SignupBilling;
   } | null = null;
   switch (classified.kind) {
     case "booking": {
@@ -87,11 +204,15 @@ export async function handleClientPush(
       facts.profileCreatedAt = me?.created_at;
       // The caller's own contact row. Only the owner signup email reads it.
       const { data: contact } = await admin.from("profiles").select("email, phone").eq("id", callerId).maybeSingle();
+      const place = await readSignupClientFacts(admin, callerId);
       signupClient = {
         clientName: String(me?.name ?? ""),
         clientEmail: String(contact?.email ?? ""),
         clientPhone: String(contact?.phone ?? ""),
         signedUpAt: String(me?.created_at ?? ""),
+        city: place.city,
+        state: place.state,
+        billing: place.billing,
       };
       break;
     }
