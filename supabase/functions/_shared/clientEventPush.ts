@@ -3,8 +3,11 @@
 //
 // Every read here filters on the caller's own id, so the event must be the
 // caller's own. Recipients, title, and body come only from the server.
-// Push only, never SMS.
+// Push for every alert. A signup also emails each owner once, on the same
+// claim as the push. Never SMS. The client's email and phone are read only
+// for that owner email and are not put on the push.
 import { sendPush } from "./sendPush.ts";
+import { sendEmail } from "./sendEmail.ts";
 import type { Admin } from "./messagingGuard.ts";
 import {
   CLIENT_ALERTS_PER_HOUR,
@@ -12,6 +15,7 @@ import {
   buildAlert,
   callerTargetAllowed,
   classifyClientPush,
+  deliverOneRecipient,
   sameCoachName,
 } from "./clientEventAlerts.mjs";
 
@@ -20,6 +24,16 @@ export type ClientPushResult = { ok: boolean; sent: number; skipped?: string };
 async function ownerIds(admin: Admin): Promise<string[]> {
   const { data } = await admin.from("profiles").select("id").eq("role", "owner").is("deleted_at", null);
   return (data ?? []).map((r: { id: string }) => r.id);
+}
+
+// Owner accounts only, with the email on that account. Used for the signup
+// email. Other alerts keep using ownerIds and do not load addresses.
+async function signupOwners(admin: Admin): Promise<{ id: string; email: string }[]> {
+  const { data } = await admin.from("profiles").select("id, email").eq("role", "owner").is("deleted_at", null);
+  return (data ?? []).map((r: { id: string; email: string | null }) => ({
+    id: r.id,
+    email: String(r.email ?? "").trim(),
+  }));
 }
 
 export async function handleClientPush(
@@ -41,6 +55,13 @@ export async function handleClientPush(
 
   // deno-lint-ignore no-explicit-any
   const facts: any = { nowMs, clientName: me?.name ?? "", owners: [] };
+  const signupOwnerEmails = new Map<string, string>();
+  let signupClient: {
+    clientName: string;
+    clientEmail: string;
+    clientPhone: string;
+    signedUpAt: string;
+  } | null = null;
   switch (classified.kind) {
     case "booking": {
       const { data } = await admin.from("bookings")
@@ -58,10 +79,22 @@ export async function handleClientPush(
       facts.cancel = data;
       break;
     }
-    case "signup":
-      facts.owners = await ownerIds(admin);
+    case "signup": {
+      const owners = await signupOwners(admin);
+      facts.owners = owners.map((o) => o.id);
+      facts.clientId = callerId;
+      for (const o of owners) signupOwnerEmails.set(o.id, o.email);
       facts.profileCreatedAt = me?.created_at;
+      // The caller's own contact row. Only the owner signup email reads it.
+      const { data: contact } = await admin.from("profiles").select("email, phone").eq("id", callerId).maybeSingle();
+      signupClient = {
+        clientName: String(me?.name ?? ""),
+        clientEmail: String(contact?.email ?? ""),
+        clientPhone: String(contact?.phone ?? ""),
+        signedUpAt: String(me?.created_at ?? ""),
+      };
       break;
+    }
     case "measurement": {
       facts.owners = await ownerIds(admin);
       // Stamped by trg_client_records_stamp_measurement when an entry is added.
@@ -124,34 +157,46 @@ export async function handleClientPush(
 
   let sent = 0;
   for (const recipient of alert.recipients) {
-    const { data: claimed, error } = await admin.from("client_event_alerts")
-      .upsert(
-        { caller_id: callerId, kind: alert.kind, ref: alert.ref, recipient_id: recipient },
-        { onConflict: "kind,ref,recipient_id", ignoreDuplicates: true },
-      )
-      .select("ref");
-    if (error) {
-      console.error("send-push: client alert claim failed:", error.message);
-      continue;
-    }
-    if (!claimed?.length) continue; // already sent for this event
-    const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", recipient);
-    const tokens = (rows ?? []).map((r: { token: string }) => r.token);
-    const data: Record<string, string> = { type: "client-event", kind: alert.kind, client_id: callerId };
-    if (classified.kind === "booking" && facts.booking) {
-      data.booking_id = String(facts.booking.id);
-      if (facts.booking.date) data.date = String(facts.booking.date);
-      if (facts.booking.slot_min != null) data.slot = String(facts.booking.slot_min);
-      data.trainer_id = String(facts.booking.trainer_id);
-    }
-    if (classified.kind === "cancel" && facts.cancel) {
-      data.booking_id = String(facts.cancel.booking_id);
-      if (facts.cancel.date) data.date = String(facts.cancel.date);
-      if (facts.cancel.slot_min != null) data.slot = String(facts.cancel.slot_min);
-    }
-    if (classified.kind === "intake" && facts.intakeFlag?.kind) data.program = String(facts.intakeFlag.kind);
-    await sendPush(tokens, alert.title, alert.body, data);
-    sent += tokens.length;
+    const isSignupOwner = alert.kind === "signup" && signupOwnerEmails.has(recipient);
+    await deliverOneRecipient({
+      claim: async () => {
+        const { data: claimed, error } = await admin.from("client_event_alerts")
+          .upsert(
+            { caller_id: callerId, kind: alert.kind, ref: alert.ref, recipient_id: recipient },
+            { onConflict: "kind,ref,recipient_id", ignoreDuplicates: true },
+          )
+          .select("ref");
+        if (error) {
+          console.error("send-push: client alert claim failed:", error.message);
+          return false;
+        }
+        return !!claimed?.length;
+      },
+      alertKind: alert.kind,
+      recipientRole: isSignupOwner ? "owner" : "",
+      ownerEmail: isSignupOwner ? signupOwnerEmails.get(recipient) ?? "" : "",
+      client: signupClient,
+      push: async () => {
+        const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", recipient);
+        const tokens = (rows ?? []).map((r: { token: string }) => r.token);
+        const data: Record<string, string> = { type: "client-event", kind: alert.kind, client_id: callerId };
+        if (classified.kind === "booking" && facts.booking) {
+          data.booking_id = String(facts.booking.id);
+          if (facts.booking.date) data.date = String(facts.booking.date);
+          if (facts.booking.slot_min != null) data.slot = String(facts.booking.slot_min);
+          data.trainer_id = String(facts.booking.trainer_id);
+        }
+        if (classified.kind === "cancel" && facts.cancel) {
+          data.booking_id = String(facts.cancel.booking_id);
+          if (facts.cancel.date) data.date = String(facts.cancel.date);
+          if (facts.cancel.slot_min != null) data.slot = String(facts.cancel.slot_min);
+        }
+        if (classified.kind === "intake" && facts.intakeFlag?.kind) data.program = String(facts.intakeFlag.kind);
+        await sendPush(tokens, alert.title, alert.body, data);
+        sent += tokens.length;
+      },
+      sendEmail,
+    });
   }
   return { ok: true, sent };
 }

@@ -6,9 +6,12 @@ import {
   buildAlert,
   callerTargetAllowed,
   classifyClientPush,
+  deliverOneRecipient,
+  formatSignupTime,
   formatWhen,
   isRecent,
   safeName,
+  signupOwnerEmail,
 } from "./clientEventAlerts.mjs";
 
 const NOW = Date.parse("2026-11-22T18:00:00Z");
@@ -94,12 +97,181 @@ test("cancel alert takes late/early from the server record, not the app title", 
 });
 
 test("sign-up alert goes to owners only, and only for a new account", () => {
-  const a = buildAlert({ kind: "signup" }, { nowMs: NOW, clientName: "Sam", owners: [OWNER, OWNER], profileCreatedAt: ago(3) });
+  const a = buildAlert({ kind: "signup" }, { nowMs: NOW, clientName: "Sam", owners: [OWNER, OWNER], profileCreatedAt: ago(3), clientId: C });
   assert.deepEqual(a.recipients, [OWNER]);
   assert.equal(a.body, "Sam signed up.");
-  assert.equal(buildAlert({ kind: "signup" }, { nowMs: NOW, owners: [OWNER], profileCreatedAt: ago(60 * 48) }), null);
-  assert.equal(buildAlert({ kind: "signup" }, { nowMs: NOW, owners: [], profileCreatedAt: ago(1) }), null);
+  assert.equal(a.ref, `signup:${C}`);
+  assert.equal(buildAlert({ kind: "signup" }, { nowMs: NOW, owners: [OWNER], profileCreatedAt: ago(60 * 48), clientId: C }), null);
+  assert.equal(buildAlert({ kind: "signup" }, { nowMs: NOW, owners: [], profileCreatedAt: ago(1), clientId: C }), null);
+  assert.equal(buildAlert({ kind: "signup" }, { nowMs: NOW, owners: [OWNER], profileCreatedAt: ago(1) }), null);
 });
+
+test("the signup push stays a name only, even when contact details are nearby", () => {
+  const a = buildAlert({ kind: "signup" }, {
+    nowMs: NOW, clientName: "Sam", owners: [OWNER], profileCreatedAt: ago(3), clientId: C,
+    clientEmail: "sam@client.test", clientPhone: "555-0100",
+  });
+  assert.equal(a.title, "New client");
+  assert.equal(a.body, "Sam signed up.");
+  const packed = JSON.stringify(a);
+  assert.equal(packed.includes("sam@client.test"), false);
+  assert.equal(packed.includes("555-0100"), false);
+});
+
+const SIGNED_UP = "2026-11-22T18:00:00.000Z";
+const signupClient = {
+  clientId: C,
+  clientName: "Sam Taylor",
+  clientEmail: "sam@client.test",
+  clientPhone: "(310) 555-0100",
+  signedUpAt: SIGNED_UP,
+};
+
+test("signup time is Pacific, with the zone name and the zone id", () => {
+  assert.equal(formatSignupTime(SIGNED_UP), "Sun, Nov 22, 2026 at 10:00 AM PST (America/Los_Angeles)");
+  assert.equal(formatSignupTime("2026-07-15T17:00:00.000Z"), "Wed, Jul 15, 2026 at 10:00 AM PDT (America/Los_Angeles)");
+  assert.equal(formatSignupTime("not-a-time"), "Unknown time (America/Los_Angeles)");
+});
+
+test("each owner gets one signup email with the client's details", async () => {
+  const owners = [
+    { id: OWNER, role: "owner", email: "owner@one.test" },
+    { id: "owner-2", role: "owner", email: "second@one.test" },
+  ];
+  const seen = new Set();
+  const emails = [];
+  const pushes = [];
+  const send = (list) => deliverSignup(list, signupClient, { seen, emails, pushes });
+  await send(owners);
+  await send(owners); // the app calls send-push once per owner; the second claim sends nothing
+  assert.deepEqual(pushes, [OWNER, "owner-2"]);
+  assert.equal(emails.length, 2);
+  assert.deepEqual(emails.map((e) => e.to).sort(), ["owner@one.test", "second@one.test"]);
+  for (const mail of emails) {
+    assert.equal(mail.subject, "New client signup: Sam Taylor");
+    assert.match(mail.text, /Name: Sam Taylor/);
+    assert.match(mail.text, /Email: sam@client.test/);
+    assert.match(mail.text, /Phone: \(310\) 555-0100/);
+    assert.match(mail.text, /Signed up: Sun, Nov 22, 2026 at 10:00 AM PST \(America\/Los_Angeles\)/);
+    assert.equal(/\bAI\b/i.test(`${mail.subject}\n${mail.text}`), false);
+    assert.equal(/assigned coach|primary_trainer/i.test(mail.text), false);
+  }
+});
+
+test("a second client is a new signup, and a retry of the first is not", async () => {
+  const seen = new Set();
+  const emails = [];
+  const pushes = [];
+  const ada = { ...signupClient, clientId: "client-a", clientName: "Ada", clientEmail: "ada@client.test" };
+  const bea = { ...signupClient, clientId: "client-b", clientName: "Bea", clientEmail: "bea@client.test" };
+  const owners = [{ id: OWNER, role: "owner", email: "owner@one.test" }];
+  await deliverSignup(owners, ada, { seen, emails, pushes });
+  await deliverSignup(owners, ada, { seen, emails, pushes });
+  await deliverSignup(owners, bea, { seen, emails, pushes });
+  assert.deepEqual(emails.map((e) => e.subject), ["New client signup: Ada", "New client signup: Bea"]);
+  assert.deepEqual(pushes, [OWNER, OWNER]);
+  assert.match(emails[0].text, /Email: ada@client.test/);
+  assert.match(emails[1].text, /Email: bea@client.test/);
+});
+
+test("a missing phone is left off the signup email, and the email still goes out", async () => {
+  for (const clientPhone of ["", "   ", null, undefined]) {
+    const mail = signupOwnerEmail({
+      recipientRole: "owner",
+      ownerEmail: "owner@one.test",
+      ...signupClient,
+      clientPhone,
+    });
+    assert.equal(mail.subject, "New client signup: Sam Taylor");
+    assert.match(mail.text, /Email: sam@client.test/);
+    assert.equal(mail.text.includes("Phone:"), false);
+    assert.equal(mail.text.includes("undefined"), false);
+    assert.equal(mail.text.includes("null"), false);
+  }
+  const emails = [];
+  await deliverOneRecipient({
+    claim: async () => true,
+    alertKind: "signup",
+    recipientRole: "owner",
+    ownerEmail: "owner@one.test",
+    client: { ...signupClient, clientPhone: "" },
+    push: async () => {},
+    sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }); },
+  });
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].text.includes("Phone:"), false);
+});
+
+test("a signup email failure still sends the push", async () => {
+  let pushed = 0;
+  const result = await deliverOneRecipient({
+    claim: async () => true,
+    alertKind: "signup",
+    recipientRole: "owner",
+    ownerEmail: "owner@one.test",
+    client: signupClient,
+    push: async () => { pushed += 1; },
+    sendEmail: async () => { throw new Error("mailbox unavailable"); },
+  });
+  assert.equal(pushed, 1);
+  assert.equal(result.pushed, true);
+  assert.equal(result.emailed, false);
+});
+
+test("coaches, clients, and other alert kinds never get the signup email", async () => {
+  const client = signupClient;
+  const emails = [];
+  const sendEmail = async (to, subject, text) => { emails.push({ to, subject, text }); };
+  for (const role of ["coach", "client", "studio", "owner-assistant", ""]) {
+    const result = await deliverOneRecipient({
+      claim: async () => true,
+      alertKind: "signup",
+      recipientRole: role,
+      ownerEmail: "not-an-owner@one.test",
+      client,
+      push: async () => {},
+      sendEmail,
+    });
+    assert.equal(result.emailed, false, role);
+    assert.equal(result.pushed, true, role);
+  }
+  for (const kind of ["booking", "cancel", "measurement", "intake", "swap"]) {
+    const result = await deliverOneRecipient({
+      claim: async () => true,
+      alertKind: kind,
+      recipientRole: "owner",
+      ownerEmail: "owner@one.test",
+      client,
+      push: async () => {},
+      sendEmail,
+    });
+    assert.equal(result.emailed, false, kind);
+  }
+  assert.equal(emails.length, 0);
+  assert.equal(signupOwnerEmail({ recipientRole: "coach", ownerEmail: "coach@one.test", ...client }), null);
+  assert.equal(signupOwnerEmail({ recipientRole: "owner", ownerEmail: "  ", ...client }), null);
+});
+
+async function deliverSignup(recipients, client, { seen, emails, pushes }) {
+  for (const person of recipients) {
+    await deliverOneRecipient({
+      claim: async () => {
+        // Same key the database uses: kind + ref + recipient. Ref includes
+        // the client, so a later signup is a new claim and a retry is not.
+        const key = `signup\0${client.clientId}\0${person.id}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      },
+      alertKind: "signup",
+      recipientRole: person.role,
+      ownerEmail: person.email,
+      client,
+      push: async () => { pushes.push(person.id); },
+      sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }); },
+    });
+  }
+}
 
 test("measurement and intake alerts need a fresh record", () => {
   const m = buildAlert({ kind: "measurement" }, { nowMs: NOW, clientName: "Sam", owners: [OWNER], measurementAt: ago(1) });
@@ -181,4 +353,25 @@ test("the swap path reads only the caller's record and still never texts", () =>
   assert.ok(swap.includes('.eq("profile_id", callerId)'));
   assert.equal(swap.includes("primary_trainer_id"), false);
   assert.equal(clientPath.includes("primary_trainer_id"), false);
+});
+
+test("signup contact details are loaded only for the owner email", () => {
+  const src = readFileSync(new URL("./clientEventPush.ts", import.meta.url), "utf8");
+  const signup = src.slice(src.indexOf('case "signup"'), src.indexOf('case "measurement"'));
+  assert.ok(signup.includes("signupOwners"));
+  assert.ok(signup.includes("facts.clientId = callerId"));
+  assert.ok(signup.includes('.select("email, phone")'));
+  assert.ok(signup.includes('.eq("id", callerId)'));
+  assert.ok(src.includes('.select("id, email")'));
+  assert.ok(src.includes('.eq("role", "owner")'));
+  assert.ok(src.includes("deliverOneRecipient"));
+  assert.ok(src.includes('onConflict: "kind,ref,recipient_id"'));
+  assert.ok(src.includes("ignoreDuplicates: true"));
+  assert.ok(src.includes("sendPush(tokens, alert.title, alert.body, data)"));
+  assert.equal(src.includes("data.email"), false);
+  assert.equal(src.includes("data.phone"), false);
+  assert.equal(src.includes("smsClientIfOptedIn"), false);
+  assert.equal(src.includes("sendSms"), false);
+  const measurement = src.slice(src.indexOf('case "measurement"'), src.indexOf('case "intake"'));
+  assert.equal(measurement.includes("email, phone"), false);
 });
