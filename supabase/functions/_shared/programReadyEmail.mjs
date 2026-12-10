@@ -53,8 +53,8 @@ export function programEmailRef(kind, programId) {
 /**
  * Whether this program should email. [siblings] are the client's other
  * programs of the same kind, as stored after the save.
- * A draft is not published. An automatic rebuild is skipped when the client
- * already has a published program from that same builder.
+ * A draft is not published. A rebuild of a program they already have is
+ * skipped. A later, separate program still sends.
  */
 export function mayAnnounceProgram({ kind, program, siblings }) {
   const k = kind === "nutrition" ? "nutrition" : kind === "workout" ? "workout" : "";

@@ -3,11 +3,13 @@
 //
 // Every read here filters on the caller's own id, so the event must be the
 // caller's own. Recipients, title, and body come only from the server.
-// Push for every alert. A signup also emails each owner once, on the same
-// claim as the push. Never SMS. The client's email, phone, city, state, and
-// billing details are read only for that owner email and are not put on the push.
+// Push for every alert. A signup, and a completed training or nutrition
+// intake, also email each owner once, on the same claim as the push.
+// Never SMS. Contact details are read only for that owner email and are
+// not put on the push.
 import { sendPush } from "./sendPush.ts";
 import { sendEmail } from "./sendEmail.ts";
+import { programAppLink } from "./programReadyEmail.mjs";
 import type { Admin } from "./messagingGuard.ts";
 import {
   CLIENT_ALERTS_PER_HOUR,
@@ -29,7 +31,8 @@ async function ownerIds(admin: Admin): Promise<string[]> {
 }
 
 // Owner accounts only, with the email on that account. Used for the signup
-// email. Other alerts keep using ownerIds and do not load addresses.
+// email and the intake email. Other alerts keep using ownerIds and do not
+// load addresses.
 async function signupOwners(admin: Admin): Promise<{ id: string; email: string }[]> {
   const { data } = await admin.from("profiles").select("id, email").eq("role", "owner").is("deleted_at", null);
   return (data ?? []).map((r: { id: string; email: string | null }) => ({
@@ -170,6 +173,14 @@ export async function handleClientPush(
   // deno-lint-ignore no-explicit-any
   const facts: any = { nowMs, clientName: me?.name ?? "", owners: [] };
   const signupOwnerEmails = new Map<string, string>();
+  const intakeOwnerEmails = new Map<string, string>();
+  let intakeClient: {
+    clientName: string;
+    clientEmail: string;
+    clientPhone: string;
+    form: string;
+    appLink: string;
+  } | null = null;
   let signupClient: {
     clientName: string;
     clientEmail: string;
@@ -224,13 +235,38 @@ export async function handleClientPush(
       break;
     }
     case "intake": {
-      facts.owners = await ownerIds(admin);
+      const owners = await signupOwners(admin);
+      facts.owners = owners.map((o) => o.id);
+      for (const o of owners) intakeOwnerEmails.set(o.id, o.email);
       const { data } = await admin.from("program_refresh_flags")
         .select("kind, flagged_at").eq("client_id", callerId).gte("flagged_at", since)
         .order("flagged_at", { ascending: false });
       const rows = (data ?? []) as { kind: string; flagged_at: string }[];
       const wantNutrition = classified.intakeKind === "nutrition";
       facts.intakeFlag = rows.find((r) => (r.kind === "nutrition") === wantNutrition) ?? null;
+      const { data: subs } = await admin.from("intake_submissions")
+        .select("assessment_key, created_at")
+        .eq("client_id", callerId)
+        .eq("completed", true)
+        .gte("created_at", since)
+        .order("created_at", { ascending: false });
+      facts.intakeSubmissions = subs ?? [];
+      // This client's own address, for the owner email only.
+      const { data: contact } = await admin.from("profiles").select("email, phone").eq("id", callerId).maybeSingle();
+      let appStoreUrl = "";
+      try {
+        const { data: config } = await admin.from("app_config").select("app_store_url").eq("id", "mobile").maybeSingle();
+        appStoreUrl = String(config?.app_store_url ?? "");
+      } catch (_e) {
+        appStoreUrl = "";
+      }
+      intakeClient = {
+        clientName: String(me?.name ?? ""),
+        clientEmail: String(contact?.email ?? ""),
+        clientPhone: String(contact?.phone ?? ""),
+        form: "",
+        appLink: programAppLink(appStoreUrl),
+      };
       break;
     }
     case "swap": {
@@ -264,6 +300,7 @@ export async function handleClientPush(
 
   const alert = buildAlert(classified, facts);
   if (!alert) return { ok: false, sent: 0, skipped: "no-matching-event" };
+  if (intakeClient && alert.kind === "intake" && alert.form) intakeClient.form = String(alert.form);
   const { data: target } = await admin.from("profiles").select("role").eq("id", profileId).maybeSingle();
   if (!callerTargetAllowed(alert, profileId, String(target?.role ?? ""))) {
     return { ok: false, sent: 0, skipped: "wrong-recipient" };
@@ -278,7 +315,8 @@ export async function handleClientPush(
 
   let sent = 0;
   for (const recipient of alert.recipients) {
-    const isSignupOwner = alert.kind === "signup" && signupOwnerEmails.has(recipient);
+    const ownerEmails = alert.kind === "intake" ? intakeOwnerEmails : signupOwnerEmails;
+    const isOwnerMail = (alert.kind === "signup" || alert.kind === "intake") && ownerEmails.has(recipient);
     await deliverOneRecipient({
       claim: async () => {
         const { data: claimed, error } = await admin.from("client_event_alerts")
@@ -294,9 +332,9 @@ export async function handleClientPush(
         return !!claimed?.length;
       },
       alertKind: alert.kind,
-      recipientRole: isSignupOwner ? "owner" : "",
-      ownerEmail: isSignupOwner ? signupOwnerEmails.get(recipient) ?? "" : "",
-      client: signupClient,
+      recipientRole: isOwnerMail ? "owner" : "",
+      ownerEmail: isOwnerMail ? ownerEmails.get(recipient) ?? "" : "",
+      client: alert.kind === "intake" ? intakeClient : signupClient,
       push: async () => {
         const { data: rows } = await admin.from("device_tokens").select("token").eq("profile_id", recipient);
         const tokens = (rows ?? []).map((r: { token: string }) => r.token);

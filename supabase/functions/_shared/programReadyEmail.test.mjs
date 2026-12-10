@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { mentionsAi } from "./aiWords.mjs";
 import { APP_STORE_URL } from "./chatRouting.mjs";
+import { intakeFormCopy, intakeOwnerEmail } from "./clientEventAlerts.mjs";
 import {
   announceBuiltProgram,
   clientFirstName,
@@ -27,6 +28,29 @@ function message(kind = "workout", extra = {}) {
     ...extra,
   });
 }
+
+test("a later whole new program emails, and a rebuild of the one they have does not", () => {
+  assert.deepEqual(programsToEmail({
+    kind: "workout",
+    beforePrograms: [workout("w1", "active", "ai")],
+    afterPrograms: [workout("w1", "active", "ai"), workout("w2", "active", "coach")],
+  }), ["w2"]);
+  assert.deepEqual(programsToEmail({
+    kind: "nutrition",
+    beforePrograms: [nutrition("n1", "active")],
+    afterPrograms: [nutrition("n1", "active"), nutrition("n2", "active")],
+  }), ["n2"]);
+  assert.deepEqual(programsToEmail({
+    kind: "workout",
+    beforePrograms: [workout("w1", "active", "coach", { days: 3 })],
+    afterPrograms: [workout("w1", "active", "coach", { days: 6 })],
+  }), []);
+  assert.deepEqual(programsToEmail({
+    kind: "workout",
+    beforePrograms: [workout("a", "active", "ai"), workout("b", "draft", "ai")],
+    afterPrograms: [workout("a", "active", "ai"), workout("b", "active", "ai")],
+  }), []);
+});
 
 test("one email for a new workout program and one for a new nutrition plan", () => {
   assert.deepEqual(programsToEmail({
@@ -224,6 +248,42 @@ test("the note uses the client's first name, the coach title, and the app link",
   assert.equal(hidden.text.includes("@"), false);
   assert.match(hidden.text, /your coach put this together for you\./);
   assert.equal(hidden.html.includes("@"), false);
+});
+
+const BANNED = /\b(generated|generate|generating|generation|regenerated|regenerate|regenerating|automatic|automatically|auto-built|autobuilt|auto built|algorithm|algorithms)\b/i;
+
+function assertClean(label, text) {
+  assert.equal(mentionsAi(text), false, `${label} mentions AI: ${text}`);
+  assert.equal(BANNED.test(text), false, `${label} has a banned word: ${text}`);
+}
+
+test("program-ready and intake notes never use banned wording", () => {
+  const texts = [];
+  for (const kind of ["workout", "nutrition"]) {
+    const mail = message(kind);
+    texts.push(mail.subject, mail.text, mail.html);
+  }
+  texts.push(
+    "New workout plan",
+    "New nutrition plan",
+    "Your coach just assigned you a new workout plan. Open the app to check it out.",
+    "Your coach just assigned you a new nutrition plan. Open the app to check it out.",
+  );
+  for (const form of ["personalTraining", "nutritional", "physical"]) {
+    const copy = intakeFormCopy(form, "Sam Taylor");
+    texts.push(copy.title, copy.body);
+    const mail = intakeOwnerEmail({
+      recipientRole: "owner",
+      ownerEmail: "owner@one.test",
+      clientName: "Sam Taylor",
+      clientEmail: "sam@client.test",
+      clientPhone: "8185550100",
+      form,
+      appLink: APP_STORE_URL,
+    });
+    texts.push(mail.subject, mail.text);
+  }
+  for (const text of texts) assertClean("note", text);
 });
 
 test("client copy does not say AI", () => {
