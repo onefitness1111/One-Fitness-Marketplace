@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
+import "../../../core/programs/program_edit.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
@@ -264,7 +265,10 @@ class _DayDetailScreenState extends ConsumerState<DayDetailScreen> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      client.savedPrograms.isEmpty ? "No program assigned yet" : "View full plan",
+                                      assignedWorkoutBookingLine(
+                                        programs: client.savedPrograms,
+                                        liveDays: client.programDays,
+                                      ),
                                       style: TextStyle(fontSize: 13, color: AppColors.txt),
                                     ),
                                   ],

@@ -366,7 +366,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   Future<void> _approveWorkoutDraft(SavedProgram draft) async {
     if (!await _confirmReplaceLiveSplit()) return;
-    final next = _record.savedPrograms.map((p) => p.id == draft.id ? p.copyWith(status: "active") : p).toList();
+    final next = _record.savedPrograms.map((p) => p.id == draft.id ? withApprovedLabel(p) : p).toList();
     final active = next.firstWhere((p) => p.id == draft.id);
     setState(() {
       _busy = true;
@@ -550,7 +550,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       _error = null;
     });
     try {
-      final nextPrograms = _record.savedNutritionPrograms.map((p) => p.id == draft.id ? p.copyWith(status: "active") : p).toList();
+      final nextPrograms = _record.savedNutritionPrograms
+          .map((p) => p.id == draft.id
+              ? p.copyWith(status: "active", createdBy: createdByAfterApproval(p.createdBy), updateCreatedBy: true)
+              : p)
+          .toList();
       final nextPlan = (_record.nutrition ?? const NutritionPlan()).copyWith(
         trainingTargets: draft.trainingTargets,
         restTargets: draft.restTargets,
@@ -678,6 +682,46 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         ),
       ),
     );
+  }
+
+  String _trainingMeta(ClientTrainingProgramLine line, bool isOwner) {
+    final count = "${line.program.programDays.length} day split";
+    final who = visibleProgramAttribution(line.program.coachName, status: line.program.status, isOwner: isOwner);
+    if (who.isEmpty) return count;
+    return "$count · $who";
+  }
+
+  List<Widget> _trainingProgramList(ClientRecord record, bool isOwner) {
+    final lines = clientTrainingProgramLines(programs: record.savedPrograms, liveDays: record.programDays);
+    if (lines.isEmpty) {
+      return const [
+        Padding(padding: EdgeInsets.only(bottom: 16), child: HintBox(text: "No training programs assigned yet.")),
+      ];
+    }
+    return [
+      for (final line in lines)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(line.program.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      const SizedBox(height: 2),
+                      Text(_trainingMeta(line, isOwner), style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Tag(text: line.label, gold: line.isCurrent),
+              ],
+            ),
+          ),
+        ),
+    ];
   }
 
   @override
@@ -910,8 +954,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
             ),
           ),
 
-        // This client's workout program lives on the Training tab — one
-        // current program, not a second list that can drift from it.
+        const SectionLabel("This Client's Training Programs"),
+        const SizedBox(height: 8),
+        ..._trainingProgramList(record, isOwner),
         const SectionLabel("This Client's Nutrition Programs"),
         const SizedBox(height: 8),
         if (nutritionPrograms.isEmpty) const Padding(padding: EdgeInsets.only(bottom: 16), child: HintBox(text: "No nutrition programs assigned yet."))
@@ -921,8 +966,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 child: _ProgramCard(
                   name: p.name,
                   meta: "${p.trainingTargets.calories ?? "—"} kcal/day"
-                      "${() { final who = attributionForRole(p.createdBy, isOwner: isOwner); return who.isEmpty ? "" : " · $who"; }()}"
+                      "${() { final who = visibleProgramAttribution(p.createdBy, status: p.status, isOwner: isOwner); return who.isEmpty ? "" : " · $who"; }()}"
                       "${p.createdAt != null ? " · ${p.createdAt}" : ""}",
+                  assigned: p.status == "active",
                   archived: p.status == "archived",
                   busy: _busy,
                   onEdit: () => widget.onEditNutrition(),
@@ -1404,6 +1450,31 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     }
   }
 
+  Future<void> _approveDraft(SavedProgram draft) async {
+    final record = _record;
+    if (record == null) return;
+    if (!await _confirmReplace(record)) return;
+    final next = [for (final program in record.savedPrograms) program.id == draft.id ? withApprovedLabel(program) : program];
+    final active = next.firstWhere((program) => program.id == draft.id);
+    await _run(() async {
+      await saveClientProgramAndSplit(
+        ref: ref,
+        clientId: widget.clientId,
+        programs: next,
+        days: active.programDays,
+      );
+      ref.read(programEditFocusProvider.notifier).set(widget.clientId, active.id);
+    });
+    if (_error != null) return;
+    await SupabaseService.clearProgramRefresh(widget.clientId, "training");
+    ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) {
+      final flags = Map<String, String>.from(r.programRefresh)..remove("training");
+      return r.copyWith(programRefresh: flags);
+    });
+    _notify("workout");
+    SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "workout", programId: draft.id);
+  }
+
   Future<bool> _confirmReplace(ClientRecord record) async {
     final live = record.programDays;
     if (live.isEmpty) return true;
@@ -1447,15 +1518,22 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     if (record == null) return const SizedBox.shrink();
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
     final current = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
-    final days = record.programDays.isNotEmpty ? record.programDays : (current?.programDays ?? const <ProgramDay>[]);
+    // Same days the client trains from when a program is assigned. The live
+    // split is shown only when nothing is assigned (a draft or unsaved work).
+    final days = visibleTrainingDays(programs: record.savedPrograms, liveDays: record.programDays, forClient: false);
+    final draftLive = liveDraftAwaitingApproval(programs: record.savedPrograms, liveDays: record.programDays);
     final focus = ref.watch(programEditFocusProvider);
     final preferred = focus != null && focus.clientId == widget.clientId ? focus.programId : current?.id;
-    final named = currentProgram(
+    final picked = currentProgram(
           programs: record.savedPrograms,
           liveDays: days,
           preferredId: preferred,
         ) ??
         current;
+    // The card names the program whose days are on it. When a program is
+    // assigned, that is the one the client sees, even if a draft is loaded
+    // into the live split.
+    final named = (current != null && current.programDays.isNotEmpty) ? current : picked;
     final past = [
       for (final program in record.savedPrograms)
         if (!(program.source == "ai" && program.status == "draft") && program.id != named?.id) program,
@@ -1466,7 +1544,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final countText = (named?.suggestionsHidden ?? false) || (suggestedN == 0 && committedN < 5)
         ? (days.isEmpty ? "No days yet" : "$committedN day split")
         : suggestedMeterLabel(committed: committedN, suggested: suggestedN);
-    final who = attributionForRole(named?.coachName, isOwner: isOwner);
+    final who = visibleProgramAttribution(named?.coachName, status: named?.status ?? "", isOwner: isOwner);
     final info = ref.watch(trainerRosterProvider).where((c) => c.id == widget.clientId).firstOrNull;
     final plan = info == null ? null : ref.watch(membershipPlansProvider.notifier).byId(info.membershipPlanId);
     final stated = record.intake["personalTraining"]?.answers["daysPerWeek"]?.toString();
@@ -1502,6 +1580,10 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                 Row(
                   children: [
                     Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                    if (named != null && named.status == "active") ...[
+                      const Tag(text: "Assigned", gold: true),
+                      const SizedBox(width: 4),
+                    ],
                     if (named != null && named.status == "active")
                       PopupMenuButton<String>(
                         key: const Key("current-program-menu"),
@@ -1548,6 +1630,35 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
               ],
             ),
           ),
+        if (draftLive != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: const Key("draft-not-visible-note"),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.gold.withValues(alpha: 0.08),
+              border: Border.all(color: AppColors.goldDim),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Draft, not visible to client yet. Approve & Assign to send it.",
+                  style: TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.txt),
+                ),
+                const SizedBox(height: 10),
+                BtnGold(
+                  key: const Key("approve-assign-live-draft"),
+                  full: true,
+                  onPressed: _busy ? null : () => _approveDraft(draftLive),
+                  child: const Text("Approve & Assign"),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (days.isNotEmpty)
           for (var i = 0; i < days.length; i++)
             AppCard(
@@ -1665,6 +1776,7 @@ class _ProgramCard extends StatelessWidget {
   const _ProgramCard({
     required this.name,
     required this.meta,
+    required this.assigned,
     required this.archived,
     required this.busy,
     required this.onEdit,
@@ -1676,6 +1788,7 @@ class _ProgramCard extends StatelessWidget {
 
   final String name;
   final String meta;
+  final bool assigned;
   final bool archived;
   final bool busy;
   final VoidCallback onEdit;
@@ -1695,6 +1808,7 @@ class _ProgramCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                if (assigned) const Tag(text: "Assigned", gold: true),
                 if (archived) const Tag(text: "Archived"),
               ],
             ),

@@ -77,8 +77,8 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   void _followCoachLedDay(ClientRecord client) {
     final led = ref.read(coachLedDaysProvider.notifier).forClient(client.id);
     if (led == null || _followed.contains(led.dayId)) return;
-    final program = currentWorkoutProgram(programs: client.savedPrograms, liveDays: client.programDays);
-    if (program == null || !program.programDays.any((d) => d.id == led.dayId)) return;
+    final days = visibleTrainingDays(programs: client.savedPrograms, liveDays: client.programDays, forClient: true);
+    if (!days.any((d) => d.id == led.dayId)) return;
     _followed.add(led.dayId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _loggingDayId = led.dayId);
@@ -428,14 +428,15 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   }
 
   Widget _programPage(ClientRecord client) {
-    // The live split is what the coach's Training tab shows. When it was
-    // never filled in, the active saved program is still the program — a
-    // client must not see an empty plan while one is saved for them.
-    final program = currentWorkoutProgram(
+    // Same days the owner and coach Training tab shows for an assigned
+    // program. A live split that belongs to a draft, or that does not match
+    // the active program, is not this list.
+    final days = visibleTrainingDays(
       programs: client.savedPrograms,
       liveDays: client.programDays,
+      forClient: true,
     );
-    if (program == null || program.programDays.isEmpty) {
+    if (days.isEmpty) {
       return ListView(
         controller: _programScroll,
         primary: false,
@@ -449,7 +450,6 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
       );
     }
 
-    final days = program.programDays;
     final checked = currentCycleCheckedDays(
       programDayIds: [for (final day in days) day.id],
       logs: client.workoutLogs,

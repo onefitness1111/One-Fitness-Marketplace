@@ -83,6 +83,7 @@ void main() {
     await pumpPlans(tester, container, sub: "training");
 
     expect(find.text("CURRENT PROGRAM"), findsOneWidget);
+    expect(find.text("Assigned"), findsOneWidget);
     expect(find.text("Push / Pull"), findsOneWidget);
     expect(find.text("Push Day"), findsOneWidget);
     expect(find.text("Pull Day"), findsOneWidget);
@@ -131,6 +132,8 @@ void main() {
     expect(find.text("PROGRAMS LIBRARY"), findsOneWidget);
     expect(find.text("Library Push Pull"), findsOneWidget);
     expect(find.text("THIS CLIENT'S WORKOUT PROGRAMS"), findsNothing);
+    expect(find.text("THIS CLIENT'S TRAINING PROGRAMS"), findsOneWidget);
+    expect(find.text("Assigned · current"), findsOneWidget);
     expect(find.text("THIS CLIENT'S NUTRITION PROGRAMS"), findsOneWidget);
     await _saveShot(tester, "programs-library");
   });

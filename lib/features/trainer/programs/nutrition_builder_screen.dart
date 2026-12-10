@@ -7,6 +7,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/utils/ai_visibility.dart";
 import "../../../core/utils/notification_triggers.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/widgets/swipe_to_delete.dart";
@@ -247,7 +248,9 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
     try {
       final record = ref.read(trainerClientRecordsProvider)[widget.clientId];
       final nextPrograms = (record?.savedNutritionPrograms ?? const <NutritionProgramEntry>[])
-          .map((p) => p.id == draft.id ? p.copyWith(status: "active") : p)
+          .map((p) => p.id == draft.id
+              ? p.copyWith(status: "active", createdBy: createdByAfterApproval(p.createdBy), updateCreatedBy: true)
+              : p)
           .toList();
       await SupabaseService.updateClientNutrition(widget.clientId!, _buildPlan());
       await SupabaseService.updateClientSavedNutritionPrograms(widget.clientId!, nextPrograms);

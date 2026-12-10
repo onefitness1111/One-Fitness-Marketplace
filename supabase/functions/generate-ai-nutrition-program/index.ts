@@ -235,7 +235,7 @@ serve(async (req) => {
       status: "draft",
       source: "ai",
       createdAt: stamp(),
-      createdBy: "AI (draft)",
+      createdBy: "AI",
       modifiedAt: stamp(),
       assignedClientId: clientId,
       assignedClientName: clientName,

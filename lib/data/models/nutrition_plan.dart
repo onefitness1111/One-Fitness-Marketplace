@@ -300,7 +300,12 @@ class NutritionProgramEntry {
   final String? createdAt;
   final String? createdBy;
 
-  NutritionProgramEntry copyWith({String? status}) => NutritionProgramEntry(
+  NutritionProgramEntry copyWith({
+    String? status,
+    String? createdBy,
+    bool updateCreatedBy = false,
+  }) =>
+      NutritionProgramEntry(
         id: id,
         name: name,
         status: status ?? this.status,
@@ -310,6 +315,6 @@ class NutritionProgramEntry {
         mealBudgets: mealBudgets,
         guidelines: guidelines,
         createdAt: createdAt,
-        createdBy: createdBy,
+        createdBy: updateCreatedBy ? createdBy : this.createdBy,
       );
 }

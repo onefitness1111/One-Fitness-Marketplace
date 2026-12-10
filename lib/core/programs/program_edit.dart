@@ -1,5 +1,6 @@
 import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
+import "../utils/ai_visibility.dart";
 
 /// How a coach's edit lands on the client's current program.
 ///
@@ -354,11 +355,13 @@ bool sameProgramDays(List<ProgramDay> a, List<ProgramDay> b) {
 
 /// The one workout this client is on.
 ///
-/// An active program whose days match the live split wins, so Training and
-/// the client's plan stay the same list. An empty live split does not hide
-/// an active program: that program is the one to show and to copy onto the
-/// split. A live split with no active program is unsaved coach work and is
-/// not returned — the client does not train from it.
+/// An active program whose days match the live split wins, so both Training
+/// tabs stay on the same list. When an active program exists but its days
+/// are a different set from the live split, that saved program is still the
+/// one to show: the live split is a working copy (often a draft) and is not
+/// what the client trains from. An empty live split does not hide an active
+/// program. A live split that is still a draft is not borrowed onto an
+/// empty active program. A live split with no active program is not returned.
 SavedProgram? currentWorkoutProgram({
   required List<SavedProgram> programs,
   required List<ProgramDay> liveDays,
@@ -374,8 +377,107 @@ SavedProgram? currentWorkoutProgram({
   }
   if (activeWithDays.isNotEmpty) return activeWithDays.first;
   if (liveDays.isEmpty) return null;
+  // The live split belongs to a draft. Do not hand those days to the client
+  // by hanging them on an active program that has none of its own.
+  if (programs.any((program) => program.status == "draft" && _exactDays(program.programDays, liveDays))) {
+    return null;
+  }
   for (final program in programs) {
     if (program.status == "active") return program.copyWith(programDays: liveDays);
   }
   return null;
 }
+
+/// Days a Training tab shows.
+///
+/// When [currentWorkoutProgram] returns a program, both the owner/coach tab
+/// and the client tab use that program's saved days. That is the assignment.
+/// If those days are a different set from the live split, the live split is
+/// left off the card so the two tabs cannot disagree. With no assigned
+/// program, the client sees nothing. The owner and coach still see the live
+/// split, which may be a draft or unsaved work.
+List<ProgramDay> visibleTrainingDays({
+  required List<SavedProgram> programs,
+  required List<ProgramDay> liveDays,
+  required bool forClient,
+}) {
+  final program = currentWorkoutProgram(programs: programs, liveDays: liveDays);
+  if (program != null && program.programDays.isNotEmpty) return program.programDays;
+  if (forClient) return const [];
+  return liveDays;
+}
+
+/// The draft copied onto the live split, when no active program is that
+/// split. Null when the client is already training from these days.
+SavedProgram? liveDraftAwaitingApproval({
+  required List<SavedProgram> programs,
+  required List<ProgramDay> liveDays,
+}) {
+  if (liveDays.isEmpty) return null;
+  for (final program in programs) {
+    if (program.status == "active" && program.programDays.isNotEmpty && _exactDays(program.programDays, liveDays)) {
+      return null;
+    }
+  }
+  for (final program in programs) {
+    if (program.status == "draft" && _exactDays(program.programDays, liveDays)) return program;
+  }
+  return null;
+}
+
+/// "Assigned · current" on the program the client Training tab shows.
+/// "Past" on every other saved program that is not still a draft.
+const String kAssignedCurrentLabel = "Assigned · current";
+const String kPastProgramLabel = "Past";
+
+class ClientTrainingProgramLine {
+  const ClientTrainingProgramLine({required this.program, required this.label});
+
+  final SavedProgram program;
+  final String label;
+
+  bool get isCurrent => label == kAssignedCurrentLabel;
+}
+
+/// Every non-draft saved program for the Programs sub-tab.
+///
+/// The current line is the program [currentWorkoutProgram] returns, which
+/// is the one the client trains from. Everything else is Past, the same
+/// set the Training tab's Past programs section lists (drafts stay out).
+List<ClientTrainingProgramLine> clientTrainingProgramLines({
+  required List<SavedProgram> programs,
+  required List<ProgramDay> liveDays,
+}) {
+  final current = currentWorkoutProgram(programs: programs, liveDays: liveDays);
+  final currentId = current != null && current.programDays.isNotEmpty ? current.id : null;
+  final past = <ClientTrainingProgramLine>[];
+  ClientTrainingProgramLine? currentLine;
+  for (final program in programs) {
+    if (program.status == "draft") continue;
+    if (program.id == currentId) {
+      currentLine = ClientTrainingProgramLine(program: program, label: kAssignedCurrentLabel);
+    } else {
+      past.add(ClientTrainingProgramLine(program: program, label: kPastProgramLabel));
+    }
+  }
+  if (currentLine == null) return past;
+  return [currentLine, ...past];
+}
+
+/// Booking day card. Same rule as the client Training tab: a saved draft
+/// or an empty list is not an assigned program.
+String assignedWorkoutBookingLine({
+  required List<SavedProgram> programs,
+  required List<ProgramDay> liveDays,
+}) {
+  final days = visibleTrainingDays(programs: programs, liveDays: liveDays, forClient: true);
+  return days.isEmpty ? "No program assigned yet" : "View full plan";
+}
+
+/// Approve & Assign: the program is active, and a stored "AI (draft)"
+/// author becomes "AI".
+SavedProgram withApprovedLabel(SavedProgram program) => program.copyWith(
+      status: "active",
+      coachName: createdByAfterApproval(program.coachName),
+      updateCoachName: true,
+    );
