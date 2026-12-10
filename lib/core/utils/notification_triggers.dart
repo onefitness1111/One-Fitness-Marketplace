@@ -1,4 +1,5 @@
 import "../../data/models/measurement.dart";
+import "../../data/models/nutrition_plan.dart";
 import "../notifications/notification_router.dart";
 import "../supabase/supabase_service.dart";
 
@@ -9,6 +10,11 @@ export "../notifications/notification_router.dart" show notificationFields;
 /// notification failure can never block or roll back the real action it's
 /// attached to (a plan getting assigned, an attendance mark landing) — same
 /// principle stripe-webhook's `sendReferralEmail` already follows.
+///
+/// The client's "your program is ready" email is not sent from here. That
+/// note goes out once per newly published program, from notify-program-ready.
+/// This still pings the client and the owner, including by text when the
+/// client has opted in.
 Future<void> notifyPlanAssigned({
   required String toEmail,
   required String toName,
@@ -30,15 +36,25 @@ Future<void> notifyPlanAssigned({
       data: notificationFields("program-updated", {"program": kind, "client_id": profileId}),
     );
   }
+  // [toEmail] is unused. The server reads the client's own address.
   if (toEmail.isEmpty) return;
-  try {
-    await SupabaseService.sendEmail(
-      profileId: profileId,
-      to: toEmail,
-      subject: "Your new $label plan is ready",
-      text: "Hi $toName,\n\nYour coach just assigned you a new $label plan. Open the ONE Fitness app to check it out.\n\n— ONE Fitness",
-    );
-  } catch (_) {}
+}
+
+/// True when a nutrition plan has calorie targets or at least one meal.
+/// An empty shell, or a later tweak of a plan that already has those, is
+/// not a newly built plan.
+bool nutritionPlanIsBuilt(NutritionPlan? plan) {
+  if (plan == null) return false;
+  bool cals(String? value) {
+    final text = (value ?? "").trim();
+    return text.isNotEmpty && text != "0";
+  }
+  if (cals(plan.trainingTargets.calories) || cals(plan.restTargets.calories)) return true;
+  return plan.breakfast.isNotEmpty ||
+      plan.lunch.isNotEmpty ||
+      plan.dinner.isNotEmpty ||
+      plan.snacks.isNotEmpty ||
+      plan.smoothies.isNotEmpty;
 }
 
 /// The first word of [name], which is what the copy's `{First Name}` wants

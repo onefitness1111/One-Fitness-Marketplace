@@ -5072,6 +5072,28 @@ class SupabaseService {
   static Future<void> waiveCharge(String chargeId) =>
       _invokeFunction("waive-charge", {"chargeId": chargeId});
 
+  /// One note that a workout program or nutrition plan was just published
+  /// for this client. The server reads that client's email, skips drafts
+  /// and repeat saves, and never throws back to the save that just landed.
+  static Future<void> notifyProgramReady({
+    required String clientId,
+    required String kind,
+    required String programId,
+  }) async {
+    if (clientId.isEmpty || programId.isEmpty) return;
+    if (kind != "workout" && kind != "nutrition") return;
+    try {
+      await _invokeFunction("notify-program-ready", {
+        "clientId": clientId,
+        "kind": kind,
+        "programId": programId,
+      });
+    } catch (e) {
+      // ignore: avoid_print
+      print("[SupabaseService] program-ready email failed: $e");
+    }
+  }
+
   /// Real email from the gym mailbox. The server only sends it for the owner
   /// or a coach, and only to a member. Pass [profileId] so the address is
   /// looked up on the server. [to] is optional and must match that member

@@ -20,6 +20,12 @@ verify_jwt = true
 [functions.exercise-rationale]
 verify_jwt = true
 
+# One email when a workout or nutrition program is first published for a
+# client. Signed-in owner or coach only. Not deployed until the owner
+# deploys it. A mailbox failure does not fail the program save.
+[functions.notify-program-ready]
+verify_jwt = true
+
 # The gateway would reject the cron call, which has no user token. The
 # function itself checks the Vault cron secret, and an owner token.
 [functions.rollover-membership-sessions]

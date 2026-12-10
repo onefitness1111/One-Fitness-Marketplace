@@ -11,6 +11,9 @@ import {
   deliverOneRecipient,
   formatSignupTime,
   formatWhen,
+  intakeFormCopy,
+  intakeFormKey,
+  intakeOwnerEmail,
   isRecent,
   safeName,
   signupOwnerEmail,
@@ -242,7 +245,7 @@ test("coaches, clients, and other alert kinds never get the signup email", async
     assert.equal(result.emailed, false, role);
     assert.equal(result.pushed, true, role);
   }
-  for (const kind of ["booking", "cancel", "measurement", "intake", "swap"]) {
+  for (const kind of ["booking", "cancel", "measurement", "swap"]) {
     const result = await deliverOneRecipient({
       claim: async () => true,
       alertKind: kind,
@@ -385,10 +388,113 @@ test("measurement and intake alerts need a fresh record", () => {
   const m = buildAlert({ kind: "measurement" }, { nowMs: NOW, clientName: "Sam", owners: [OWNER], measurementAt: ago(1) });
   assert.equal(m.title, "Measurement logged");
   assert.equal(buildAlert({ kind: "measurement" }, { nowMs: NOW, owners: [OWNER], measurementAt: ago(20) }), null);
-  const i = buildAlert({ kind: "intake" }, { nowMs: NOW, clientName: "Sam", owners: [OWNER], intakeFlag: { kind: "nutrition", flagged_at: ago(1) } });
-  assert.equal(i.title, "New nutrition program needed");
-  assert.equal(i.body, "Sam filed a new intake.");
+  const i = buildAlert({ kind: "intake" }, {
+    nowMs: NOW, clientName: "Sam", owners: [OWNER],
+    intakeFlag: { kind: "nutrition", flagged_at: ago(1) },
+    intakeSubmissions: [{ assessment_key: "nutritional" }],
+  });
+  assert.equal(i.title, "Nutrition intake completed");
+  assert.equal(i.body, "Sam just completed their nutrition intake form.");
+  assert.equal(i.ref, `intake:nutrition:${ago(1)}`);
+  assert.deepEqual(i.recipients, [OWNER]);
+  const training = buildAlert({ kind: "intake" }, {
+    nowMs: NOW, clientName: "Sam", owners: [OWNER],
+    intakeFlag: { kind: "training", flagged_at: ago(2) },
+    intakeSubmissions: [{ assessment_key: "personalTraining" }],
+  });
+  assert.equal(training.body, "Sam just completed their personalized training intake form.");
+  assert.equal(training.ref, `intake:training:${ago(2)}`);
   assert.equal(buildAlert({ kind: "intake" }, { nowMs: NOW, owners: [OWNER], intakeFlag: null }), null);
+});
+
+test("each intake form uses its own sentence, and a physical assessment is not called the training intake", () => {
+  assert.equal(intakeFormKey("nutrition", [{ assessment_key: "nutritional" }]), "nutritional");
+  assert.equal(intakeFormKey("training", [
+    { assessment_key: "physical" },
+    { assessment_key: "personalTraining" },
+  ]), "physical");
+  assert.equal(intakeFormKey("training", []), "personalTraining");
+  assert.equal(
+    intakeFormCopy("personalTraining", "Sam").body,
+    "Sam just completed their personalized training intake form.",
+  );
+  assert.equal(
+    intakeFormCopy("nutritional", "Sam").body,
+    "Sam just completed their nutrition intake form.",
+  );
+  assert.equal(
+    intakeFormCopy("physical", "Sam").body,
+    "Sam just completed their physical assessment.",
+  );
+});
+
+test("each owner gets one intake email, a retry does not send another, and a mailbox failure still pushes", async () => {
+  const flagged = ago(1);
+  const alert = buildAlert({ kind: "intake" }, {
+    nowMs: NOW, clientName: "Sam Taylor", owners: [OWNER, "owner-2"],
+    intakeFlag: { kind: "training", flagged_at: flagged },
+    intakeSubmissions: [{ assessment_key: "personalTraining" }],
+  });
+  const seen = new Set();
+  const emails = [];
+  let pushes = 0;
+  const client = {
+    clientName: "Sam Taylor",
+    clientEmail: "sam@client.test",
+    clientPhone: "8185550100",
+    form: alert.form,
+    appLink: "https://apps.apple.com/app/one-fitness-marketplace/id6811959585",
+  };
+  const sendOnce = (recipient) => deliverOneRecipient({
+    claim: async () => {
+      const key = `${alert.ref}:${recipient}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    },
+    alertKind: "intake",
+    recipientRole: "owner",
+    ownerEmail: `${recipient}@owner.test`,
+    client,
+    push: async () => { pushes += 1; },
+    sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }); },
+  });
+  await sendOnce(OWNER);
+  await sendOnce("owner-2");
+  await sendOnce(OWNER);
+  assert.equal(pushes, 2);
+  assert.equal(emails.length, 2);
+  assert.equal(emails[0].to, `${OWNER}@owner.test`);
+  assert.equal(emails[0].subject, "Sam Taylor just completed their personalized training intake form.");
+  assert.match(emails[0].text, /Open the app to review the intake\./);
+  assert.match(emails[0].text, /Email: sam@client\.test/);
+  assert.match(emails[0].text, /Phone: 8185550100/);
+  assert.equal(alert.body.includes("sam@client.test"), false);
+  assert.equal(alert.body.includes("8185550100"), false);
+
+  const coachMail = intakeOwnerEmail({
+    recipientRole: "coach",
+    ownerEmail: "coach@one.test",
+    clientName: "Sam",
+    clientEmail: "sam@client.test",
+    clientPhone: "8185550100",
+    form: "personalTraining",
+  });
+  assert.equal(coachMail, null);
+
+  let pushed = 0;
+  const failed = await deliverOneRecipient({
+    claim: async () => true,
+    alertKind: "intake",
+    recipientRole: "owner",
+    ownerEmail: "owner@one.test",
+    client,
+    push: async () => { pushed += 1; },
+    sendEmail: async () => { throw new Error("mailbox unavailable"); },
+  });
+  assert.equal(pushed, 1);
+  assert.equal(failed.pushed, true);
+  assert.equal(failed.emailed, false);
 });
 
 test("unknown kinds build nothing; hourly cap is small", () => {

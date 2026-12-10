@@ -86,6 +86,9 @@ Future<void> copyWorkoutOntoClient({
     days: assigned.program.programDays,
   );
   notifyPlanAssigned(toEmail: email ?? "", toName: clientName, kind: "workout", profileId: clientId);
+  if (assigned.created) {
+    SupabaseService.notifyProgramReady(clientId: clientId, kind: "workout", programId: assigned.program.id);
+  }
 }
 
 /// Mirrors PlansArea.jsx — 3 sub-tabs: Training (the client's one current
@@ -393,6 +396,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       return r.copyWith(programRefresh: flags);
     });
     _notifyClientPlanAssigned("workout");
+    SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "workout", programId: draft.id);
   }
 
   Future<void> _discardWorkoutDraft(SavedProgram draft) async {
@@ -483,10 +487,10 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     return ok == true;
   }
 
-  /// Notifications spec — "New workout/nutrition plan assigned" email, for
-  /// [widget.clientId] specifically. Best-effort (see notifyPlanAssigned),
-  /// looked up fresh off the roster each call rather than cached, since
-  /// this tab can stay open across a roster refresh.
+  /// Push (and text, when the client opted in) that a plan was assigned.
+  /// The ready email is a separate once-per-program note. Looked up fresh
+  /// off the roster each call rather than cached, since this tab can stay
+  /// open across a roster refresh.
   void _notifyClientPlanAssigned(String kind) {
     final matches = ref.read(trainerRosterProvider).where((c) => c.id == widget.clientId);
     if (matches.isEmpty) return;
@@ -561,6 +565,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       });
       await SupabaseService.clearProgramRefresh(widget.clientId, "nutrition");
       _notifyClientPlanAssigned("nutrition");
+      SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "nutrition", programId: draft.id);
     } catch (e) {
       if (mounted) setState(() => _error = "Couldn't apply this draft — check your connection and try again.");
     }
@@ -643,6 +648,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       );
       await SupabaseService.updateClientSavedNutritionPrograms(target.id, [...targetRecord.savedNutritionPrograms, copy]);
       notifyPlanAssigned(toEmail: target.email ?? "", toName: target.name, kind: "nutrition", profileId: target.id);
+      SupabaseService.notifyProgramReady(clientId: target.id, kind: "nutrition", programId: copy.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Assigned to ${target.name}.")));
       }
@@ -924,10 +930,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                     _record.savedNutritionPrograms.map((x) => x.id == p.id ? x.copyWith(status: x.status == "archived" ? "active" : "archived") : x).toList(),
                   ),
                   onDuplicate: () async {
+                    final id = "${DateTime.now().microsecondsSinceEpoch}";
                     await _writeSavedNutritionPrograms([
                       ..._record.savedNutritionPrograms,
                       NutritionProgramEntry(
-                        id: "${DateTime.now().microsecondsSinceEpoch}",
+                        id: id,
                         name: "${p.name} (copy)",
                         status: "active",
                         source: "coach",
@@ -938,7 +945,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                         createdAt: stamp(),
                       ),
                     ]);
+                    if (_error != null) return;
                     _notifyClientPlanAssigned("nutrition");
+                    SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "nutrition", programId: id);
                   },
                   onAssign: () => _assignNutritionElsewhere(p),
                   onDelete: () async {
@@ -1007,6 +1016,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                       );
                       ref.read(programEditFocusProvider.notifier).set(widget.clientId, assigned.program.id);
                       _notifyClientPlanAssigned("workout");
+                      if (assigned.created) {
+                        SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "workout", programId: assigned.program.id);
+                      }
                     } catch (e) {
                       if (mounted) {
                         setState(() => _error = writeFailureMessage(e, whatFailed: "Couldn't assign this program"));
@@ -1038,12 +1050,19 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _LibraryCard(
                   name: e.name,
-                  onAssign: () => SupabaseService.updateClientNutrition(widget.clientId, e.plan).then((_) {
-                    ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) => r.copyWith(nutrition: e.plan));
-                    _notifyClientPlanAssigned("nutrition");
-                  }).catchError((Object _) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't assign — check your connection and try again.")));
-                  }),
+                  onAssign: () {
+                    final hadPlan = nutritionPlanIsBuilt(_record.nutrition);
+                    SupabaseService.updateClientNutrition(widget.clientId, e.plan).then((_) {
+                      ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) => r.copyWith(nutrition: e.plan));
+                      _notifyClientPlanAssigned("nutrition");
+                      if (!hadPlan && nutritionPlanIsBuilt(e.plan)) {
+                        SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "nutrition", programId: "live");
+                      }
+                    }).catchError((Object _) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't assign — check your connection and try again.")));
+                      }
+                    }),
                   onDuplicate: null,
                   onDelete: () async {
                     if (!await _confirm("Delete template \"${e.name}\"? This can't be undone.", confirmLabel: "Delete")) return;
@@ -1293,7 +1312,10 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           programs: [copy, ...(_record?.savedPrograms ?? const [])],
           days: copy.programDays,
         ));
-    if (_error == null) _notify("workout");
+    if (_error == null) {
+      _notify("workout");
+      SupabaseService.notifyProgramReady(clientId: widget.clientId, kind: "workout", programId: copy.id);
+    }
   }
 
   Future<void> _archive(SavedProgram p) async {

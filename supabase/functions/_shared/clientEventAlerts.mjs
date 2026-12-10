@@ -12,6 +12,9 @@
 // A new-client signup also emails each owner once, on that same claim, so a
 // retry cannot send the email twice. The client's email, phone, city, state,
 // and billing details appear only in that owner email, never on the push.
+// Completing a training or nutrition intake does the same: one owner push
+// and one owner email per filing. The email may name that client's own
+// email and phone. The push does not.
 // Anything else from a client is refused, so a client can't message
 // arbitrary people or send words of their own.
 
@@ -140,13 +143,15 @@ export function buildAlert(classified, facts) {
     case "intake": {
       const f = facts.intakeFlag;
       if (!owners.length || !f?.kind || !isRecent(f.flagged_at, now, EVENT_WINDOW_MIN)) return null;
-      const nutrition = f.kind === "nutrition";
+      const form = intakeFormKey(f.kind, facts.intakeSubmissions);
+      const copy = intakeFormCopy(form, facts.clientName);
       return {
         kind: "intake",
-        ref: `intake:${f.kind}:${f.flagged_at}`,
+        ref: `intake:${copy.form}:${f.flagged_at}`,
         recipients: owners,
-        title: nutrition ? "New nutrition program needed" : "New training program needed",
-        body: `${name} filed a new intake.`,
+        title: copy.title,
+        body: copy.body,
+        form: copy.form,
       };
     }
     case "swap": {
@@ -316,8 +321,70 @@ export function signupOwnerEmail({
 }
 
 /**
- * After the per-recipient claim: push on a fresh claim, then the signup
- * email when this recipient is an owner. A claim that did not insert (a
+ * Which form a fresh filing was. [submissions] is newest first.
+ * Nutrition stays the nutrition intake. Training prefers the personalized
+ * training intake, then the physical assessment, when both were just filed.
+ */
+export function intakeFormKey(flagKind, submissions) {
+  const nutrition = flagKind === "nutrition";
+  const want = nutrition ? ["nutritional"] : ["personalTraining", "physical"];
+  for (const row of submissions ?? []) {
+    const key = String(row?.assessment_key ?? "");
+    if (want.includes(key)) return key;
+  }
+  return nutrition ? "nutritional" : "personalTraining";
+}
+
+/** Owner push for one completed intake. The body is the whole sentence. */
+export function intakeFormCopy(form, clientName) {
+  const name = safeName(clientName);
+  if (form === "nutritional" || form === "nutrition") {
+    return {
+      form: "nutrition",
+      title: "Nutrition intake completed",
+      body: `${name} just completed their nutrition intake form.`,
+    };
+  }
+  if (form === "physical") {
+    return {
+      form: "physical",
+      title: "Physical assessment completed",
+      body: `${name} just completed their physical assessment.`,
+    };
+  }
+  return {
+    form: "training",
+    title: "Training intake completed",
+    body: `${name} just completed their personalized training intake form.`,
+  };
+}
+
+/**
+ * Owner-only email for a completed intake. Null unless the recipient is an
+ * owner with an email address. The push never receives this text.
+ */
+export function intakeOwnerEmail({
+  recipientRole, ownerEmail, clientName, clientEmail, clientPhone, form, appLink,
+}) {
+  if (String(recipientRole ?? "").trim() !== "owner") return null;
+  const to = cleanLine(ownerEmail);
+  if (!to || !to.includes("@")) return null;
+  const copy = intakeFormCopy(form, clientName);
+  const email = cleanLine(clientEmail);
+  const phone = cleanLine(clientPhone);
+  const lines = [copy.body, "", `Name: ${safeName(clientName)}`];
+  lines.push(email ? `Email: ${email}` : "Email: not on file");
+  if (phone) lines.push(`Phone: ${phone}`);
+  lines.push("", "Open the app to review the intake.");
+  const link = String(appLink ?? "").trim();
+  if (/^https:\/\/\S+$/.test(link)) lines.push(link);
+  lines.push("", EMAIL_SIGNOFF);
+  return { to, subject: copy.body, text: lines.join("\n") };
+}
+
+/**
+ * After the per-recipient claim: push on a fresh claim, then the owner
+ * email for a signup or a completed intake. A claim that did not insert (a
  * retry) sends nothing. An email error is logged and does not stop the push.
  *
  * claim() resolves true only when this call inserted the dedupe row.
@@ -341,13 +408,23 @@ export async function deliverOneRecipient({ claim, alertKind, recipientRole, own
       state: client.state,
       billing: client.billing,
     })
+    : alertKind === "intake" && client
+    ? intakeOwnerEmail({
+      recipientRole,
+      ownerEmail,
+      clientName: client.clientName,
+      clientEmail: client.clientEmail,
+      clientPhone: client.clientPhone,
+      form: client.form,
+      appLink: client.appLink,
+    })
     : null;
   if (!mail) return { pushed: true, emailed: false };
   try {
     await sendEmail(mail.to, mail.subject, mail.text);
     return { pushed: true, emailed: true };
   } catch (e) {
-    console.error("send-push: signup email failed:", e instanceof Error ? e.message : String(e));
+    console.error(`send-push: ${alertKind} email failed:`, e instanceof Error ? e.message : String(e));
     return { pushed: true, emailed: false };
   }
 }
