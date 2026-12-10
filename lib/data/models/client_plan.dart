@@ -19,6 +19,8 @@ class ClientPlanEnrollment {
     this.frozenFrom,
     this.heldFrom,
     this.heldUntil,
+    this.paymentIntentId,
+    this.bankPaymentStatus,
   });
 
   final String planId;
@@ -81,6 +83,13 @@ class ClientPlanEnrollment {
   final String? heldFrom;
   final String? heldUntil;
 
+  /// Stripe PaymentIntent that paid for this entry. Set so a bank payment
+  /// that later fails can be told apart from a later purchase.
+  final String? paymentIntentId;
+
+  /// "processing" while a bank payment for this entry has not cleared.
+  final String? bankPaymentStatus;
+
   /// True when [today] ("YYYY-MM-DD") is in the held-sessions window.
   bool holdActiveOn(String today) =>
       heldSessions != null &&
@@ -132,6 +141,8 @@ class ClientPlanEnrollment {
         frozenFrom: frozenFrom,
         heldFrom: heldFrom,
         heldUntil: heldUntil,
+        paymentIntentId: paymentIntentId,
+        bankPaymentStatus: bankPaymentStatus,
       );
 
   Map<String, dynamic> toJson() => {
@@ -153,5 +164,7 @@ class ClientPlanEnrollment {
         if (frozenFrom != null) "frozenFrom": frozenFrom,
         if (heldFrom != null) "heldFrom": heldFrom,
         if (heldUntil != null) "heldUntil": heldUntil,
+        if (paymentIntentId != null) "paymentIntentId": paymentIntentId,
+        if (bankPaymentStatus != null) "bankPaymentStatus": bankPaymentStatus,
       };
 }

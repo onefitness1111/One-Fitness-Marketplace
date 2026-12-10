@@ -29,6 +29,7 @@ import {
 import { discountCents as couponDiscountCents, firstChargePlanCents, firstChargeSentence, membershipFirstCharge, ongoingDiscountCents } from "../_shared/billingAnchor.mjs";
 import { customPriceMetadata } from "../_shared/membershipPrice.mjs";
 import { stripeCouponDuration } from "../_shared/couponDuration.mjs";
+import { duplicateProcessingMessage, processingPlanPayment } from "../_shared/bankPaymentGrant.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -41,6 +42,52 @@ const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: STRIPE_API_VERSION,
   httpClient: Stripe.createFetchHttpClient(),
 });
+
+function grantTableMissing(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = `${error.code ?? ""} ${error.message ?? ""}`;
+  return error.code === "42P01"
+    || error.code === "PGRST205"
+    || (/plan_payment_grants/i.test(msg) && /does not exist|schema cache|Could not find/i.test(msg));
+}
+
+// A bank debit stays processing for days. A second purchase of the same
+// plan in that window is how the same client was charged twice.
+// deno-lint-ignore no-explicit-any
+async function assertNoProcessingPlanPayment(admin: any, buyerId: string, customerId: string | null, planId: string, planName: string) {
+  const { data, error } = await admin.from("plan_payment_grants")
+    .select("payment_intent_id")
+    .eq("profile_id", buyerId)
+    .eq("plan_id", planId)
+    .eq("status", "processing")
+    .limit(1);
+  if (error && !grantTableMissing(error)) {
+    throw new Error("Couldn't check for a bank payment already in progress. Please try again.");
+  }
+  if (data && data.length > 0) throw new Error(duplicateProcessingMessage(planName));
+  if (!customerId) return;
+
+  let startingAfter: string | undefined;
+  try {
+    for (let page = 0; page < 5; page++) {
+      const listed = await stripe.paymentIntents.list({
+        customer: customerId,
+        limit: 100,
+        ...(startingAfter ? { starting_after: startingAfter } : {}),
+      });
+      if (processingPlanPayment(listed.data, { planId, profileId: buyerId })) {
+        throw new Error(duplicateProcessingMessage(planName));
+      }
+      if (!listed.has_more || listed.data.length === 0) return;
+      startingAfter = listed.data[listed.data.length - 1]?.id;
+      if (!startingAfter) return;
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("A bank payment")) throw e;
+    console.error("create-payment-intent: couldn't list bank payments:", e instanceof Error ? e.message : String(e));
+    throw new Error("Couldn't check for a bank payment already in progress. Please try again.");
+  }
+}
 
 // deno-lint-ignore no-explicit-any
 function calculateFeeCents(subtotalCents: number, feeConfig: any): number {
@@ -165,6 +212,8 @@ serve(async (req) => {
       customerId = customer.id;
       await admin.from("clients").update({ stripe_customer_id: customerId }).eq("profile_id", buyerId);
     }
+
+    await assertNoProcessingPlanPayment(admin, buyerId, customerId, planId, plan.name || "this plan");
 
     let discountCents = 0;
     let redeemedPoints = 0;
