@@ -88,13 +88,15 @@ class SavedProgram {
     String? modifiedAt,
     String? sourceLibraryId,
     String? sourceTemplateId,
+    String? coachName,
+    bool updateCoachName = false,
   }) =>
       SavedProgram(
         id: id,
         name: name ?? this.name,
         status: status ?? this.status,
         source: source,
-        coachName: coachName,
+        coachName: updateCoachName ? coachName : this.coachName,
         programDays: programDays ?? this.programDays,
         createdAt: createdAt,
         modifiedAt: modifiedAt ?? this.modifiedAt,

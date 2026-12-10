@@ -31,6 +31,27 @@ String attributionForRole(String? value, {required bool isOwner}) {
   return v;
 }
 
+/// Approving a draft replaces the stored "AI (draft)" label with "AI".
+/// Any other author name is left as it was.
+String? createdByAfterApproval(String? createdBy) {
+  final trimmed = createdBy?.trim();
+  if (trimmed == null || trimmed.isEmpty) return createdBy;
+  if (trimmed.toLowerCase() == "ai (draft)") return "AI";
+  return createdBy;
+}
+
+/// Who to print next to a program. An active program never keeps "(draft)"
+/// in that label, even if an older row was approved without rewriting it.
+/// Coaches and clients still never see the word AI.
+String visibleProgramAttribution(String? createdBy, {required String status, required bool isOwner}) {
+  var value = createdBy;
+  if (status == "active" && value != null) {
+    final stripped = value.replaceAll(RegExp(r"\s*\(draft\)", caseSensitive: false), "").trim();
+    value = stripped.isEmpty ? null : stripped;
+  }
+  return attributionForRole(value, isOwner: isOwner);
+}
+
 /// User-facing copy. Owners keep the original sentence. Everyone else gets
 /// nothing when the sentence mentions AI.
 String ownerOnlyAiText(String text, {required bool isOwner}) {

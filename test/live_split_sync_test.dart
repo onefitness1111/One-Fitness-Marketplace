@@ -141,5 +141,43 @@ void main() {
       );
       expect(currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays), isNull);
     });
+
+    test("an active program with different days wins over the live split", () {
+      final saved = [day("saved", "Squat")];
+      final live = [day("draft-day", "Draft Day")];
+      final record = ClientRecord(
+        id: "c1",
+        programDays: live,
+        savedPrograms: [
+          program("draft", live, status: "draft"),
+          program("active", saved),
+        ],
+      );
+      final shown = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
+      expect(shown?.id, "active");
+      expect(shown?.programDays.map((d) => d.title), ["Squat"]);
+      expect(
+        visibleTrainingDays(programs: record.savedPrograms, liveDays: record.programDays, forClient: true).map((d) => d.title),
+        ["Squat"],
+      );
+      expect(
+        visibleTrainingDays(programs: record.savedPrograms, liveDays: record.programDays, forClient: false).map((d) => d.title),
+        ["Squat"],
+      );
+    });
+
+    test("a draft on the live split is not worn by an empty active program", () {
+      final live = [day("draft-day", "Draft Day")];
+      final record = ClientRecord(
+        id: "c1",
+        programDays: live,
+        savedPrograms: [
+          program("empty-active", const <ProgramDay>[], status: "active"),
+          program("draft", live, status: "draft"),
+        ],
+      );
+      expect(currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays), isNull);
+      expect(visibleTrainingDays(programs: record.savedPrograms, liveDays: record.programDays, forClient: true), isEmpty);
+    });
   });
 }

@@ -284,7 +284,7 @@ serve(async (req) => {
         id: uid(),
         name: `${clientName} - (${committedCount}) per week`,
         type: "workout", status: "draft", source: "ai",
-        createdAt: stamp(), createdBy: "AI (draft)", modifiedAt: stamp(),
+        createdAt: stamp(), createdBy: "AI", modifiedAt: stamp(),
         assignedClientId: clientId, assignedClientName: clientName,
         programDays, programNote, repGoalWarning,
         stepsNote: slotPlan.steps?.text ?? null,
