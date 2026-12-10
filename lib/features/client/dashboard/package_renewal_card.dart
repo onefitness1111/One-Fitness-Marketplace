@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "../../../core/session/login_prompts.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/payment_sheet_service.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -168,7 +169,10 @@ class _PackageRenewalCardState extends ConsumerState<PackageRenewalCard> {
           renewals: extras.renewals.where((row) => row["planId"]?.toString() != offer.planId).toList(),
         ));
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("Renewal confirmed. ${renewalMoney(offer.chargeCents)} was charged to the card on file, plus any card fee shown on the payment screen.")),
+      SnackBar(content: Text(renewalConfirmedSentence(
+        bankProcessing: result.bankProcessing,
+        amount: renewalMoney(offer.chargeCents),
+      ))),
     );
   }
 

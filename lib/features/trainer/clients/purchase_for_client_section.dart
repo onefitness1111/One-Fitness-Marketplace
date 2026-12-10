@@ -3,6 +3,7 @@ import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/membership_utils.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
 import "../../../core/payments/payment_sheet_service.dart";
@@ -498,25 +499,39 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
         if (mounted) setState(() => _error = result.error);
         return;
       }
+      final bank = result.bankProcessing;
+      final membership = plan.kind == PlanKind.membership;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result.receipt ?? "Payment received — ${plan.name} is being activated for ${widget.info.name}.")),
+          SnackBar(content: Text(staffPurchaseSnack(
+            bankProcessing: bank,
+            planName: plan.name,
+            clientName: widget.info.name,
+            receipt: result.receipt,
+          ))),
         );
         widget.onBack();
       }
-      // The client is told every time they are charged. Best-effort: a
+      // The client is told every time they are charged. A bank debit that
+      // is still processing is not described as received. Best-effort: a
       // missed notice must not look like the payment failed.
+      final noticeBody = staffClientNoticeBody(
+        bankProcessing: bank,
+        membership: membership,
+        planName: plan.name,
+        receipt: result.receipt,
+      );
       SupabaseService.sendPushNotification(
         profileId: widget.info.id,
-        title: "Payment received",
-        body: result.receipt ?? "Your card was charged for ${plan.name}.",
+        title: staffClientNoticeTitle(bankProcessing: bank),
+        body: noticeBody,
         sms: true,
-        data: notificationFields("payment-received", {"client_id": widget.info.id, "plan_id": plan.id}),
+        data: notificationFields(bank ? "bank-payment-processing" : "payment-received", {"client_id": widget.info.id, "plan_id": plan.id}),
       ).catchError((_) {});
       SupabaseService.sendEmail(
         profileId: widget.info.id,
-        subject: "Payment received — ${plan.name}",
-        text: "Hi ${widget.info.name},\n\n${result.receipt ?? "Your card was charged for ${plan.name} at ONE Fitness."}\n\n— ONE Fitness",
+        subject: staffClientEmailSubject(bankProcessing: bank, planName: plan.name),
+        text: "Hi ${widget.info.name},\n\n$noticeBody\n\n— ONE Fitness",
       ).catchError((_) {});
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));

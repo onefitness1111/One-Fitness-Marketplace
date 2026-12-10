@@ -2489,6 +2489,8 @@ class SupabaseService {
       frozenFrom: p["frozenFrom"] as String?,
       heldFrom: p["heldFrom"] as String?,
       heldUntil: p["heldUntil"] as String?,
+      paymentIntentId: p["paymentIntentId"] as String?,
+      bankPaymentStatus: p["bankPaymentStatus"] as String?,
     );
 
   /// Every entry of a `clients.plans` value, skipping anything malformed.

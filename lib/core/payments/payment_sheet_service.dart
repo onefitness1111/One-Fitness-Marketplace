@@ -9,13 +9,30 @@ import "../supabase/supabase_service.dart";
 /// [error] on purpose: backing out of the sheet is a normal thing to do and
 /// must not be reported as a failure.
 class PaymentResult {
-  const PaymentResult.success({this.receipt}) : cancelled = false, error = null, noPaymentNeeded = false;
-  const PaymentResult.cancelled() : cancelled = true, error = null, noPaymentNeeded = false, receipt = null;
-  const PaymentResult.failed(String message) : cancelled = false, error = message, noPaymentNeeded = false, receipt = null;
+  const PaymentResult.success({this.receipt, this.bankProcessing = false})
+      : cancelled = false,
+        error = null,
+        noPaymentNeeded = false;
+  const PaymentResult.cancelled()
+      : cancelled = true,
+        error = null,
+        noPaymentNeeded = false,
+        receipt = null,
+        bankProcessing = false;
+  const PaymentResult.failed(String message)
+      : cancelled = false,
+        error = message,
+        noPaymentNeeded = false,
+        receipt = null,
+        bankProcessing = false;
 
   /// The purchase went through with nothing to collect right now — a
   /// future-dated billing anchor can make the first invoice $0.
-  const PaymentResult.nothingDue({this.receipt}) : cancelled = false, error = null, noPaymentNeeded = true;
+  const PaymentResult.nothingDue({this.receipt})
+      : cancelled = false,
+        error = null,
+        noPaymentNeeded = true,
+        bankProcessing = false;
 
   final bool cancelled;
   final String? error;
@@ -23,6 +40,10 @@ class PaymentResult {
 
   /// Prorated first charge and the next full bill, when this was a membership.
   final String? receipt;
+
+  /// The sheet closed while a bank debit is still processing. The plan is
+  /// turned on, but the money has not cleared, so this is not "Payment received".
+  final bool bankProcessing;
 
   bool get ok => error == null && !cancelled;
 }
@@ -366,9 +387,13 @@ class PaymentSheetService {
 
     final result = await _present(intent, businessName, billing, useStoredBilling: useStoredBilling);
     if (!result.ok) return result;
+    final bankProcessing = await _leftProcessing(intent, selectedAch: paymentMethod == "ach");
     final receipt = intent["receiptText"] as String?;
-    if (receipt == null || receipt.isEmpty) return result;
-    return result.noPaymentNeeded ? PaymentResult.nothingDue(receipt: receipt) : PaymentResult.success(receipt: receipt);
+    if (result.noPaymentNeeded) {
+      return receipt == null || receipt.isEmpty ? result : PaymentResult.nothingDue(receipt: receipt);
+    }
+    if ((receipt == null || receipt.isEmpty) && !bankProcessing) return result;
+    return PaymentResult.success(receipt: receipt, bankProcessing: bankProcessing);
   }
 
   /// Package renewal. The caller has already asked the client to confirm.
@@ -397,7 +422,24 @@ class PaymentSheetService {
       return (const PaymentResult.success(), intent["paymentIntentId"] as String?);
     }
     final result = await _present(intent, businessName, billing, useStoredBilling: useStoredBilling);
-    return (result, intent["paymentIntentId"] as String?);
+    if (!result.ok || result.noPaymentNeeded) return (result, intent["paymentIntentId"] as String?);
+    final bankProcessing = await _leftProcessing(intent);
+    if (!bankProcessing) return (result, intent["paymentIntentId"] as String?);
+    return (PaymentResult.success(receipt: result.receipt, bankProcessing: true), intent["paymentIntentId"] as String?);
+  }
+
+  /// True when the PaymentIntent is still with the bank. A failed lookup
+  /// trusts the tender the person picked, so a bank payment is not described
+  /// as received.
+  static Future<bool> _leftProcessing(Map<String, dynamic> intent, {bool selectedAch = false}) async {
+    final secret = intent["clientSecret"] as String?;
+    if (secret == null || secret.isEmpty) return selectedAch;
+    try {
+      final retrieved = await Stripe.instance.retrievePaymentIntent(secret);
+      return retrieved.status == PaymentIntentsStatus.Processing;
+    } catch (_) {
+      return selectedAch;
+    }
   }
 
   /// Everything from "we have an intent" to "the sheet closed" — shared by

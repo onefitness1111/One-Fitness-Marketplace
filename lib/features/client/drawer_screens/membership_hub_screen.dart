@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/membership_price.dart";
 import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
@@ -233,8 +234,9 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
 
         // Native Payment Sheet — card entry and confirmation happen in-app,
         // with no browser and nothing to redirect back from. The plan is
-        // still only ever granted by stripe-webhook once Stripe confirms the
-        // payment, never by this call returning.
+        // granted by stripe-webhook. A card waits for success. A bank
+        // payment that is still processing is granted then, so it can be
+        // used while the bank finishes.
         // Billing address first — the same step as Add payment method.
         if (!mounted) return;
         final billing = await collectBillingAddress(context, clientId: clientId);
@@ -259,9 +261,14 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
           if (mounted) setState(() => _error = result.error);
           return;
         }
+        final membership = plan.kind == PlanKind.membership;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result.receipt ?? "Payment received — activating your plan…")),
+          SnackBar(content: Text(clientPurchaseSnack(
+            bankProcessing: result.bankProcessing,
+            membership: membership,
+            receipt: result.receipt,
+          ))),
         );
         }
         final activated = await _waitForActivation(clientId, plan.id);
@@ -269,9 +276,12 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(activated
-                  ? "${plan.name} is active."
-                  : "Payment received. Your plan will appear in a moment — pull down or reopen this page if it doesn't."),
+              content: Text(clientPurchaseFollowUp(
+                bankProcessing: result.bankProcessing,
+                membership: membership,
+                activated: activated,
+                planName: plan.name,
+              )),
             ),
           );
         }

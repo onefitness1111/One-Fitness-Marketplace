@@ -6,6 +6,12 @@
 // calls this anonymously; the Stripe signature check below is what
 // verifies a request is genuinely from Stripe instead of Supabase's normal
 // JWT check. See supabase/STRIPE_SETUP.md for deploy + webhook setup steps.
+//
+// A bank account payment stays "processing" for days. payment_intent.processing
+// grants the plan immediately. payment_intent.succeeded afterwards records
+// the money and sends the receipt, and does not grant again or reset
+// sessions. payment_intent.payment_failed and payment_intent.canceled remove
+// only the plan that payment added.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { fulfillSingleSessionPayment } from "../_shared/singleSession.ts";
@@ -27,6 +33,15 @@ import {
 } from "../_shared/stripeSubscriptionRef.mjs";
 import { EMAIL_SIGNOFF } from "../_shared/businessName.mjs";
 import { customPriceFields } from "../_shared/membershipPrice.mjs";
+import {
+  bankFailedNotice,
+  bankProcessingNotice,
+  composePlanGrant,
+  idOf,
+  revokePlanGrant,
+  slotCountsAsBankPaid,
+  usBankAccountFromIntent,
+} from "../_shared/bankPaymentGrant.mjs";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -183,6 +198,251 @@ async function linkSubscription(subscriptionId: string, meta: Record<string, str
   }
 }
 
+function relationMissing(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = `${error.code ?? ""} ${error.message ?? ""}`;
+  return error.code === "42P01"
+    || error.code === "PGRST205"
+    || (/plan_payment_grants/i.test(msg) && /does not exist|schema cache|Could not find/i.test(msg));
+}
+
+async function rememberGrant(row: Record<string, unknown>): Promise<void> {
+  const { error } = await admin.from("plan_payment_grants").insert(row);
+  if (!error || error.code === "23505") return;
+  if (relationMissing(error)) {
+    console.error("stripe-webhook: plan_payment_grants is missing. Apply the bank payment migration or a failed bank payment cannot be undone.");
+    return;
+  }
+  throw error;
+}
+
+async function intentIsUsBank(pi: Stripe.PaymentIntent): Promise<boolean> {
+  if (usBankAccountFromIntent(pi)) return true;
+  const chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : null;
+  if (chargeId) {
+    try {
+      const charge = await stripe.charges.retrieve(chargeId);
+      const type = charge.payment_method_details?.type;
+      if (type) return type === "us_bank_account";
+    } catch (e) {
+      console.error("stripe-webhook: couldn't read the charge for", pi.id, e instanceof Error ? e.message : String(e));
+    }
+  }
+  const methodId = typeof pi.payment_method === "string" ? pi.payment_method : pi.payment_method?.id ?? null;
+  if (methodId) {
+    try {
+      const method = await stripe.paymentMethods.retrieve(methodId);
+      return method.type === "us_bank_account";
+    } catch (e) {
+      console.error("stripe-webhook: couldn't read the payment method for", pi.id, e instanceof Error ? e.message : String(e));
+    }
+  }
+  return false;
+}
+
+// deno-lint-ignore no-explicit-any
+async function applyPlanGrant(opts: {
+  profileId: string;
+  planId: string;
+  paymentIntentId: string | null;
+  customerId: string | null;
+  subscriptionId: string | null;
+  meta: Record<string, string>;
+  bankProcessing: boolean;
+}): Promise<{ plan: any; profile: any; alreadyGranted: boolean }> {
+  const { profileId, planId, paymentIntentId, customerId, subscriptionId, meta, bankProcessing } = opts;
+  const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", planId).maybeSingle();
+  const plan = planRow?.data;
+  const { data: profile } = await admin.from("profiles").select("name, email").eq("id", profileId).maybeSingle();
+
+  let billingAnchorDay: number | null = null;
+  if (subscriptionId) {
+    try {
+      const sub = await stripe.subscriptions.retrieve(subscriptionId);
+      billingAnchorDay = new Date(sub.billing_cycle_anchor * 1000).getUTCDate();
+    } catch (subErr) {
+      console.error("stripe-webhook: couldn't read back billing_cycle_anchor:", subErr instanceof Error ? subErr.message : String(subErr));
+    }
+  }
+
+  const isProgram = plan?.kind === "program" || plan?.kind === "nutritionProgram";
+  const { data: existing } = await admin.from("clients")
+    .select("plans, membership_plan_id, stripe_subscription_id, membership_cancels_at, billing_anchor_day")
+    .eq("profile_id", profileId).maybeSingle();
+  const enrollments = Array.isArray(existing?.plans) ? existing!.plans : [];
+  const today = new Date().toISOString().slice(0, 10);
+  const isMembership = plan?.kind === "membership";
+  const slotPlanId: string | null = existing?.membership_plan_id ?? null;
+  let slotPaidInApp = slotCountsAsBankPaid(enrollments, slotPlanId);
+  if (!slotPaidInApp && !isProgram && isMembership && slotPlanId && slotPlanId !== planId && !existing?.stripe_subscription_id) {
+    // deno-lint-ignore no-explicit-any
+    const slotEntry = enrollments.find((e: any) => e?.planId === slotPlanId && e?.status === "active");
+    if (slotEntry?.subscriptionId) {
+      slotPaidInApp = true;
+    } else {
+      let paidQuery = admin.from("charges").select("id")
+        .eq("client_id", profileId).eq("plan_id", slotPlanId).eq("type", "purchase")
+        .not("stripe_payment_intent_id", "is", null);
+      if (slotEntry?.startDate) paidQuery = paidQuery.gte("date", slotEntry.startDate);
+      const { data: paidRows, error: paidErr } = await paidQuery.limit(1);
+      if (paidErr) throw paidErr;
+      slotPaidInApp = (paidRows ?? []).length > 0;
+    }
+  }
+  const takesSlot = decideTakesSlot({
+    planId, isProgram, isMembership, slotPlanId,
+    slotSubscriptionId: existing?.stripe_subscription_id ?? null,
+    slotPaidInApp,
+  });
+  let existingGrantStatus: string | null = null;
+  if (paymentIntentId) {
+    const { data: prior, error: priorErr } = await admin.from("plan_payment_grants")
+      .select("status").eq("payment_intent_id", paymentIntentId).maybeSingle();
+    if (priorErr && !relationMissing(priorErr)) throw priorErr;
+    existingGrantStatus = prior?.status ?? null;
+  }
+  const composed = composePlanGrant(existing ?? {}, {
+    planId,
+    today,
+    termMonths: plan?.termMonths ?? null,
+    subscriptionId,
+    priceFields: customPriceFields(meta),
+    endsAt: meta.access_expires_at || null,
+    paymentIntentId,
+    bankProcessing,
+    takesSlot,
+    isMembership,
+    customerId,
+    billingAnchorDay,
+    existingGrantStatus,
+  });
+
+  if (!composed.alreadyGranted && paymentIntentId) {
+    await rememberGrant({
+      payment_intent_id: paymentIntentId,
+      profile_id: profileId,
+      plan_id: planId,
+      status: bankProcessing ? "processing" : "succeeded",
+      snapshot: composed.snapshot ?? {},
+      granted_at: new Date().toISOString(),
+      ...(bankProcessing ? {} : { settled_at: new Date().toISOString() }),
+    });
+  }
+  if (composed.patch) {
+    const { error: grantErr } = await admin.from("clients").update(composed.patch).eq("profile_id", profileId);
+    if (grantErr) throw grantErr;
+  }
+  if (!composed.alreadyGranted) {
+    await syncMeritBadgePoints(admin, profileId);
+    console.log(`stripe-webhook: granted plan ${planId} to ${profileId}${bankProcessing ? " (bank payment processing)" : ""}`);
+  } else if (!bankProcessing) {
+    console.log(`stripe-webhook: plan ${planId} already granted for ${paymentIntentId}; leaving sessions as they are`);
+  }
+  if (!bankProcessing && paymentIntentId) {
+    const { error: settleErr } = await admin.from("plan_payment_grants")
+      .update({ status: "succeeded", settled_at: new Date().toISOString() })
+      .eq("payment_intent_id", paymentIntentId)
+      .eq("status", "processing");
+    if (settleErr && !relationMissing(settleErr)) throw settleErr;
+  }
+  if (bankProcessing && !composed.alreadyGranted) {
+    const notice = bankProcessingNotice({ clientName: profile?.name, planName: plan?.name, kind: plan?.kind });
+    if (profile?.email) {
+      try {
+        await sendEmail(profile.email, notice.subject, notice.text);
+      } catch (emailErr) {
+        console.error("stripe-webhook: bank processing email failed:", emailErr instanceof Error ? emailErr.message : String(emailErr));
+      }
+    }
+    try {
+      await pushToProfile(profileId, notice.title, notice.body, {
+        type: "bank-payment-processing",
+        ...(planId ? { plan_id: String(planId) } : {}),
+      });
+    } catch (pushErr) {
+      console.error("stripe-webhook: bank processing push failed:", pushErr instanceof Error ? pushErr.message : String(pushErr));
+    }
+  }
+  return { plan, profile, alreadyGranted: composed.alreadyGranted };
+}
+
+async function revokeProcessingGrant(paymentIntentId: string): Promise<void> {
+  if (!paymentIntentId) return;
+  const { data: row, error } = await admin.from("plan_payment_grants").select("*").eq("payment_intent_id", paymentIntentId).maybeSingle();
+  if (error) {
+    if (relationMissing(error)) return;
+    throw error;
+  }
+  if (!row || row.status !== "processing") return;
+  const { data: client, error: clientErr } = await admin.from("clients")
+    .select("profile_id, plans, membership_plan_id, stripe_subscription_id, membership_cancels_at, billing_anchor_day")
+    .eq("profile_id", row.profile_id).maybeSingle();
+  if (clientErr) throw clientErr;
+  const decision = revokePlanGrant(client, row);
+  if (!decision.noop && decision.patch) {
+    const { error: upErr } = await admin.from("clients").update(decision.patch).eq("profile_id", row.profile_id);
+    if (upErr) throw upErr;
+    await syncMeritBadgePoints(admin, row.profile_id);
+    try {
+      const { data: profile } = await admin.from("profiles").select("name, email").eq("id", row.profile_id).maybeSingle();
+      const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", row.plan_id).maybeSingle();
+      const notice = bankFailedNotice({ clientName: profile?.name, planName: planRow?.data?.name });
+      if (profile?.email) await sendEmail(profile.email, notice.subject, notice.text);
+      await pushToProfile(row.profile_id, notice.title, notice.body, {
+        type: "bank-payment-failed",
+        plan_id: String(row.plan_id),
+      });
+    } catch (noticeErr) {
+      console.error("stripe-webhook: bank failure notice failed:", noticeErr instanceof Error ? noticeErr.message : String(noticeErr));
+    }
+  }
+  const { error: markErr } = await admin.from("plan_payment_grants")
+    .update({ status: "revoked", settled_at: new Date().toISOString() })
+    .eq("payment_intent_id", paymentIntentId)
+    .eq("status", "processing");
+  if (markErr && !relationMissing(markErr)) throw markErr;
+  console.log(`stripe-webhook: bank payment ${paymentIntentId} ${decision.noop ? `left in place (${decision.reason})` : "grant removed"}`);
+}
+
+async function handleBankLifecycleEvent(event: Stripe.Event): Promise<void> {
+  if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
+    const pi = event.data.object as Stripe.PaymentIntent;
+    await revokeProcessingGrant(pi.id);
+    return;
+  }
+  if (event.type === "checkout.session.async_payment_failed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const piId = idOf(session.payment_intent);
+    if (piId) await revokeProcessingGrant(piId);
+    return;
+  }
+  if (event.type !== "payment_intent.processing") return;
+  const pi = event.data.object as Stripe.PaymentIntent;
+  if (pi.status !== "processing") {
+    console.log(`stripe-webhook: ${pi.id} is ${pi.status}, not granting from processing`);
+    return;
+  }
+  const meta = (pi.metadata ?? {}) as Record<string, string>;
+  if (meta.kind || meta.product_id) return;
+  if (!meta.plan_id || !meta.profile_id) return;
+  if (!(await intentIsUsBank(pi))) return;
+  const resolved = await resolveSubscriptionId(pi, {
+    retrievePaymentIntent: (id: string) => stripe.paymentIntents.retrieve(id),
+    retrieveInvoice: (id: string) => stripe.invoices.retrieve(id),
+    log: (m: string) => console.error(`stripe-webhook: ${m}`),
+  });
+  const customerId = typeof pi.customer === "string" ? pi.customer : pi.customer?.id ?? null;
+  await applyPlanGrant({
+    profileId: meta.profile_id,
+    planId: meta.plan_id,
+    paymentIntentId: pi.id,
+    customerId,
+    subscriptionId: resolved.subscriptionId,
+    meta,
+    bankProcessing: true,
+  });
+}
+
 serve(async (req) => {
   const signature = req.headers.get("stripe-signature");
   const body = await req.text();
@@ -208,6 +468,16 @@ serve(async (req) => {
   }
 
   try {
+    if (
+      event.type === "payment_intent.processing" ||
+      event.type === "payment_intent.payment_failed" ||
+      event.type === "payment_intent.canceled" ||
+      event.type === "checkout.session.async_payment_failed"
+    ) {
+      await handleBankLifecycleEvent(event);
+      return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+    }
+
     if (event.type === "checkout.session.completed" || event.type === "payment_intent.succeeded") {
       // Two shapes end in the same grant: the legacy hosted-Checkout session,
       // and the PaymentIntent the in-app Payment Sheet confirms. Normalizing
@@ -219,16 +489,18 @@ serve(async (req) => {
       let amountTotal = 0;
       let sourceRefId = "";
       let sessionMode: string | null = null;
+      let checkoutUnpaid = false;
 
       if (event.type === "checkout.session.completed") {
         const session = event.data.object as Stripe.Checkout.Session;
         meta = (session.metadata ?? {}) as Record<string, string>;
         customerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
         subscriptionId = typeof session.subscription === "string" ? session.subscription : null;
-        paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : null;
+        paymentIntentId = idOf(session.payment_intent);
         amountTotal = session.amount_total ?? 0;
         sourceRefId = session.id;
         sessionMode = session.mode ?? null;
+        checkoutUnpaid = session.payment_status === "unpaid";
       } else {
         const pi = event.data.object as Stripe.PaymentIntent;
         meta = (pi.metadata ?? {}) as Record<string, string>;
@@ -362,123 +634,26 @@ serve(async (req) => {
       const profileId = meta.profile_id;
       const planId = meta.plan_id;
       if (profileId && planId) {
-        const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", planId).maybeSingle();
-        const plan = planRow?.data;
-        const { data: profile } = await admin.from("profiles").select("name, email").eq("id", profileId).maybeSingle();
-
-        // Billing Cycle Anchor Date spec §4 — "copied at creation time":
-        // read the day back off the REAL resulting Stripe subscription
-        // (not re-derived from create-checkout-session's own request)
-        // so this is always accurate, whether an explicit anchor was
-        // requested or Stripe just defaulted to today's day.
-        let billingAnchorDay: number | null = null;
-        if (subscriptionId) {
+        // Hosted Checkout completes while a bank debit is still unpaid.
+        // Grant it the same way as payment_intent.processing, and save the
+        // "Payment received" email for when the money actually clears.
+        let bankProcessing = false;
+        if (checkoutUnpaid && paymentIntentId) {
           try {
-            const sub = await stripe.subscriptions.retrieve(subscriptionId);
-            billingAnchorDay = new Date(sub.billing_cycle_anchor * 1000).getUTCDate();
-          } catch (subErr) {
-            console.error("stripe-webhook: couldn't read back billing_cycle_anchor:", subErr instanceof Error ? subErr.message : String(subErr));
+            const fullPi = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ["latest_charge"] });
+            bankProcessing = await intentIsUsBank(fullPi);
+          } catch (bankErr) {
+            console.error("stripe-webhook: couldn't tell whether an unpaid checkout was a bank payment:", bankErr instanceof Error ? bankErr.message : String(bankErr));
           }
         }
-
-        // A program (personalized or nutrition) is bought *alongside*
-        // whatever access the client already has — it grants programming,
-        // not gym access or a session balance. Writing it into
-        // membership_plan_id would silently replace their membership, and
-        // take their sessions and billing with it.
-        const isProgram = plan?.kind === "program" || plan?.kind === "nutritionProgram";
-
-        // Every purchase is appended to `plans`, which is what lets a client
-        // hold several at once: one recurring membership plus any number of
-        // packages and programs. membership_plan_id is only the
-        // *subscription slot* — the plan cancel/change/freeze operate on.
-        const { data: existing } = await admin.from("clients")
-          .select("plans, membership_plan_id, stripe_subscription_id").eq("profile_id", profileId).maybeSingle();
-        const enrollments = Array.isArray(existing?.plans) ? existing!.plans : [];
-        const today = new Date().toISOString().slice(0, 10);
-        const isMembership = plan?.kind === "membership";
-        const nextEnrollments = [
-          // Re-buying something already held refreshes that entry instead of
-          // stacking a duplicate one next to it.
-          ...enrollments.filter((e: any) => e?.planId !== planId),
-          {
-            planId, status: "active", startDate: today, termMonths: plan?.termMonths ?? null,
-            // Each paid membership keeps its own subscription id, so a client
-            // can hold several and each renews / is cancelled on its own.
-            ...(subscriptionId ? { subscriptionId } : {}),
-            // The price actually billed, when it isn't the plan's list price.
-            // Older sales have no such metadata; those stay unset and the
-            // app reads the live subscription price instead.
-            ...customPriceFields(meta),
-            // An expiry a coach or owner set when selling this. After this
-            // date the plan stops counting as held, so its sessions can no
-            // longer be booked against — which is what lets staff sell "six
-            // months of access" rather than access forever.
-            ...(meta.access_expires_at ? { endsAt: meta.access_expires_at } : {}),
-          },
-        ];
-
-        // Who takes the primary slot. A client can hold several plans at
-        // once, so a new plan never pushes out a PAID membership that's
-        // already there — it sits alongside in `plans` with its own balance
-        // and its own subscription. It takes the slot only when the slot is
-        // empty, or (for a membership) when the slot holds something with no
-        // subscription behind it — a free, coach-assigned or package plan.
-        //
-        // "Paid" used to mean only "has stripe_subscription_id". When that id
-        // failed to link, a second membership bought the same day pushed the
-        // first, paid one out of the slot. So a slot plan also counts as paid
-        // when its entry carries a subscriptionId, or when this app recorded
-        // a Stripe purchase for it on or after that entry's start date.
-        // The extra lookup only runs when the answer could change the result.
-        const slotPlanId: string | null = existing?.membership_plan_id ?? null;
-        let slotPaidInApp = false;
-        if (!isProgram && isMembership && slotPlanId && slotPlanId !== planId && !existing?.stripe_subscription_id) {
-          // deno-lint-ignore no-explicit-any
-          const slotEntry = enrollments.find((e: any) => e?.planId === slotPlanId && e?.status === "active");
-          if (slotEntry?.subscriptionId) {
-            slotPaidInApp = true;
-          } else {
-            let paidQuery = admin.from("charges").select("id")
-              .eq("client_id", profileId).eq("plan_id", slotPlanId).eq("type", "purchase")
-              .not("stripe_payment_intent_id", "is", null);
-            if (slotEntry?.startDate) paidQuery = paidQuery.gte("date", slotEntry.startDate);
-            const { data: paidRows, error: paidErr } = await paidQuery.limit(1);
-            if (paidErr) throw paidErr;
-            slotPaidInApp = (paidRows ?? []).length > 0;
-          }
-        }
-        const takesSlot = decideTakesSlot({
-          planId, isProgram, isMembership, slotPlanId,
-          slotSubscriptionId: existing?.stripe_subscription_id ?? null,
-          slotPaidInApp,
+        const granted = await applyPlanGrant({
+          profileId, planId, paymentIntentId, customerId, subscriptionId, meta, bankProcessing,
         });
-
-        const { error: grantErr } = await admin.from("clients").update({
-          ...(takesSlot ? { membership_plan_id: planId } : {}),
-          plans: nextEnrollments,
-          stripe_customer_id: customerId,
-          // Only the slot's own plan owns the primary subscription id — an
-          // additional membership keeps its id on its enrollment instead,
-          // and a one-time package has none and must not blank anything.
-          ...(takesSlot && isMembership && subscriptionId ? { stripe_subscription_id: subscriptionId } : {}),
-          // Buying into the slot supersedes any pending cancellation — without
-          // this, a client who cancels and then changes their mind and buys
-          // again would still see "ends on <old date>" over the new plan.
-          ...(takesSlot && isMembership ? { membership_cancels_at: null } : {}),
-          ...(billingAnchorDay && takesSlot && isMembership ? { billing_anchor_day: billingAnchorDay } : {}),
-        }).eq("profile_id", profileId);
-        if (grantErr) throw grantErr;
-
-        // The ONE Fitness badge itself is awarded by the trigger on
-        // clients.membership_plan_id (migration 18), in the same
-        // transaction as the update above — so it already exists by now.
-        // What the trigger can't do is the points side: the 5-active-badges
-        // bonus runs through the FIFO ledger calculator, which only exists
-        // here. Without this, a purchase that takes a client to their fifth
-        // badge would award the badge but leave the bonus uncredited until
-        // something else touched their badges.
-        await syncMeritBadgePoints(admin, profileId);
+        const plan = granted.plan;
+        const profile = granted.profile;
+        if (bankProcessing) {
+          return new Response(JSON.stringify({ ok: true, bankProcessing: true }), { headers: { "Content-Type": "application/json" } });
+        }
 
         // subtotal/fee come from the session's own metadata — captured at
         // checkout-creation time by create-checkout-session, not
@@ -548,7 +723,9 @@ serve(async (req) => {
         const { error: chargeErr } = await admin.from("charges").insert(chargeRows);
         if (chargeErr) throw chargeErr;
 
-        console.log(`stripe-webhook: granted plan ${planId} to ${profileId}`);
+        console.log(granted.alreadyGranted
+          ? `stripe-webhook: recorded payment ${paymentIntentId} for plan ${planId} without changing sessions`
+          : `stripe-webhook: granted plan ${planId} to ${profileId}`);
 
         // Notifications spec — "Successful payment (receipt)" / "Package
         // purchased": both fire off this one event (mode:"subscription" for

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/membership_price.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/widgets/city_state_fields.dart";
@@ -558,6 +559,15 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                            ),
+                          for (final label in bankProcessingNoteLabels(
+                            info.plans,
+                            {for (final p in ref.watch(membershipPlansProvider)) p.id: p.name},
+                            slotPlanId: plan?.id,
+                          ))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: BankPaymentProcessingNote(text: label),
                             ),
                         ],
                       ),
