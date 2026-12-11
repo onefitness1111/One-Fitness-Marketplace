@@ -51,6 +51,24 @@ export async function loadTextPerson(admin: Admin, profileId: string) {
   };
 }
 
+/**
+ * A direct reply (someone just texted, and we answer that text).
+ * Quiet hours hold reminders and offers. They do not hold this reply.
+ * Consent is the same rule: opted in, not STOP, not turned off.
+ */
+export function canText(person: {
+  phone?: string;
+  optedOut?: boolean;
+  undeliverable?: boolean;
+  role?: string;
+  declined?: boolean;
+  smsOptIn?: boolean;
+} | null, now: Date = new Date()): boolean {
+  if (!person) return false;
+  const decision = autoSmsDecision(person, now);
+  return decision === "send" || decision === "defer";
+}
+
 export async function sendAutoSms(admin: Admin, input: AutoSmsInput, now: Date = new Date()): Promise<AutoSmsOutcome> {
   const person = await loadTextPerson(admin, input.profileId);
   if (!person) return "skip: no account";
