@@ -4688,10 +4688,35 @@ class SupabaseService {
     } catch (_) {}
   }
 
-  /// Staff: set a client's balance to an exact amount (cents).
+  /// Owner: replace the balance with an exact number of cents.
+  ///
+  /// The profile dialog does not call this. It adds through
+  /// [adjustClientBalance]. Fees, payments, and waives do not call this.
   static Future<int> setClientBalance(String clientId, int cents) async {
     final res = await client.rpc("set_client_balance", params: {"p_client": clientId, "p_cents": cents});
     return (res as num?)?.toInt() ?? cents;
+  }
+
+  /// Owner: add [deltaCents] to the stored balance.
+  ///
+  /// Negative means they owe that much more. Positive is credit. The
+  /// database adds this to the current row in one update. This does not
+  /// send a replacement total.
+  static Future<int> adjustClientBalance(
+    String clientId, {
+    required int deltaCents,
+    String? note,
+  }) async {
+    final trimmed = note?.trim();
+    final res = await client.rpc("adjust_client_balance", params: {
+      "p_client": clientId,
+      "p_delta_cents": deltaCents,
+      "p_note": (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+    });
+    if (res is! num) {
+      throw StateError("Balance was not updated.");
+    }
+    return res.toInt();
   }
 
   /// The owner's activity feed, newest first.
