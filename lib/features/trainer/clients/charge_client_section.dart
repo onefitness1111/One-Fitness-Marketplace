@@ -1,15 +1,19 @@
 import "package:flutter/material.dart";
+import "../../../core/payments/charge_method.dart";
 import "../../../core/payments/client_charge.dart";
 import "../../../core/payments/outstanding_balance.dart";
 import "../../../core/payments/payment_sheet_service.dart";
 import "../../../data/providers/platform_settings_provider.dart";
+import "../../../data/providers/trainer_providers.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
-/// Charges the fee on the card Stripe already has. Coaches see the brand
-/// and last four digits, not the billing address.
+/// Charges a fee on the payment method Stripe already has. The owner sees
+/// the last four digits of a card or a bank account. A coach sees a card's
+/// last four, and that a bank account is on file, not its digits.
+/// Nothing is charged until Review, then Charge.
 class ChargeClientSection extends ConsumerStatefulWidget {
   const ChargeClientSection({super.key, required this.clientId, required this.onClose});
 
@@ -27,6 +31,7 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
   String? _error;
   String? _done;
   String? _ledgerId;
+  String? _selectedId;
   Map<String, dynamic>? _preview;
 
   @override
@@ -35,32 +40,71 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
     _load();
   }
 
+  bool get _revealBank => ref.read(trainerAuthProvider) == "owner";
+
   Future<void> _load() async {
     try {
       final preview = await SupabaseService.chargeClient(clientId: widget.clientId, action: "preview");
-      if (mounted) setState(() => _preview = preview);
+      if (!mounted) return;
+      final methods = chargeMethodsFromPreview(preview);
+      final serverId = preview["selectedMethodId"]?.toString();
+      final still = methods.any((method) => method.id == _selectedId);
+      final picked = (serverId != null && methods.any((method) => method.id == serverId))
+          ? serverId
+          : pickChargeMethod(methods)?.id;
+      setState(() {
+        _preview = preview;
+        if (!still) _selectedId = picked;
+      });
     } catch (_) {
-      if (mounted) setState(() => _error = "Couldn't look up the card.");
+      if (mounted) setState(() => _error = "Couldn't look up the payment method.");
     }
   }
 
-  Future<void> _charge() async {
+  ChargeMethod? _selected(List<ChargeMethod> methods) {
+    for (final method in methods) {
+      if (method.id == _selectedId) return method;
+    }
+    return pickChargeMethod(methods);
+  }
+
+  Future<void> _charge({bool savedCard = false}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
+    final methods = chargeMethodsFromPreview(_preview);
+    final selected = _selected(methods);
+    final sendId = !savedCard && selected != null && selected.id != "card";
     try {
       final result = await SupabaseService.chargeClient(
         clientId: widget.clientId,
         action: "charge",
         kind: _kind,
         ledgerId: _ledgerId,
+        paymentMethodId: sendId ? selected.id : null,
       );
-      if (result["charged"] == true) {
-        final card = result["card"];
-        final last4 = card is Map ? card["last4"] : "";
+      if (!mounted) return;
+      final message = chargeAttemptMessage(
+        result,
+        feeLabel: feeLabelFor(_kind),
+        method: selected,
+        revealBankLast4: _revealBank,
+      );
+      if (message == bankProcessingOwnerMessage) {
         setState(() {
-          _done = "Charged ${feeLabelFor(_kind)} on the card ending $last4. The client was notified.";
+          _done = message;
+          _ledgerId = null;
+        });
+        return;
+      }
+      if (message == bankReconnectMessage || result["needsBankReconnect"] == true) {
+        setState(() => _error = bankReconnectMessage);
+        return;
+      }
+      if (result["charged"] == true && message != null) {
+        setState(() {
+          _done = message;
           _ledgerId = null;
         });
         return;
@@ -72,9 +116,14 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
           _ledgerId = result["ledgerId"]?.toString();
           _done = "Recorded as a balance of $shown. The client was notified. Adding a card is optional.";
         });
+        return;
       }
-    } catch (_) {
-      setState(() => _error = "The charge didn't go through.");
+      if (result["error"] != null) {
+        setState(() => _error = result["error"].toString());
+      }
+    } catch (e) {
+      final text = e.toString();
+      setState(() => _error = text.toLowerCase().contains("reconnect") ? bankReconnectMessage : "The charge didn't go through.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -91,28 +140,27 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
       setState(() => _error = saved.cancelled ? null : (saved.error ?? "Couldn't save that card."));
       return;
     }
-    await _charge();
+    await _charge(savedCard: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
-    final card = preview?["card"];
-    final brand = card is Map ? card["brand"]?.toString() ?? "Card" : "";
-    final last4 = card is Map ? card["last4"]?.toString() ?? "" : "";
-    final cardLine = preview == null
-        ? "Looking up the card…"
-        : preview["hasCard"] == true
-            ? "$brand •••• $last4"
-            : "No card on file";
+    final methods = chargeMethodsFromPreview(preview);
+    final selected = _selected(methods);
+    final reveal = ref.watch(trainerAuthProvider) == "owner";
+    final methodLabel = preview == null
+        ? "Looking up payment methods…"
+        : (selected?.label(revealBankLast4: reveal) ?? noPaymentMethodLine);
     final cents = _kind == "late" ? lateFeeCents : shortNoticeFeeCents;
+    final bankNeedsReconnect = selected != null && selected.isBank && !selected.offSession;
     if (_done != null) {
       return Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_done!, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
+            ChargeStatusLine(message: _done!),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(_error!, style: TextStyle(color: AppColors.txt, fontSize: 13)),
@@ -130,26 +178,41 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
-        Text("Charge card", style: TextStyle(color: AppColors.txt, fontSize: 18, fontWeight: FontWeight.w800)),
+        Text(chargePaymentMethodTitle, style: TextStyle(color: AppColors.txt, fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
-        Text(cardLine, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
+        if (preview == null)
+          Text(methodLabel, style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700))
+        else
+          ChargeMethodChoices(
+            methods: methods,
+            selectedId: selected?.id,
+            revealBankLast4: reveal,
+            onSelect: (id) => setState(() => _selectedId = id),
+          ),
         const SizedBox(height: 12),
         _FeeChoice(label: "Late cancellation — \$15", selected: _kind == "late", onTap: () => setState(() => _kind = "late")),
         _FeeChoice(label: "Short notice or no-show — \$25", selected: _kind != "late", onTap: () => setState(() => _kind = "close")),
+        if (bankNeedsReconnect) ...[
+          const SizedBox(height: 8),
+          const ChargeStatusLine(message: bankReconnectMessage),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(_error!, style: TextStyle(color: AppColors.txt, fontSize: 13)),
         ],
         const SizedBox(height: 12),
         if (!_confirming)
-          BtnGold(onPressed: preview == null ? null : () => setState(() => _confirming = true), child: const Text("Review"))
+          BtnGold(
+            onPressed: preview == null || bankNeedsReconnect ? null : () => setState(() => _confirming = true),
+            child: const Text("Review"),
+          )
         else ...[
           Text(
-            "Charge \$${(cents / 100).toStringAsFixed(2)} on $cardLine.",
+            chargeConfirmSentence(cents: cents, methodLabel: methodLabel),
             style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          BtnGold(onPressed: _busy ? null : _charge, child: Text(_busy ? "Charging…" : "Charge")),
+          BtnGold(onPressed: _busy ? null : () => _charge(), child: Text(_busy ? "Charging…" : "Charge")),
           const SizedBox(height: 8),
           BtnGhost(onPressed: () => setState(() => _confirming = false), child: const Text("Back")),
         ],

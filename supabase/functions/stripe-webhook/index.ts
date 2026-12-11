@@ -12,6 +12,11 @@
 // the money and sends the receipt, and does not grant again or reset
 // sessions. payment_intent.payment_failed and payment_intent.canceled remove
 // only the plan that payment added.
+//
+// A staff fee charged to a saved bank account uses the same events. While
+// the debit is processing the fee is pending, not collected and not a
+// balance. payment_intent.succeeded records the fee. payment_intent.payment_failed
+// puts it on the client's balance. It does not grant a plan.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { fulfillSingleSessionPayment } from "../_shared/singleSession.ts";
@@ -42,6 +47,8 @@ import {
   slotCountsAsBankPaid,
   usBankAccountFromIntent,
 } from "../_shared/bankPaymentGrant.mjs";
+import { isStaffFeeMetadata } from "../_shared/feeBankCharge.mjs";
+import { onStaffFeeBankEvent } from "../_shared/staffFeeCharge.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -407,6 +414,10 @@ async function revokeProcessingGrant(paymentIntentId: string): Promise<void> {
 async function handleBankLifecycleEvent(event: Stripe.Event): Promise<void> {
   if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
     const pi = event.data.object as Stripe.PaymentIntent;
+    if (isStaffFeeMetadata(pi.metadata)) {
+      await onStaffFeeBankEvent(admin, event.type, pi);
+      return;
+    }
     await revokeProcessingGrant(pi.id);
     return;
   }
@@ -418,6 +429,11 @@ async function handleBankLifecycleEvent(event: Stripe.Event): Promise<void> {
   }
   if (event.type !== "payment_intent.processing") return;
   const pi = event.data.object as Stripe.PaymentIntent;
+  if (isStaffFeeMetadata(pi.metadata)) {
+    // Pending fee. Do not grant a plan and do not treat this as a decline.
+    await onStaffFeeBankEvent(admin, event.type, pi);
+    return;
+  }
   if (pi.status !== "processing") {
     console.log(`stripe-webhook: ${pi.id} is ${pi.status}, not granting from processing`);
     return;
@@ -479,6 +495,13 @@ serve(async (req) => {
     }
 
     if (event.type === "checkout.session.completed" || event.type === "payment_intent.succeeded") {
+      if (event.type === "payment_intent.succeeded") {
+        const staffPi = event.data.object as Stripe.PaymentIntent;
+        if (isStaffFeeMetadata(staffPi.metadata)) {
+          await onStaffFeeBankEvent(admin, event.type, staffPi);
+          return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+        }
+      }
       // Two shapes end in the same grant: the legacy hosted-Checkout session,
       // and the PaymentIntent the in-app Payment Sheet confirms. Normalizing
       // here keeps one grant path rather than two that can drift apart.

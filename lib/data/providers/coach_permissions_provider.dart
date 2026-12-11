@@ -15,7 +15,7 @@ import "../../core/supabase/supabase_service.dart";
 /// coach starts with all six off. The owner always has all six.
 enum CoachPermission {
   billingAccess("billing_access", "Billing & payments", "See and add a client's saved cards and billing address."),
-  chargeFees("charge_fees", "Charge fees", "Charge a client's card for fees, such as late-cancel and no-show fees."),
+  chargeFees("charge_fees", "Charge fees", "Charge a client's saved card or bank account for fees, such as late-cancel and no-show fees."),
   editPlans("edit_plans", "Edit plans & memberships", "Change a client's plan, price, expiry and sessions left, or sell or cancel a membership for them."),
   sendTexts("send_texts", "Text clients", "Send text messages to clients. In-app messages are always on."),
   manageOtherSchedules("manage_other_schedules", "Other coaches' schedules", "Book sessions onto another coach's calendar."),

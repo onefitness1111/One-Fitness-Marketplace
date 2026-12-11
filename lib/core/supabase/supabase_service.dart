@@ -7008,6 +7008,7 @@ class SupabaseService {
     String kind = "late",
     Map<String, dynamic>? address,
     String? ledgerId,
+    String? paymentMethodId,
   }) =>
       _invokeFunction("charge-client", {
         "clientId": clientId,
@@ -7015,6 +7016,9 @@ class SupabaseService {
         "kind": kind,
         if (address != null) "address": address,
         if (ledgerId != null && ledgerId.isNotEmpty) "ledgerId": ledgerId,
+        // Omitted by the installed app. The server then charges a saved card,
+        // or a bank account when the client has no card.
+        if (paymentMethodId != null && paymentMethodId.isNotEmpty) "paymentMethodId": paymentMethodId,
       });
 
   static Future<void> saveBillingAddress(String clientId, BillingAddress address) async {
