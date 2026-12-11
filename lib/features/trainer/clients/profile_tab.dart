@@ -928,7 +928,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               key: const Key("profile-charge-card"),
               full: true,
               onPressed: () => setState(() => _cardCharge = true),
-              child: const Text("Charge their card"),
+              child: const Text("Charge payment method"),
             ),
             const SizedBox(height: 8),
           ],

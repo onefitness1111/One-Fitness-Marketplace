@@ -22,10 +22,12 @@ List<Charge> chargesToCollectOn(Iterable<Charge> charges, String date) => [
 ///   stores a Stripe PaymentIntent (single sessions, memberships). A staff
 ///   comp is the same type with no PaymentIntent. The Financial ledger's
 ///   action on these rows is Refund.
-/// * a Stripe PaymentIntent id on the row. Charge card (`charge-client`)
-///   inserts a `late` or `noshow` row only after that PaymentIntent
-///   succeeds, and stores the id. A decline does not insert a charges row;
-///   it goes on the client's balance instead.
+/// * a Stripe PaymentIntent id on the row. The charge panel
+///   (`charge-client`) inserts a `late` or `noshow` row only after that
+///   PaymentIntent succeeds, and stores the id. A decline does not insert
+///   a charges row; it goes on the client's balance instead. A bank debit
+///   stays processing for a few business days: it is not on this ledger
+///   and not on the balance until the bank accepts or declines.
 ///
 /// The other types:
 ///
