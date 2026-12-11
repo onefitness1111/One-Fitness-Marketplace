@@ -165,11 +165,10 @@ class SessionLoggerView extends StatefulWidget {
 
   final String emptyProgramText;
 
-  /// Beep Your Coach, rendered directly under the view toggle and above
-  /// the first exercise. Only the client's own view supplies one — a
-  /// coach logging on someone's behalf has no one to beep. Given the
-  /// day's exercises and where the client is in them, so "Done" can name
-  /// the right one.
+  /// Beep Your Coach, rendered above the first exercise. Only the client's
+  /// own view supplies one — a coach logging on someone's behalf has no one
+  /// to beep. Given the day's exercises and where the client is in them, so
+  /// "Done" can name the right one.
   final Widget Function(List<String> exerciseNames, int focusIndex, bool fullView)?
       beepBarBuilder;
 
@@ -676,6 +675,35 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
         await prefs.setString(_viewPrefKey, full ? "full" : "one");
       } catch (_) {}
     }());
+  }
+
+  /// One at a time / Full list, side by side. [compact] is the short form
+  /// that shares the End workout row; each label scales down inside its
+  /// own button when the phone is narrow.
+  Widget _workoutViewToggle({required bool compact}) {
+    return Row(
+      children: [
+        Expanded(
+          child: _ViewToggleOption(
+            icon: LucideIcons.square,
+            label: "One at a time",
+            selected: !_fullView,
+            onTap: () => _chooseView(false),
+            compact: compact,
+          ),
+        ),
+        SizedBox(width: compact ? 6 : 8),
+        Expanded(
+          child: _ViewToggleOption(
+            icon: LucideIcons.list,
+            label: "Full list",
+            selected: _fullView,
+            onTap: () => _chooseView(true),
+            compact: compact,
+          ),
+        ),
+      ],
+    );
   }
 
   void _startDay(String dayId, {bool announce = true}) {
@@ -1414,21 +1442,35 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                   ),
                   // Always reachable, even before a set is logged, so a
                   // workout can be closed without saving anything.
+                  // The view switch fills the empty left side of this row
+                  // (client and coach share this logger). The buttons stay
+                  // side by side and scale down so End workout keeps the
+                  // right edge on a narrow phone.
                   if (widget.liveSync && client.id.isNotEmpty)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _ending ? null : () { _endWorkout(); },
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(LucideIcons.square, size: 13),
-                        label: const Text(
-                          "End workout",
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                        ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (activeDay.exercises.isNotEmpty) ...[
+                            Expanded(child: _workoutViewToggle(compact: true)),
+                            const SizedBox(width: 8),
+                          ] else
+                            const Spacer(),
+                          TextButton.icon(
+                            onPressed: _ending ? null : () { _endWorkout(); },
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.danger,
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(LucideIcons.square, size: 13),
+                            label: const Text(
+                              "End workout",
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   if (days.length > 1)
@@ -1499,37 +1541,19 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // Everyone logging a workout gets both layouts. Group
-                  // sessions keep a choice per client because each view is
-                  // this widget for that client.
-                  if (activeDay.exercises.isNotEmpty)
+                  // A logger with no live End workout row (demos, and a
+                  // client id that was never set) still gets both layouts,
+                  // full width under the legend. The live row above owns
+                  // the switch whenever End workout is on screen.
+                  if (activeDay.exercises.isNotEmpty &&
+                      !(widget.liveSync && client.id.isNotEmpty))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _ViewToggleOption(
-                              icon: LucideIcons.square,
-                              label: "One at a time",
-                              selected: !_fullView,
-                              onTap: () => _chooseView(false),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _ViewToggleOption(
-                              icon: LucideIcons.list,
-                              label: "Full list",
-                              selected: _fullView,
-                              onTap: () => _chooseView(true),
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: _workoutViewToggle(compact: false),
                     ),
-                  // In the focused view the bar sits in the flow, directly
-                  // under the toggle. In Full view it is pinned instead (see
-                  // the Stack below), so it must not also appear here.
+                  // In the focused view the bar sits in the flow above the
+                  // exercise. In Full view it is pinned instead (see the
+                  // Stack below), so it must not also appear here.
                   if (widget._showBeepBar && !_fullView)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -1833,28 +1857,34 @@ class _LegendDot extends StatelessWidget {
 }
 
 
-/// One side of the client's view switch. Only ever shown to a client — a
-/// coach stays in the focused view and moves between clients instead.
+/// One side of the One at a time / Full list switch. The client and the
+/// coach both get it. [compact] is the short form that shares a row with
+/// End workout.
 class _ViewToggleOption extends StatelessWidget {
   const _ViewToggleOption({
     required this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final iconSize = compact ? 11.0 : 13.0;
+    final fontSize = compact ? 11.0 : 12.0;
     return TapHighlight(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        height: compact ? 30 : null,
+        padding: EdgeInsets.symmetric(vertical: compact ? 0 : 8, horizontal: compact ? 8 : 0),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? AppColors.gold : AppColors.card,
@@ -1866,12 +1896,14 @@ class _ViewToggleOption extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 13, color: selected ? AppColors.onGold : AppColors.mute),
-              const SizedBox(width: 6),
+              Icon(icon, size: iconSize, color: selected ? AppColors.onGold : AppColors.mute),
+              SizedBox(width: compact ? 4 : 6),
               Text(
                 label,
+                maxLines: 1,
+                softWrap: false,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: fontSize,
                   fontWeight: FontWeight.w700,
                   color: selected ? AppColors.onGold : AppColors.mute,
                 ),
