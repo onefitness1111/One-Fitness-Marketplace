@@ -47,6 +47,7 @@ import { sendSms, sendSmsDetailed } from "../_shared/sendSms.ts";
 import { sendPush } from "../_shared/sendPush.ts";
 import { INVITE_SMS_BODY, smsInviteEnabledFlag } from "../_shared/smsInvite.mjs";
 import { pushStaffForClientMessage } from "../_shared/staffAlert.ts";
+import { runTextBooking, textBookingGate } from "../_shared/textBookingRun.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -131,6 +132,7 @@ serve(async (req) => {
     const sender = await loadParty(admin, msg.sender_id as string);
     if (!sender) return await record("skipped: sender missing");
 
+    const continueRelay = async () => {
     const otherId = smsRecipientId({
       sender,
       clientId: msg.client_id as string | null,
@@ -289,6 +291,45 @@ serve(async (req) => {
       else refused = refusedReason(result.skipped);
     }
     return await record(sent > 0 ? `sent ${sent}` : `skipped: ${refused}`);
+    };
+
+    // Booking by text runs for a client message even outside the 6-hour
+    // routing window. The window still chose this thread. When the branch
+    // answers, staff still get the push and do not get a text of that message.
+    // The work continues after the HTTP response: pg_net gives up at 10s.
+    if (sender.role === "client") {
+      const gate = await textBookingGate(admin, msg, sender.role);
+      if (gate.enabled && gate.candidate) {
+        const finish = async () => {
+          let handled = false;
+          let outcome = "replied";
+          try {
+            const result = await runTextBooking(admin, messageId);
+            handled = result.handled;
+            outcome = result.outcome || "replied";
+          } catch (err) {
+            console.error("text booking:", err instanceof Error ? err.message : String(err));
+          }
+          if (handled) {
+            await record(outcome);
+            return;
+          }
+          try {
+            await continueRelay();
+          } catch (err) {
+            console.error("chat-auto-reply-sms failed:", err instanceof Error ? err.message : String(err));
+          }
+        };
+        const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+        if (runtime?.waitUntil) {
+          runtime.waitUntil(finish());
+          return json({ outcome: "pending" });
+        }
+        await finish();
+        return json({ outcome: "done" });
+      }
+    }
+    return await continueRelay();
   } catch (e) {
     console.error("chat-auto-reply-sms failed:", e instanceof Error ? e.message : String(e));
     return json({ error: "failed" }, 500);
