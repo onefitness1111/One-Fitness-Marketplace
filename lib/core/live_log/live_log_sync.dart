@@ -227,6 +227,10 @@ class LiveLogController {
   Future<void> start() async {
     await LiveLogOutbox.init();
     await _reload();
+    // A widget test, or a cold start before SupabaseService.initialize, has
+    // no client. Subscribing from this unawaited future would throw, and
+    // the poll below would keep running after the screen is gone.
+    if (!SupabaseService.isReady || _disposed) return;
     final name = "live_log_${clientId}_${date}_${dayId.hashCode}_${DateTime.now().microsecondsSinceEpoch}";
     _channel = SupabaseService.client.channel(name);
     for (final table in const ["live_set_logs", "live_log_notes"]) {
