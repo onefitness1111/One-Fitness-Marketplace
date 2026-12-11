@@ -50,6 +50,9 @@ void main() {
       _Case("payment-received", client: "memberships", coach: "dashboard", owner: "collect"),
       _Case("membership-renewed", client: "memberships", coach: "dashboard", owner: "collect"),
       _Case("low-sessions", client: "memberships", coach: "dashboard", owner: "collect"),
+      _Case("sessions-low", client: "memberships", coach: "dashboard", owner: "dashboard"),
+      _Case("sessions-used-up", client: "memberships", coach: "dashboard", owner: "dashboard"),
+      _Case("package-used-up", client: "memberships", coach: "dashboard", owner: "dashboard"),
       _Case("package-discount", client: "memberships", coach: "dashboard", owner: "collect"),
       _Case("membership-freeze", client: "memberships", coach: "dashboard", owner: "collect"),
       _Case("sms-opt-in", client: "dashboard", coach: "dashboard", owner: "dashboard"),
@@ -68,6 +71,15 @@ void main() {
       expect(owner.screen, item.owner, reason: "owner ${item.type}");
       expect(client.fallback, item.clientFallback, reason: "client fallback ${item.type}");
     }
+  });
+
+  test("a used-up alert opens that client for the owner and the coach", () {
+    final owner = go({"type": "sessions-used-up", "client_id": "client-1"}, "owner");
+    final coach = go({"type": "sessions-low", "client_id": "client-1"}, "coach");
+    expect(owner.screen, "clients");
+    expect(owner.clientId, "client-1");
+    expect(coach.screen, "clients");
+    expect(coach.clientId, "client-1");
   });
 
   test("ids ride along, and a date opens the booking day", () {

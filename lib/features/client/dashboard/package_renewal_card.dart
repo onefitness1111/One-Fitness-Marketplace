@@ -6,6 +6,7 @@ import "../../../core/payments/payment_sheet_service.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/package_renewal.dart";
+import "../../../core/utils/session_threshold_copy.dart";
 import "../../../core/widgets/app_buttons.dart";
 import "../../../core/widgets/app_card.dart";
 import "../../../core/widgets/billing_address_form.dart";
@@ -23,6 +24,7 @@ class _Offer {
     required this.priceCents,
     required this.chargeCents,
     required this.discountPercent,
+    this.refillDate = "",
   });
 
   final String planId;
@@ -35,8 +37,14 @@ class _Offer {
 
   /// The percent the server used for [chargeCents]. Ignored for a full-price offer.
   final int discountPercent;
+  final String refillDate;
 
-  String get kind => offer == RenewalOffer.discount ? "package_discount" : "package_full";
+  String get kind {
+    if (offer == RenewalOffer.discount) return "package_discount";
+    if (offer == RenewalOffer.usedUp) return "package_used_up";
+    if (offer == RenewalOffer.refill) return "membership_used_up";
+    return "package_full";
+  }
 }
 
 int _discountPercent(Map<String, dynamic> row) {
@@ -66,7 +74,11 @@ class _PackageRenewalCardState extends ConsumerState<PackageRenewalCard> {
           ? RenewalOffer.discount
           : name == "full"
               ? RenewalOffer.fullPrice
-              : RenewalOffer.none;
+              : name == "usedUp"
+                  ? RenewalOffer.usedUp
+                  : name == "refill"
+                      ? RenewalOffer.refill
+                      : RenewalOffer.none;
       if (offer == RenewalOffer.none) continue;
       next.add(_Offer(
         planId: row["planId"]?.toString() ?? "",
@@ -77,6 +89,7 @@ class _PackageRenewalCardState extends ConsumerState<PackageRenewalCard> {
         priceCents: (row["priceCents"] as num?)?.toInt() ?? 0,
         chargeCents: (row["chargeCents"] as num?)?.toInt() ?? 0,
         discountPercent: _discountPercent(row),
+        refillDate: row["refillDate"]?.toString() ?? "",
       ));
     }
     return next;
@@ -113,12 +126,20 @@ class _PackageRenewalCardState extends ConsumerState<PackageRenewalCard> {
             chargeCents: offer.chargeCents,
             priceCents: offer.priceCents,
           )
-        : "Renew ${offer.planName} for ${renewalMoney(offer.chargeCents)}?";
+        : offer.offer == RenewalOffer.usedUp
+            ? "Buy ${offer.planName} again for ${renewalMoney(offer.chargeCents)}?"
+            : "Renew ${offer.planName} for ${renewalMoney(offer.chargeCents)}?";
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.card,
-        title: Text(offer.offer == RenewalOffer.discount ? renewalDiscountTitle(offer.discountPercent) : "Renew now"),
+        title: Text(
+          offer.offer == RenewalOffer.discount
+              ? renewalDiscountTitle(offer.discountPercent)
+              : offer.offer == RenewalOffer.usedUp
+                  ? "Buy again"
+                  : "Renew now",
+        ),
         content: Text(
           "$price You'll confirm the charge on the card you have on file before anything is taken. The next screen shows the total, including any card fee.",
           style: const TextStyle(fontSize: 14),
@@ -189,31 +210,50 @@ class _PackageRenewalCardState extends ConsumerState<PackageRenewalCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  offer.offer == RenewalOffer.discount ? renewalDiscountBanner(offer.discountPercent) : "RENEW NOW",
+                  offer.offer == RenewalOffer.discount
+                      ? renewalDiscountBanner(offer.discountPercent)
+                      : offer.offer == RenewalOffer.usedUp
+                          ? "USED UP"
+                          : offer.offer == RenewalOffer.refill
+                              ? "SESSIONS USED UP"
+                              : "RENEW NOW",
                   style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w700, letterSpacing: 0.6),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   offer.offer == RenewalOffer.discount
                       ? renewalDiscountBody(planName: offer.planName, remaining: offer.remaining, percent: offer.discountPercent)
-                      : "Your ${offer.planName} has ${offer.remaining} sessions left. Renew now to keep your sessions going.",
+                      : offer.offer == RenewalOffer.usedUp
+                          ? packageUsedUpBody(offer.planName)
+                          : offer.offer == RenewalOffer.refill
+                              ? membershipUsedUpBody(offer.refillDate)
+                              : "Your ${offer.planName} has ${offer.remaining} sessions left. Renew now to keep your sessions going.",
                   style: const TextStyle(fontSize: 14, height: 1.35),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
                 ],
-                const SizedBox(height: 12),
-                BtnGold(
-                  onPressed: _busyId == null ? () => _renew(offer) : null,
-                  full: true,
-                  child: Text(_busyId == offer.planId ? "Working…" : "Renew now"),
-                ),
+                if (offer.offer != RenewalOffer.refill) ...[
+                  const SizedBox(height: 12),
+                  BtnGold(
+                    onPressed: _busyId == null ? () => _renew(offer) : null,
+                    full: true,
+                    child: Text(_busyId == offer.planId
+                        ? "Working…"
+                        : offer.offer == RenewalOffer.usedUp
+                            ? "Buy again"
+                            : "Renew now"),
+                  ),
+                ],
                 Align(
                   alignment: Alignment.center,
                   child: TextButton(
                     onPressed: _busyId == null ? gateLoginTap(() => _dismiss(offer)) : null,
-                    child: Text("Not now", style: TextStyle(color: AppColors.mute, fontSize: 13)),
+                    child: Text(
+                      offer.offer == RenewalOffer.refill ? "Got it" : "Not now",
+                      style: TextStyle(color: AppColors.mute, fontSize: 13),
+                    ),
                   ),
                 ),
               ],

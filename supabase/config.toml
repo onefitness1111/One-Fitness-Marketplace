@@ -41,6 +41,12 @@ verify_jwt = false
 [functions.unmarked-session-warning]
 verify_jwt = false
 
+# Session low and used-up notices. pg_cron and the database wake send no
+# JWT. The function checks the Vault cron secret. Not deployed until the
+# owner says so.
+[functions.session-threshold-alerts]
+verify_jwt = false
+
 # The database calls this with pg_net and does not send a JWT.
 # The function trusts only a message id and re-reads with the service key.
 [functions.chat-auto-reply-sms]

@@ -5,6 +5,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/membership_utils.dart";
+import "../../../core/utils/session_threshold_copy.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
@@ -200,6 +201,19 @@ class SessionsRemainingBadge extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 "${heldSessionsLine(remaining, freezeHold.until)}. Kept from your freeze. Your normal sessions start again on your billing day.",
+                style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w600, height: 1.35),
+              ),
+            ),
+          if (plan.kind == PlanKind.membership && remaining == 0 && planHasSessionCount(info, plan))
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                membershipZeroNote(nextRefillLabel(
+                  year: DateTime.now().year,
+                  month: DateTime.now().month,
+                  day: DateTime.now().day,
+                  anchorDay: info.billingAnchorDay,
+                )),
                 style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w600, height: 1.35),
               ),
             ),

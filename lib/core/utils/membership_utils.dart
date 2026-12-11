@@ -66,8 +66,11 @@ List<MembershipPlan> heldAccessPlans(ClientInfo info, List<MembershipPlan> allPl
   // enrolment list below was already checked; the slot was the hole.
   final slotEnrolment = info.plans
       .where((e) => e.planId == info.membershipPlanId && e.status == "active");
+  final slotEnded = info.plans.any((e) => e.planId == info.membershipPlanId && e.status == "ended");
   final slotExpiry = slotEnrolment.isEmpty ? null : slotEnrolment.first.endsAt;
-  if (slotExpiry == null || today.compareTo(slotExpiry) <= 0) {
+  // An ended package stays in the record for history and is not an active
+  // plan. A slot with no enrollment row at all is unchanged.
+  if (!slotEnded && (slotExpiry == null || today.compareTo(slotExpiry) <= 0)) {
     add(info.membershipPlanId);
   }
 
@@ -121,6 +124,14 @@ Iterable<Booking> _planBookings(ClientInfo info, MembershipPlan plan, List<Booki
       b.clientId == info.id &&
       (b.planId == null ? plan.allowedTypes.contains(b.sessionType) : b.planId == plan.id) &&
       (b.planId == null || !b.planId!.startsWith("single:")));
+  if (plan.kind == PlanKind.package) {
+    final start = activeEnrollment(info, plan.id)?.startDate ?? "";
+    final day = start.length >= 10 ? start.substring(0, 10) : "";
+    if (day.isNotEmpty) {
+      return mine.where((b) => b.date.compareTo(day) >= 0);
+    }
+    return mine;
+  }
   if (plan.kind == PlanKind.membership) {
     final today = isoToday();
     final thisMonth = today.substring(0, 7);

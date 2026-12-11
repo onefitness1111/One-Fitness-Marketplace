@@ -178,6 +178,13 @@ NotificationTarget _route(Map<String, dynamic> raw, String? role) {
   if (_squad.contains(type)) {
     return target(screen: staff ? "dashboard" : "squad", fallback: staff);
   }
+  if (type == "sessions-low" ||
+      type == "sessions-used-up" ||
+      type == "package-used-up" ||
+      type == "membership-used-up") {
+    if (staff) return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
+    return target(screen: "memberships");
+  }
   if (_money.contains(type)) {
     if (role == "owner") return target(screen: "collect");
     if (role == "coach") return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
@@ -266,6 +273,10 @@ const _money = {
   "package-full",
   "package-confirmed",
   "low-sessions",
+  "sessions-low",
+  "sessions-used-up",
+  "package-used-up",
+  "membership-used-up",
   "membership-freeze",
 };
 const _requests = {"coach-request", "request", "request-approved", "request-denied", "coach-application", "coach-approval"};
@@ -325,7 +336,8 @@ String? _typeFromTitle(String? title) {
     return "payment-received";
   }
   if (t.startsWith("renew now")) return "package-discount";
-  if (t == "low session balance") return "low-sessions";
+  if (t == "low session balance" || t == "sessions running low") return "sessions-low";
+  if (t == "used up" || t == "sessions used up") return "sessions-used-up";
   if (t == "checking in" || t == "a client has gone quiet") return "quiet-nudge";
   if (t.endsWith("progress")) return "monthly-progress";
   if (t.contains("request")) return "coach-request";

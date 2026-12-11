@@ -2493,6 +2493,9 @@ class SupabaseService {
       heldUntil: p["heldUntil"] as String?,
       paymentIntentId: p["paymentIntentId"] as String?,
       bankPaymentStatus: p["bankPaymentStatus"] as String?,
+      packageEndsAt: p["packageEndsAt"]?.toString(),
+      packageEndsLabel: p["packageEndsLabel"] as String?,
+      endedAt: p["endedAt"]?.toString(),
     );
 
   /// Every entry of a `clients.plans` value, skipping anything malformed.
@@ -7090,6 +7093,21 @@ class SupabaseService {
   /// of plans a client holds — used to change when access to one expires.
   static Future<void> updateClientPlans(String clientId, List<ClientPlanEnrollment> plans) async {
     await client.from("clients").update({"plans": plans.map((e) => e.toJson()).toList()}).eq("profile_id", clientId);
+  }
+
+  /// Owner only. The latest staff edit of this plan's session allowance.
+  /// Empty for anyone else, and when nobody has edited it.
+  static Future<({String name, String when})?> latestSessionAdjustment(String clientId, String planId) async {
+    final rows = await client.rpc("latest_plan_session_adjustment", params: {
+      "p_client": clientId,
+      "p_plan": planId,
+    });
+    if (rows is! List || rows.isEmpty || rows.first is! Map) return null;
+    final row = Map<String, dynamic>.from(rows.first as Map);
+    final name = row["staff_name"]?.toString() ?? "";
+    final when = row["changed_label"]?.toString() ?? "";
+    if (name.isEmpty && when.isEmpty) return null;
+    return (name: name, when: when);
   }
 
   /// Owner only. Sets every client currently on this membership back to the
