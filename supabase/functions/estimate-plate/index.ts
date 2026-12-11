@@ -3,11 +3,18 @@
 // Not live until this function is deployed again. The ounces path does
 // nothing on a copy that only accepts calories.
 //
+// A photo may also send totalGrams (or weight + weightUnit). Until this
+// copy is deployed, that field is ignored and the phone scales the
+// single-plate result to the sticker weight itself. With this copy, the
+// weight is split across the foods in the photo by how much of the plate
+// each one covers and how dense that food usually is.
+//
 // The signed-in client (or the owner) can call it. Coaches are refused.
 // Gateway verify_jwt is true. The phone only ever sees "Estimate".
 // This response does not say how the numbers were produced.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { scaleMacrosToCalories } from "../_shared/macroScale.mjs";
+import { apportionFoods, plateGramsFromBody, scaleNamedPlate } from "../_shared/plateWeight.mjs";
 import {
   CORS_HEADERS,
   askModel,
@@ -26,7 +33,7 @@ function imageData(body: Record<string, unknown>): string {
   return image.replace(/\s/g, "");
 }
 
-async function estimatePhoto(image: string) {
+async function estimatePhotoPlain(image: string) {
   const text = await askModel({
     model: "claude-opus-5",
     max_tokens: 400,
@@ -53,6 +60,71 @@ async function estimatePhoto(image: string) {
     protein: clamp(parsed.protein, 300),
     carbs: clamp(parsed.carbs, 400),
     fats: clamp(parsed.fats, 250),
+    label: "Estimate",
+  };
+}
+
+async function estimateWeighedPhoto(image: string, totalGrams: number) {
+  const text = await askModel({
+    model: "claude-opus-5",
+    max_tokens: 700,
+    system:
+      "You look at a plate of food and list the distinct foods you can see. Reply with JSON only: " +
+      "{\"foods\":[{\"name\":\"short food name\",\"share\":0.5,\"density\":1.0,\"kcalPerGram\":1.5,\"proteinPerGram\":0.2,\"carbsPerGram\":0.1,\"fatPerGram\":0.05}]}. " +
+      "share is that food's fraction of the plate's volume. The shares must add up to 1. " +
+      "density is typical grams per milliliter for that cooked food. Leafy vegetables and salad are light. Meat, rice, and potatoes are closer to 1. " +
+      "kcalPerGram, proteinPerGram, carbsPerGram, and fatPerGram are typical for the cooked food as served. " +
+      "A larger pile gets a larger share. Keep foods that sit apart as separate items. " +
+      "If you are unsure, give a cautious middle estimate. No other words.",
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+        { type: "text", text: `The whole plate weighs ${totalGrams} grams. List each food you can see.` },
+      ],
+    }],
+  });
+  let rows: unknown[] = [];
+  try {
+    const parsed = parseModelJson(text);
+    if (Array.isArray(parsed.foods)) rows = parsed.foods;
+  } catch {
+    rows = [];
+  }
+  const cleaned = [];
+  for (const item of rows) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const name = scrub(row.name, 40);
+    if (!name) continue;
+    cleaned.push({ ...row, name });
+  }
+  const settled = apportionFoods(cleaned, totalGrams);
+  if (settled && settled.calories > 0) {
+    return {
+      ok: true,
+      name: scrub(settled.name, 80) || "Plate",
+      calories: Math.round(clamp(settled.calories, 4000)),
+      protein: clamp(settled.protein, 300),
+      carbs: clamp(settled.carbs, 400),
+      fats: clamp(settled.fats, 250),
+      foods: settled.foods,
+      weightGrams: totalGrams,
+      weightApplied: true,
+      label: "Estimate",
+    };
+  }
+  const plain = await estimatePhotoPlain(image);
+  const scaled = scaleNamedPlate(plain, totalGrams);
+  return {
+    ok: true,
+    name: plain.name,
+    calories: Math.round(clamp(scaled.calories, 4000)),
+    protein: clamp(scaled.protein, 300),
+    carbs: clamp(scaled.carbs, 400),
+    fats: clamp(scaled.fats, 250),
+    weightGrams: totalGrams,
+    weightApplied: true,
     label: "Estimate",
   };
 }
@@ -163,7 +235,9 @@ serve(async (req) => {
       if (image.length < 100 || image.length > 1_800_000) {
         throw new Error("That photo couldn't be read. Try another one.");
       }
-      return json(await estimatePhoto(image));
+      const grams = plateGramsFromBody(body);
+      if (grams == null) return json(await estimatePhotoPlain(image));
+      return json(await estimateWeighedPhoto(image, grams));
     }
     const hasAmount = (body.quantity != null && body.quantity !== "")
       || (body.unit != null && body.unit !== "")

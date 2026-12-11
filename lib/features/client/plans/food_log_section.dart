@@ -11,6 +11,8 @@ import "../../../core/platform/web_fallback.dart";
 import "../../../core/nutrition/food_log_view.dart";
 import "../../../core/nutrition/ingredient_log.dart";
 import "../../../core/nutrition/open_food_facts.dart";
+import "../../../core/nutrition/plate_weight.dart";
+import "plate_photo_sheet.dart";
 import "../../../core/nutrition/quick_add_macros.dart";
 import "add_ingredient_form.dart";
 import "barcode_scan_screen.dart";
@@ -375,6 +377,16 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     }
     final bytes = await pickPlatePhotoBytes(camera: source);
     if (bytes == null || !context.mounted) return null;
+    final submission = await showModalBottomSheet<PlatePhotoSubmission>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => PlatePhotoSheet(bytes: bytes),
+    );
+    if (submission == null || !context.mounted) return null;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -383,7 +395,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     );
     Map<String, dynamic> res;
     try {
-      res = await SupabaseService.estimatePlate(base64Encode(bytes));
+      res = await SupabaseService.estimatePlate(base64Encode(bytes), totalGrams: submission.grams);
     } catch (e) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       if (context.mounted) {
@@ -405,6 +417,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
       return null;
     }
     if (!context.mounted) return null;
+    final plate = settlePlateEstimate(res, targetGrams: submission.grams);
     return showModalBottomSheet<FoodLogItem>(
       context: context,
       isScrollControlled: true,
@@ -414,7 +427,11 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: _EstimateConfirm(estimate: res),
+        child: _EstimateConfirm(
+          plate: plate,
+          weightLabel: submission.amountLabel,
+          portionUnit: submission.unit,
+        ),
       ),
     );
   }
@@ -1869,19 +1886,22 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
 }
 
 class _EstimateConfirm extends StatefulWidget {
-  const _EstimateConfirm({required this.estimate});
-  final Map<String, dynamic> estimate;
+  const _EstimateConfirm({required this.plate, this.weightLabel, this.portionUnit = plateWeightDefaultUnit});
+
+  final SettledPlateEstimate plate;
+  final String? weightLabel;
+  final String portionUnit;
 
   @override
   State<_EstimateConfirm> createState() => _EstimateConfirmState();
 }
 
 class _EstimateConfirmState extends State<_EstimateConfirm> {
-  late final _name = TextEditingController(text: widget.estimate["name"]?.toString() ?? "Plate");
-  late final _cal = TextEditingController(text: "${widget.estimate["calories"] ?? 0}");
-  late final _p = TextEditingController(text: "${widget.estimate["protein"] ?? 0}");
-  late final _c = TextEditingController(text: "${widget.estimate["carbs"] ?? 0}");
-  late final _f = TextEditingController(text: "${widget.estimate["fats"] ?? 0}");
+  late final _name = TextEditingController(text: widget.plate.name);
+  late final _cal = TextEditingController(text: "${widget.plate.calories}");
+  late final _p = TextEditingController(text: trimPlateNumber(widget.plate.protein));
+  late final _c = TextEditingController(text: trimPlateNumber(widget.plate.carbs));
+  late final _f = TextEditingController(text: trimPlateNumber(widget.plate.fats));
 
   @override
   void dispose() {
@@ -1896,17 +1916,42 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
+      child: ListView(
+        shrinkWrap: true,
         padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        children: [
             const SectionLabel("Estimate"),
             Text(
               "Check the numbers and change anything that looks off, then log it.",
               style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.35),
             ),
+            if (widget.weightLabel != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                "Total weight ${widget.weightLabel}",
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.txt),
+              ),
+            ],
+            if (widget.plate.foods.length > 1) ...[
+              const SizedBox(height: 8),
+              for (final food in widget.plate.foods)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    "${food.name} · ${formatFoodPortion(food.grams, widget.portionUnit)} · ${food.calories} kcal",
+                    style: TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.txt),
+                  ),
+                ),
+            ],
+            if (widget.plate.matchedToWeight) ...[
+              const SizedBox(height: 6),
+              Text(
+                widget.plate.foods.length > 1
+                    ? "Matched to the weight you entered, split across the foods on the plate."
+                    : "Matched to the weight you entered.",
+                style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),
+              ),
+            ],
             const SizedBox(height: 10),
             AppField(kind: FieldKind.name, controller: _name, placeholder: "Name"),
             const SizedBox(height: 8),
@@ -1929,7 +1974,7 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
                 if (_name.text.trim().isEmpty || calories == null) return;
                 Navigator.pop(
                   context,
-                  LoggedSelection.only(FoodLogItem(
+                  FoodLogItem(
                     id: "snap-${DateTime.now().microsecondsSinceEpoch}",
                     name: _name.text.trim(),
                     qty: 1,
@@ -1938,14 +1983,13 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
                     protein: double.tryParse(_p.text.trim()) ?? 0,
                     carbs: double.tryParse(_c.text.trim()) ?? 0,
                     fats: double.tryParse(_f.text.trim()) ?? 0,
-                  )),
+                  ),
                 );
               },
               child: const Text("Log this estimate"),
             ),
           ],
         ),
-      ),
     );
   }
 }

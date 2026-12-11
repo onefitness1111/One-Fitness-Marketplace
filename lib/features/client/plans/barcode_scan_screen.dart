@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:mobile_scanner/mobile_scanner.dart";
 
 import "../../../core/nutrition/open_food_facts.dart";
+import "../../../core/nutrition/plate_weight.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/food_log.dart";
@@ -398,6 +399,14 @@ class _MissBody extends StatelessWidget {
                 : "Take a photo of the plate, or type the food in yourself.",
             style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.mute),
           ),
+          if (!offline) ...[
+            const SizedBox(height: 14),
+            Text(
+              hotBarPhotoTip,
+              key: const Key("barcode-hot-bar-tip"),
+              style: TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.txt),
+            ),
+          ],
           const SizedBox(height: 22),
           BtnGold(
             key: const Key("barcode-take-photo"),

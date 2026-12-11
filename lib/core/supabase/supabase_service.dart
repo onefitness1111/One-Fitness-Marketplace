@@ -12,6 +12,7 @@ import "../../data/providers/dashboard_load.dart";
 import "streamed_upload.dart";
 import "../utils/coach_merit_badge_utils.dart";
 import "../utils/image_shrink.dart";
+import "../nutrition/plate_weight.dart";
 import "../coach/coach_public_stats.dart";
 import "../coach/review_prompt.dart";
 import "../programs/program_edit.dart";
@@ -4078,8 +4079,12 @@ class SupabaseService {
 
   /// A plate photo comes back as an estimate the client can edit. The
   /// response never describes how the numbers were produced.
-  static Future<Map<String, dynamic>> estimatePlate(String jpegBase64) =>
-      _invokeFunction("estimate-plate", {"image": jpegBase64});
+  ///
+  /// [totalGrams] is an optional sticker weight for the whole plate. Until
+  /// the function that reads it is deployed, the field is ignored. Callers
+  /// fit the returned numbers to that weight on the phone in that case.
+  static Future<Map<String, dynamic>> estimatePlate(String jpegBase64, {double? totalGrams}) =>
+      _invokeFunction("estimate-plate", plateEstimatePayload(jpegBase64, totalGrams: totalGrams));
 
   /// Protein, carbs, and fat for a food name at a calorie count the client
   /// already typed. No photo. Same function as [estimatePlate]. The phone
