@@ -24,6 +24,7 @@ import {
 } from "../_shared/packageRenewal.ts";
 import { planStatus } from "../_shared/planVisibility.mjs";
 import { enrollmentChargeCents } from "../_shared/membershipPrice.mjs";
+import { membershipUsedUpBody, nextRefill, packageUsedUpBody } from "../_shared/sessionThreshold.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -85,7 +86,7 @@ serve(async (req) => {
     if (settingsErr) throw new Error("Couldn't read the renewal offer.");
     const renewalConfig = renewalOfferFromSettings(settingsRow?.data);
 
-    let clientQuery = admin.from("clients").select("profile_id, membership_plan_id, plans, session_count_override, session_count_override_month");
+    let clientQuery = admin.from("clients").select("profile_id, membership_plan_id, plans, session_count_override, session_count_override_month, billing_anchor_day");
     if (onlyClient) clientQuery = clientQuery.eq("profile_id", onlyClient);
     const { data: clientRows, error: clientErr } = await clientQuery;
     if (clientErr) throw clientErr;
@@ -107,26 +108,17 @@ serve(async (req) => {
 
     const { data: bookingRows, error: bookingErr } = await admin
       .from("bookings")
-      .select("client_id, plan_id, attendance_status, is_physical_assessment")
+      .select("client_id, plan_id, date, attendance_status, is_physical_assessment")
       .in("client_id", ids)
       .in("attendance_status", ["checked-in", "no-show"])
       .is("cancelled_at", null);
     if (bookingErr) throw bookingErr;
 
-    const used = new Map<string, number>();
-    for (const b of bookingRows || []) {
-      if (b.is_physical_assessment) continue;
-      const planId = String(b.plan_id || "");
-      if (!planId || planId.startsWith("single:")) continue;
-      const key = `${b.client_id}|${planId}`;
-      used.set(key, (used.get(key) || 0) + 1);
-    }
-
     const { data: noticeRows, error: noticeErr } = await admin
       .from("client_notices")
       .select("client_id, kind, plan_id, enrollment_start, forfeited, dismissed_at")
       .in("client_id", ids)
-      .in("kind", ["package_discount", "package_full"]);
+      .in("kind", ["package_discount", "package_full", "package_used_up", "membership_used_up"]);
     if (noticeErr) throw noticeErr;
 
     const { data: paidRows, error: paidErr } = await admin
@@ -149,7 +141,20 @@ serve(async (req) => {
           month: client.session_count_override_month ?? null,
           applies: client.membership_plan_id === held.planId,
         });
-        const remaining = Math.max(0, max - (used.get(`${clientId}|${held.planId}`) || 0));
+        const since = held.start;
+        let counted = 0;
+        for (const b of bookingRows || []) {
+          if (b.is_physical_assessment) continue;
+          if (b.client_id !== clientId || String(b.plan_id || "") !== held.planId) continue;
+          if (since && String(b.date || "") < since) continue;
+          counted += 1;
+        }
+        let remaining = Math.max(0, max - counted);
+        const { data: rpcRemaining, error: rpcErr } = await admin.rpc("client_sessions_remaining", {
+          p_client: clientId,
+          p_plan: held.planId,
+        });
+        if (!rpcErr && typeof rpcRemaining === "number") remaining = rpcRemaining;
         const price = enrollmentChargeCents(held.enrollment, held.plan.priceCents);
         const notices = (noticeRows || []).filter((n: {
           client_id: string;
@@ -163,15 +168,18 @@ serve(async (req) => {
         const offer = renewalOffer(remaining, max, price, forfeited, already, renewalConfig);
         if (offer === "none") continue;
 
-        const kind = offer === "discount" ? "package_discount" : "package_full";
+        const usedUp = remaining === 0;
+        const kind = offer === "discount" ? "package_discount" : usedUp ? "package_used_up" : "package_full";
         const existing = notices.find((n: { kind: string }) => n.kind === kind);
         const name = String(held.plan.name || "package");
         const percent = renewalConfig.percent;
         const off = offer === "discount" ? renewalDiscountCents(price, percent) : 0;
-        const title = offer === "discount" ? renewalDiscountTitle(percent) : "Renew now";
+        const title = offer === "discount" ? renewalDiscountTitle(percent) : usedUp ? "Used up" : "Renew now";
         const body = offer === "discount"
           ? renewalDiscountBody(name, remaining, percent)
-          : `Your ${name} has ${remaining} sessions left. Renew now to keep your sessions going.`;
+          : usedUp
+            ? packageUsedUpBody(name)
+            : `Your ${name} has ${remaining} sessions left. Renew now to keep your sessions going.`;
 
         if (!existing) {
           const { error: insertErr } = await admin.from("client_notices").insert({
@@ -187,7 +195,9 @@ serve(async (req) => {
             console.error("renewal notice insert failed");
             continue;
           }
-          if (!insertErr) {
+          // 2 left and used-up pushes are sent by session-threshold-alerts,
+          // once per plan. The discount reminder still goes out from here.
+          if (!insertErr && offer === "discount") {
             await notifyProfile(admin, clientId, title, body, false, {
               type: kind,
               plan_id: String(held.planId),
@@ -206,13 +216,57 @@ serve(async (req) => {
               planId: held.planId,
               planName: name,
               enrollmentStart: held.start,
-              offer,
+              offer: usedUp ? "usedUp" : offer,
               remaining,
               priceCents: price,
               chargeCents: price - off,
               ...(offer === "discount" ? { discountPercent: percent } : {}),
             });
           }
+        }
+      }
+
+      if (onlyClient === clientId) {
+        const refill = nextRefill(new Date(), client.billing_anchor_day);
+        const cycleStart = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "America/Los_Angeles",
+          year: "numeric",
+          month: "2-digit",
+        }).format(new Date()).slice(0, 7) + "-01";
+        const list = Array.isArray(client.plans) ? client.plans : [];
+        const seenMembership = new Set<string>();
+        for (const entry of list) {
+          if (!entry || entry.status !== "active" || !entry.planId) continue;
+          const planId = String(entry.planId);
+          const plan = planById.get(planId);
+          if (!plan || plan.kind !== "membership" || planStatus(plan) === "archived") continue;
+          if (seenMembership.has(planId)) continue;
+          if (String(entry.bankPaymentStatus || "") === "processing") continue;
+          seenMembership.add(planId);
+          const { data: left, error: leftErr } = await admin.rpc("client_sessions_remaining", {
+            p_client: clientId,
+            p_plan: planId,
+          });
+          if (leftErr || left !== 0) continue;
+          const membershipNotices = (noticeRows || []).filter((n: {
+            client_id: string;
+            plan_id: string;
+            kind: string;
+            enrollment_start: string;
+            dismissed_at: string | null;
+          }) => n.client_id === clientId && n.plan_id === planId && n.kind === "membership_used_up" && String(n.enrollment_start || "").slice(0, 10) === cycleStart);
+          if (membershipNotices.some((n: { dismissed_at: string | null }) => n.dismissed_at)) continue;
+          offers.push({
+            planId,
+            planName: String(plan.name || "membership"),
+            enrollmentStart: cycleStart,
+            offer: "refill",
+            remaining: 0,
+            priceCents: 0,
+            chargeCents: 0,
+            refillDate: refill.label,
+            body: membershipUsedUpBody(refill.label),
+          });
         }
       }
     }

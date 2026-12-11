@@ -21,6 +21,9 @@ class ClientPlanEnrollment {
     this.heldUntil,
     this.paymentIntentId,
     this.bankPaymentStatus,
+    this.packageEndsAt,
+    this.packageEndsLabel,
+    this.endedAt,
   });
 
   final String planId;
@@ -90,6 +93,16 @@ class ClientPlanEnrollment {
   /// "processing" while a bank payment for this entry has not cleared.
   final String? bankPaymentStatus;
 
+  /// When a used-up package leaves the active profile. Empty while the
+  /// package still has sessions, or while the 48 hours have not started.
+  final String? packageEndsAt;
+
+  /// Pacific date and time for [packageEndsAt], written by the server.
+  final String? packageEndsLabel;
+
+  /// Set once the package has left the active profile. The row stays.
+  final String? endedAt;
+
   /// True when [today] ("YYYY-MM-DD") is in the held-sessions window.
   bool holdActiveOn(String today) =>
       heldSessions != null &&
@@ -143,6 +156,9 @@ class ClientPlanEnrollment {
         heldUntil: heldUntil,
         paymentIntentId: paymentIntentId,
         bankPaymentStatus: bankPaymentStatus,
+        packageEndsAt: packageEndsAt,
+        packageEndsLabel: packageEndsLabel,
+        endedAt: endedAt,
       );
 
   Map<String, dynamic> toJson() => {
@@ -166,5 +182,8 @@ class ClientPlanEnrollment {
         if (heldUntil != null) "heldUntil": heldUntil,
         if (paymentIntentId != null) "paymentIntentId": paymentIntentId,
         if (bankPaymentStatus != null) "bankPaymentStatus": bankPaymentStatus,
+        if (packageEndsAt != null) "packageEndsAt": packageEndsAt,
+        if (packageEndsLabel != null) "packageEndsLabel": packageEndsLabel,
+        if (endedAt != null) "endedAt": endedAt,
       };
 }

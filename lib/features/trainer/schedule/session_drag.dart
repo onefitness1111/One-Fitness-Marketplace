@@ -13,6 +13,7 @@ import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "balance_booking_warning.dart";
+import "zero_sessions_warning.dart";
 import "override_prompt.dart";
 import "session_move.dart";
 
@@ -204,6 +205,19 @@ Future<void> performClientMove(
     locationName: toLocationName ?? original.locationName,
     isPhysicalAssessment: original.isPhysicalAssessment,
   );
+
+  final moving = ref.read(trainerRosterProvider).where((c) => c.id == original.clientId);
+  if (moving.isNotEmpty &&
+      !await confirmStaffZeroSessions(
+        context,
+        client: moving.first,
+        planId: planId,
+        bookings: all,
+        plans: ref.read(membershipPlansProvider),
+      )) {
+    return;
+  }
+  if (!context.mounted) return;
 
   Future<Booking> write(String? reason) {
     final row = reason == null ? draft : draft.withOwnerOverride(reason);

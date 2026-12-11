@@ -39,6 +39,8 @@ import "purchase_for_client_section.dart";
 import "../../../core/utils/phone_guard.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../core/utils/freeze_utils.dart";
+import "../../../core/utils/session_threshold_copy.dart";
+import "session_adjustment_note.dart";
 
 /// Mirrors Profile.jsx (viewed from the coach side, via TrainerView). Trimmed
 /// vs. the web: Edit Profile is a simplified name/email/phone/city form here
@@ -484,7 +486,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "MEMBERSHIP",
+                            ownerPlanKindLabel(plan?.kind),
                             style: TextStyle(
                               fontSize: 10,
                               color: AppColors.mute,
@@ -568,6 +570,22 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: BankPaymentProcessingNote(text: label),
+                            ),
+                          for (final note in ownerPlanSessionNotes(
+                            info,
+                            ref.watch(membershipPlansProvider),
+                            bookings,
+                          ))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                note,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.gold,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                         ],
                       ),
@@ -758,6 +776,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         info: info,
                         plan: plan,
                         bookings: bookings,
+                        showHistory: ref.watch(trainerAuthProvider) == "owner",
                         onSave: (total, month, clear) async {
                           final next = withPlanAllowance(
                             info.plans,
@@ -789,6 +808,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     info: info,
                     plans: ref.watch(membershipPlansProvider),
                     bookings: bookings,
+                    showHistory: ref.watch(trainerAuthProvider) == "owner",
                     onChanged: (next) => update((_) => next),
                   ),
               ],
@@ -1566,11 +1586,13 @@ class _SessionOverrideRow extends StatefulWidget {
     required this.info,
     required this.plan,
     required this.bookings,
+    required this.showHistory,
     required this.onSave,
   });
   final ClientInfo info;
   final MembershipPlan plan;
   final List<Booking> bookings;
+  final bool showHistory;
 
   /// (total, month, clear) — clear:true means "remove the override entirely".
   final Future<void> Function(int? total, String? month, bool clear) onSave;
@@ -1670,6 +1692,12 @@ class _SessionOverrideRowState extends State<_SessionOverrideRow> {
                 " It drops when a client checks in or is a no-show, not when they book. Cancelling gives the session back right away.",
             style: TextStyle(fontSize: 11, color: AppColors.mute),
           ),
+        ),
+        SessionAdjustmentNote(
+          clientId: widget.info.id,
+          planId: widget.plan.id,
+          visible: widget.showHistory,
+          stamp: currentRemaining,
         ),
       ],
     );

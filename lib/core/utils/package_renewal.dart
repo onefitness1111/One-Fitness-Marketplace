@@ -28,7 +28,7 @@ const int kRenewDiscountSessionsMax = 99;
 const int kRenewDiscountPercentMin = 1;
 const int kRenewDiscountPercentMax = 50;
 
-enum RenewalOffer { none, discount, fullPrice }
+enum RenewalOffer { none, discount, fullPrice, usedUp, refill }
 
 /// The owner's package renewal offer. Missing or out-of-range values fall
 /// back to [kRenewDiscountPercent] and [kRenewDiscountSessions] with the
