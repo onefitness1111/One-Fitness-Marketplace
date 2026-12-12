@@ -117,7 +117,7 @@ void main() {
     final ingredient = tester.getCenter(find.byKey(const Key("add-ingredient-mode")));
     expect((quick.dy - ingredient.dy).abs(), lessThan(4));
     await _shot(tester, "nutrition-quick-add-labeled.png", const [
-      "Name",
+      "Food",
       "Calories",
       "Protein (g)",
       "Carbs (g)",
