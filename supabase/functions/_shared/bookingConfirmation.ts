@@ -23,7 +23,7 @@ export function dateLabel(iso: string): string {
 
 export function typeLabel(t: string): string {
   const v = (t || "").toLowerCase();
-  if (v.includes("semi")) return "Semi-private";
+  if (v.includes("semi")) return "Semi-Private Coaching";
   if (v.includes("one") || v.includes("personal") || v.includes("private")) return "One-on-one";
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Session";
 }

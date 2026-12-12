@@ -69,11 +69,11 @@ void main() {
     expect(find.textContaining("Choose your session types above"), findsOneWidget,
         reason: "with a discipline picked, only session types remain");
 
-    await tester.tap(find.text("Semi-Private"));
+    await tester.tap(find.text("Semi-Private Coaching"));
     await tester.pumpAndSettle();
     expect(find.textContaining("Choose your"), findsNothing,
         reason: "both prerequisites met — the editor should be usable now");
-    expect(find.text("+ Semi-Private"), findsOneWidget);
+    expect(find.text("+ Semi-Private Coaching"), findsOneWidget);
   });
 
   testWidgets("phone is optional and the consent gates are present",
@@ -91,7 +91,7 @@ void main() {
     await boot(tester);
     await tester.tap(find.text("Boxing"));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Semi-Private"));
+    await tester.tap(find.text("Semi-Private Coaching"));
     await tester.pumpAndSettle();
 
     final fields = find.byType(TextField);
@@ -122,7 +122,7 @@ void main() {
     await boot(tester);
     await tester.tap(find.text("Boxing"));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Semi-Private"));
+    await tester.tap(find.text("Semi-Private Coaching"));
     await tester.pumpAndSettle();
 
     // Everything else valid: first, last, title, email, phone, then the two

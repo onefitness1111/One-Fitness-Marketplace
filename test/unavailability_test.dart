@@ -128,7 +128,7 @@ void main() {
       ], trainerId: "coach-1");
       expect(sessions, hasLength(2));
       expect(sessions.first.clients, 2);
-      expect(sessions.first.line, contains("Semi-Private"));
+      expect(sessions.first.line, contains("Semi-Private Coaching"));
       expect(sessions.first.line, contains("2 clients"));
       expect(sessions.last.clients, 1);
     });

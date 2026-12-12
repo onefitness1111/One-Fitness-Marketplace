@@ -24,12 +24,12 @@ void main() {
       // One-on-One, One-on-One".
       expect(
         coversLabel(plan(["semi-private", "one-on-one", "large-group", "assessment-call"])),
-        "Semi-Private, One-on-One, Large Group, Intake Call",
+        "Semi-Private Coaching, One-on-One, Large Group, Intake Call",
       );
     });
 
     test("a single type reads on its own", () {
-      expect(coversLabel(plan(["semi-private"])), "Semi-Private");
+      expect(coversLabel(plan(["semi-private"])), "Semi-Private Coaching");
       expect(coversLabel(plan(["one-on-one"])), "One-on-One");
     });
 
@@ -51,7 +51,7 @@ void main() {
     test("order follows the plan, not the label mapping", () {
       expect(
         coversLabel(plan(["one-on-one", "semi-private"])),
-        "One-on-One, Semi-Private",
+        "One-on-One, Semi-Private Coaching",
       );
     });
   });

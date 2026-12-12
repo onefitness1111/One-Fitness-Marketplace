@@ -59,7 +59,7 @@ void main() {
 
     expect(find.text("Session types (choose one or more)"), findsOneWidget,
         reason: "the signup form must ask for session types at all");
-    expect(find.text("Semi-Private"), findsOneWidget);
+    expect(find.text("Semi-Private Coaching"), findsOneWidget);
     expect(find.text("One-on-One"), findsOneWidget);
   });
 
@@ -77,7 +77,7 @@ void main() {
       (tester) async {
     await boot(tester, sessionTypes: const ["semi-private"]);
 
-    expect(find.text("Semi-Private"), findsOneWidget);
+    expect(find.text("Semi-Private Coaching"), findsOneWidget);
     expect(find.text("One-on-One"), findsNothing,
         reason: "a type removed in Customize Platform must not appear here");
     expect(find.text("Large Group"), findsNothing);
@@ -88,14 +88,14 @@ void main() {
 
     // Availability is per session type, so nothing is offered until both a
     // discipline and a type are chosen.
-    expect(find.textContaining("+ Semi-Private"), findsNothing);
+    expect(find.textContaining("+ Semi-Private Coaching"), findsNothing);
 
     await tester.tap(find.text("Boxing"));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Semi-Private"));
+    await tester.tap(find.text("Semi-Private Coaching"));
     await tester.pumpAndSettle();
 
-    expect(find.text("+ Semi-Private"), findsOneWidget,
+    expect(find.text("+ Semi-Private Coaching"), findsOneWidget,
         reason: "the chosen type should be addable to availability");
     expect(find.text("+ One-on-One"), findsNothing,
         reason: "a type the coach didn't tick shouldn't be addable");

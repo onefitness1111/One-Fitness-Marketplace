@@ -79,7 +79,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
   String? _chosenType;
   String? _chosenDisc;
 
-  /// Booking opens on Semi-Private › Personal Training when the client can
+  /// Booking opens on Semi-Private Coaching › Personal Training when the client can
   /// book it, rather than on the type/discipline questions. Cleared the
   /// moment they tap "Change type" or "Change discipline", and restored
   /// after each booking.
@@ -1264,7 +1264,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
           final onlyType = types.length == 1 ? types.first : null;
           // The default only applies while nothing has been picked, outside
           // the free-assessment flow, and when a coach actually runs
-          // Semi-Private Personal Training — otherwise the client would land
+          // Semi-Private Coaching — otherwise the client would land
           // on an empty schedule.
           final defaultsFit = _useDefaults &&
               !_freeAssessment &&
@@ -1552,7 +1552,7 @@ class _StepOne extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text("Semi-Private", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                Text(sessionTypeLabel("semi-private"), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 SizedBox(height: 3),
                 Text(
                   "Share your coach while following your own personalized workout. Expert coaching, "
@@ -1633,7 +1633,7 @@ class _FreeFirstSessionCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            "Book a free physical assessment with a coach — Semi-Private or One-on-One, your choice. "
+            "Book a free physical assessment with a coach — ${sessionTypeLabel("semi-private")} or One-on-One, your choice. "
             "No membership needed, and it doesn't use up any sessions.",
             style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.5),
           ),
@@ -1788,7 +1788,7 @@ class _StepTwo extends StatelessWidget {
         const SizedBox(height: 18),
         const SectionLabel("Step 2 — Choose a discipline"),
         if (offered.isEmpty)
-          HintBox(text: "No ${sessionTypeLabel(chosenType).toLowerCase()} sessions are set up yet. Check back soon or contact ONE Fitness.")
+          HintBox(text: "No ${sessionTypeInSentence(chosenType)} sessions are set up yet. Check back soon or contact ONE Fitness.")
         else
           ...offered.map((d) => AppCard(
                 onTap: () => onPick(d),
@@ -2097,9 +2097,7 @@ class _StepThreeState extends State<_StepThree> {
         else if (trainers.isEmpty)
           const HintBox(text: "No trainers set up yet.")
         else if (slots.isEmpty && fullyOff.isEmpty)
-          HintBox(text: widget.showDiscipline
-              ? "No ${sessionTypeLabel(chosenType).toLowerCase()} ${disciplineLabel(chosenDisc)} sessions available on this day yet."
-              : "No ${sessionTypeLabel(chosenType).toLowerCase()} sessions available on this day yet.")
+          HintBox(text: "No ${noSessionsPhrase(chosenType, chosenDisc, withDiscipline: widget.showDiscipline)} sessions available on this day yet.")
         else ...[
           if (fullyOff.isNotEmpty)
             ...fullyOff.map((t) => _UnavailableCoachCard(trainer: t, date: date)),

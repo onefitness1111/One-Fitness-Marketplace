@@ -78,8 +78,8 @@ void main() {
     expect(tester.takeException(), isNull,
         reason: "starting the free session must not throw");
 
-    expect(find.textContaining("Semi-Private"), findsWidgets,
-        reason: "free session is bookable as Semi-Private; "
+    expect(find.textContaining("Semi-Private Coaching"), findsWidgets,
+        reason: "free session is bookable as Semi-Private Coaching; "
             "screen shows ${visibleText()}");
     expect(find.textContaining("One-on-One"), findsWidgets);
   });
@@ -90,7 +90,7 @@ void main() {
     await tester.tap(find.text("Book my free session"));
     await tester.pumpAndSettle();
 
-    final semi = find.textContaining("Semi-Private").first;
+    final semi = find.textContaining("Semi-Private Coaching").first;
     await tester.ensureVisible(semi);
     await tester.pumpAndSettle();
     await tester.tap(semi);

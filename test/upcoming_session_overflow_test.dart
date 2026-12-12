@@ -53,7 +53,7 @@ void main() {
       reason: "screen shows ${_visibleText()}",
     );
     expect(find.text("Change discipline"), findsOneWidget);
-    expect(find.text("Semi-Private"), findsOneWidget);
+    expect(find.text("Semi-Private Coaching"), findsOneWidget);
     expect(find.text("Personal Training"), findsOneWidget);
 
     // Still four across, still the same height until one is opened.
@@ -346,7 +346,7 @@ Color _borderColor(WidgetTester tester, int index) {
 
 Rect _typeRowTop() {
   final tops = [
-    _rectOf("Semi-Private"),
+    _rectOf("Semi-Private Coaching"),
     _rectOf("Personal Training"),
     _rectOf("Change type"),
     _rectOf("Change discipline"),
@@ -357,7 +357,7 @@ Rect _typeRowTop() {
 
 Rect _typeRowBottom() {
   final bottoms = [
-    _rectOf("Semi-Private"),
+    _rectOf("Semi-Private Coaching"),
     _rectOf("Personal Training"),
     _rectOf("Change type"),
     _rectOf("Change discipline"),

@@ -18,7 +18,7 @@ type Admin = any;
 
 export const SESSION_TYPE_LABELS: Record<string, string> = {
   "one-on-one": "One-on-one",
-  "semi-private": "Semi-private",
+  "semi-private": "Semi-Private Coaching",
   "large-group": "Large group",
   outdoor: "Outdoor",
 };

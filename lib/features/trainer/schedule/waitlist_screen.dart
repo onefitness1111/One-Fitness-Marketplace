@@ -143,7 +143,7 @@ class _WaitlistScreenState extends ConsumerState<WaitlistScreen> {
           Row(
             children: [
               for (final c in [
-                ("semi-private", "Semi-Private"),
+                ("semi-private", sessionTypeLabel("semi-private")),
                 ("one-on-one", "One-on-One"),
                 if (hasOther) ("other", "Other"),
               ]) ...[
@@ -174,7 +174,7 @@ class _WaitlistScreenState extends ConsumerState<WaitlistScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            _category == null ? "Showing all requests — tap a category to narrow." : "Showing ${_category == "semi-private" ? "Semi-Private" : _category == "one-on-one" ? "One-on-One" : "Other"} only — tap again for all.",
+            _category == null ? "Showing all requests — tap a category to narrow." : "Showing ${_category == "semi-private" ? sessionTypeLabel("semi-private") : _category == "one-on-one" ? "One-on-One" : "Other"} only — tap again for all.",
             style: TextStyle(fontSize: 11, color: AppColors.mute, fontStyle: FontStyle.italic),
           ),
           const SizedBox(height: 14),

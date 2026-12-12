@@ -15,7 +15,8 @@ const Map<String, String> kDisciplineLabels = {
 };
 
 const Map<String, String> kSessionTypeLabels = {
-  "semi-private": "Semi-Private",
+  // Stored key stays "semi-private" on bookings, plans, and availability.
+  "semi-private": "Semi-Private Coaching",
   "one-on-one": "One-on-One",
   "large-group": "Large Group",
 };
@@ -67,11 +68,40 @@ String disciplineLabel(String key) {
 String sessionTypeLabel(String key) =>
     kSessionTypeLabels[key] ?? kLegacySessionTypeLabels[key] ?? prettifyKey(key);
 
-/// "Semi-Private · Boxing", or just the session type when no discipline applies.
+/// Name used in "No … sessions" sentences. Semi-Private Coaching keeps its
+/// capitals. Other types stay lower case, which is how those sentences
+/// were already written.
+String sessionTypeInSentence(String sessionType) {
+  final label = sessionTypeLabel(sessionType);
+  if (sessionType == "semi-private") return label;
+  return label.toLowerCase();
+}
+
+bool _isPersonalTrainingKey(String key) {
+  final k = key.trim().toLowerCase();
+  return k == "personal-training" || k == "personal training";
+}
+
+/// "Semi-Private Coaching · Boxing", or just the session type when no
+/// discipline applies. Semi-private personal training is that service's
+/// name, so the pair reads "Semi-Private Coaching". The discipline still
+/// reads "Personal Training" on its own and next to every other type.
 String typeDisciplineLine(String sessionType, String? discipline) {
   final type = sessionTypeLabel(sessionType);
   if (isBlankDiscipline(discipline)) return type;
+  if (sessionType == "semi-private" && _isPersonalTrainingKey(discipline!)) return type;
   return "$type · ${disciplineLabel(discipline!)}";
+}
+
+/// The words after "No " when a day or a type has no sessions.
+/// [withDiscipline] names the discipline too, except for semi-private
+/// personal training, which is already "Semi-Private Coaching".
+String noSessionsPhrase(String sessionType, String? discipline, {required bool withDiscipline}) {
+  if (withDiscipline && !isBlankDiscipline(discipline)) {
+    if (sessionType == "semi-private") return typeDisciplineLine(sessionType, discipline);
+    return "${sessionTypeLabel(sessionType).toLowerCase()} ${disciplineLabel(discipline!)}";
+  }
+  return sessionTypeInSentence(sessionType);
 }
 
 /// "Boxing · Coach Chris", or just the coach when the session has no discipline.
