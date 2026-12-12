@@ -10,6 +10,7 @@ import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../data/models/membership_plan.dart";
+import "session_count_notes.dart";
 
 /// Session count and rollover limit for each membership this client is on.
 ///
@@ -22,12 +23,14 @@ class PlanAllowances extends StatelessWidget {
     required this.plans,
     required this.bookings,
     required this.onChanged,
+    this.showChangeNote = false,
   });
 
   final ClientInfo info;
   final List<MembershipPlan> plans;
   final List<Booking> bookings;
   final void Function(ClientInfo next) onChanged;
+  final bool showChangeNote;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +46,7 @@ class PlanAllowances extends StatelessWidget {
               info: info,
               plan: plan,
               bookings: bookings,
+              showChangeNote: showChangeNote,
               onChanged: onChanged,
             ),
           ),
@@ -58,12 +62,14 @@ class _PlanAllowanceCard extends StatefulWidget {
     required this.plan,
     required this.bookings,
     required this.onChanged,
+    this.showChangeNote = false,
   });
 
   final ClientInfo info;
   final MembershipPlan plan;
   final List<Booking> bookings;
   final void Function(ClientInfo next) onChanged;
+  final bool showChangeNote;
 
   @override
   State<_PlanAllowanceCard> createState() => _PlanAllowanceCardState();
@@ -183,6 +189,8 @@ class _PlanAllowanceCardState extends State<_PlanAllowanceCard> {
             "Blank uses this membership's count. A number here is only for ${widget.plan.name}, and only this month. It does not carry to another membership.",
             style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.4),
           ),
+          if (widget.showChangeNote)
+            LastSessionChangeNote(clientId: widget.info.id, planId: widget.plan.id),
           const SizedBox(height: 14),
           Text(
             "ROLLOVER LIMIT",

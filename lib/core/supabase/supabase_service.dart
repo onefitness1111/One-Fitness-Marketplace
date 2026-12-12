@@ -5425,6 +5425,69 @@ class SupabaseService {
   /// Closes a renewal reminder. A discount offer that is skipped or dismissed
   /// is forfeited for that package. The server keeps that decision. The
   /// percent is the one saved under Customize Platform → Coupons.
+  /// Used-up and low-session cards for the signed-in client.
+  static Future<List<Map<String, dynamic>>> loadSessionLowNotices() async {
+    try {
+      final rows = await client
+          .from("client_notices")
+          .select("kind, plan_id, enrollment_start, title, body")
+          .inFilter("kind", ["package_used_up", "membership_used_up", "sessions_low"])
+          .isFilter("dismissed_at", null);
+      return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> dismissSessionNotice({
+    required String planId,
+    required String enrollmentStart,
+    required String kind,
+  }) =>
+      client.rpc("dismiss_session_notice", params: {
+        "p_plan": planId,
+        "p_start": enrollmentStart,
+        "p_kind": kind,
+      });
+
+  /// Pacific date and time a used-up package leaves the profile. Owner only.
+  static Future<String?> packageEndLabel(String clientId, String planId) async {
+    try {
+      final res = await client.rpc("package_end_label", params: {
+        "p_client": clientId,
+        "p_plan": planId,
+      });
+      final text = res?.toString().trim() ?? "";
+      if (text.isEmpty || text == "null") return null;
+      return text;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Who last set remaining sessions, and when. Owner only. Empty otherwise.
+  static Future<({String name, String when})?> latestSessionChange(String clientId, String planId) async {
+    try {
+      final res = await client.rpc("latest_plan_session_adjustment", params: {
+        "p_client": clientId,
+        "p_plan": planId,
+      });
+      Map<String, dynamic>? row;
+      if (res is List && res.isNotEmpty && res.first is Map) {
+        row = Map<String, dynamic>.from(res.first as Map);
+      } else if (res is Map) {
+        row = Map<String, dynamic>.from(res);
+      }
+      if (row == null) return null;
+      final name = (row["staff_name"] ?? "").toString().trim();
+      final when = (row["changed_label"] ?? "").toString().trim();
+      if (name.isEmpty || when.isEmpty) return null;
+      return (name: name, when: when);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> dismissPackageRenewal({
     required String planId,
     required String enrollmentStart,

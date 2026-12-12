@@ -28,6 +28,8 @@ import "../../../data/providers/coach_permissions_provider.dart";
 import "../../client/drawer_screens/payment_details_section.dart";
 import "billing_anchor_section.dart";
 import "plan_allowance_section.dart";
+import "session_count_notes.dart";
+import "../../../core/utils/session_low.dart";
 import "plan_expiry_row.dart";
 import "plan_price_row.dart";
 import "renewal_terms_section.dart";
@@ -484,7 +486,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "MEMBERSHIP",
+                            plan == null ? "MEMBERSHIP" : ownerPlanEyebrow(plan.kind),
                             style: TextStyle(
                               fontSize: 10,
                               color: AppColors.mute,
@@ -504,6 +506,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               "No membership selected",
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                             ),
+                          if (ref.watch(trainerAuthProvider) == "owner" && plan != null && plan.kind == PlanKind.package)
+                            PackageEndNote(clientId: info.id, planId: plan.id),
+                          if (ref.watch(trainerAuthProvider) == "owner" && plan != null && plan.kind == PlanKind.membership && !info.membershipPaused)
+                            MembershipZeroNote(info: info, plan: plan, bookings: bookings),
                           if (info.membershipCancelsAt != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 3),
@@ -758,6 +764,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         info: info,
                         plan: plan,
                         bookings: bookings,
+                        showChangeNote: ref.watch(trainerAuthProvider) == "owner",
                         onSave: (total, month, clear) async {
                           final next = withPlanAllowance(
                             info.plans,
@@ -789,6 +796,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     info: info,
                     plans: ref.watch(membershipPlansProvider),
                     bookings: bookings,
+                    showChangeNote: ref.watch(trainerAuthProvider) == "owner",
                     onChanged: (next) => update((_) => next),
                   ),
               ],
@@ -1567,6 +1575,7 @@ class _SessionOverrideRow extends StatefulWidget {
     required this.plan,
     required this.bookings,
     required this.onSave,
+    this.showChangeNote = false,
   });
   final ClientInfo info;
   final MembershipPlan plan;
@@ -1574,6 +1583,7 @@ class _SessionOverrideRow extends StatefulWidget {
 
   /// (total, month, clear) — clear:true means "remove the override entirely".
   final Future<void> Function(int? total, String? month, bool clear) onSave;
+  final bool showChangeNote;
 
   @override
   State<_SessionOverrideRow> createState() => _SessionOverrideRowState();
@@ -1671,6 +1681,8 @@ class _SessionOverrideRowState extends State<_SessionOverrideRow> {
             style: TextStyle(fontSize: 11, color: AppColors.mute),
           ),
         ),
+        if (widget.showChangeNote)
+          LastSessionChangeNote(clientId: widget.info.id, planId: widget.plan.id),
       ],
     );
   }

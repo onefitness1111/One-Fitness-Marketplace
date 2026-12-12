@@ -13,6 +13,7 @@ import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "balance_booking_warning.dart";
+import "zero_sessions_warning.dart";
 import "override_prompt.dart";
 import "session_move.dart";
 
@@ -189,6 +190,18 @@ Future<void> performClientMove(
             all,
             ref.read(membershipPlansProvider),
           );
+    if (matches.isNotEmpty &&
+        planId != original.planId &&
+        !await confirmZeroSessionsBooking(
+          context,
+          info: matches.first,
+          planId: planId,
+          bookings: all,
+          plans: ref.read(membershipPlansProvider),
+        )) {
+      return;
+    }
+    if (!context.mounted) return;
   }
 
   final draft = Booking(

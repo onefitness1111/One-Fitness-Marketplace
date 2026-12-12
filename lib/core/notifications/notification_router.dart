@@ -165,6 +165,10 @@ NotificationTarget _route(Map<String, dynamic> raw, String? role) {
     if (staff) return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
     return target(screen: "progress");
   }
+  if (type == "sessions-low" || type == "sessions-used-up") {
+    if (staff) return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
+    return target(screen: "memberships");
+  }
   if (type == "quiet-nudge" || type == "quiet") {
     if (staff) return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
     return target(screen: "habits");
@@ -325,7 +329,7 @@ String? _typeFromTitle(String? title) {
     return "payment-received";
   }
   if (t.startsWith("renew now")) return "package-discount";
-  if (t == "low session balance") return "low-sessions";
+  if (t == "low session balance" || t == "sessions running low" || t == "sessions used up") return t == "low session balance" ? "low-sessions" : "sessions-low";
   if (t == "checking in" || t == "a client has gone quiet") return "quiet-nudge";
   if (t.endsWith("progress")) return "monthly-progress";
   if (t.contains("request")) return "coach-request";

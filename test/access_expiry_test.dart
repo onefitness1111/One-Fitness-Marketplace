@@ -86,6 +86,14 @@ void main() {
       expect(heldIds(c), contains("p-mem"));
     });
 
+    test("an ended package in the slot does not keep booking access", () {
+      final c = client(
+        slot: "p-pack",
+        plans: [enrol("p-pack", status: "ended")],
+      );
+      expect(heldIds(c), isEmpty);
+    });
+
     test("a cancelled enrolment for the slot plan doesn't expire it", () {
       // Only an active enrolment's date is the one in force; a cancelled
       // row is history and must not revoke a plan the client still holds.

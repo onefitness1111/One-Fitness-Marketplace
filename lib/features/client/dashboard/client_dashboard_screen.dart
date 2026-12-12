@@ -28,6 +28,7 @@ import "../../../data/models/earned_badge.dart";
 import "../../../data/models/membership_plan.dart";
 import "../booking/balance_due_sheet.dart";
 import "package_renewal_card.dart";
+import "session_low_card.dart";
 import "sessions_remaining_badge.dart";
 import "workout_calendar.dart";
 
@@ -239,6 +240,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
           stag(BalanceDueBanner(clientId: info.id)),
           stag(SessionsRemainingBadge(info: info, bookings: bookings)),
           stag(const PackageRenewalCard()),
+          stag(const SessionLowCard()),
 
           if (detailsReady && showHabitTile)
             stag(AppCard(
