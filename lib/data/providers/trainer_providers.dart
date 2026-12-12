@@ -240,8 +240,10 @@ class ChargesNotifier extends Notifier<List<Charge>> {
   void waive(String id) => state = state.map((c) => c.id == id ? Charge(
         id: c.id, clientId: c.clientId, clientName: c.clientName, type: c.type, date: c.date, at: c.at, amount: c.amount,
         category: c.category, description: c.description, planId: c.planId, planName: c.planName,
-        trainerId: c.trainerId, trainerName: c.trainerName, waivedAt: isoToday(),
+        trainerId: c.trainerId, trainerName: c.trainerName,         waivedAt: isoToday(),
         stripePaymentIntentId: c.stripePaymentIntentId,
+        paymentMethod: c.paymentMethod,
+        recordedBy: c.recordedBy,
       ) : c).toList();
 
   void setAll(List<Charge> next, {bool? paymentIntentKnown}) {

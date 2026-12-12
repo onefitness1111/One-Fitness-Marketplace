@@ -21,6 +21,9 @@ class ClientPlanEnrollment {
     this.heldUntil,
     this.paymentIntentId,
     this.bankPaymentStatus,
+    this.paymentMethod,
+    this.renewalDueOn,
+    this.cashReceiptKey,
   });
 
   final String planId;
@@ -90,6 +93,16 @@ class ClientPlanEnrollment {
   /// "processing" while a bank payment for this entry has not cleared.
   final String? bankPaymentStatus;
 
+  /// "cash" when this period was paid at the desk. Absent for card and bank.
+  final String? paymentMethod;
+
+  /// The date a cash membership next needs paying. Access lasts until the
+  /// day before. There is no card charge on this date.
+  final String? renewalDueOn;
+
+  /// The cash payment that last wrote this entry, so a retry does not reset it.
+  final String? cashReceiptKey;
+
   /// True when [today] ("YYYY-MM-DD") is in the held-sessions window.
   bool holdActiveOn(String today) =>
       heldSessions != null &&
@@ -143,6 +156,9 @@ class ClientPlanEnrollment {
         heldUntil: heldUntil,
         paymentIntentId: paymentIntentId,
         bankPaymentStatus: bankPaymentStatus,
+        paymentMethod: paymentMethod,
+        renewalDueOn: renewalDueOn,
+        cashReceiptKey: cashReceiptKey,
       );
 
   Map<String, dynamic> toJson() => {
@@ -166,5 +182,8 @@ class ClientPlanEnrollment {
         if (heldUntil != null) "heldUntil": heldUntil,
         if (paymentIntentId != null) "paymentIntentId": paymentIntentId,
         if (bankPaymentStatus != null) "bankPaymentStatus": bankPaymentStatus,
+        if (paymentMethod != null) "paymentMethod": paymentMethod,
+        if (renewalDueOn != null) "renewalDueOn": renewalDueOn,
+        if (cashReceiptKey != null) "cashReceiptKey": cashReceiptKey,
       };
 }

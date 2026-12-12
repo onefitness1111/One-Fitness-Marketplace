@@ -22,6 +22,7 @@ import {
   pacificWeekRange,
   singleSessionTotal,
 } from "../_shared/singleSessionRules.mjs";
+import { cashAmountRefusal, cashReceiptAction, validIdempotencyKey } from "../_shared/cashPurchase.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -40,7 +41,7 @@ serve(async (req) => {
     const b = await req.json().catch(() => ({})) as Record<string, string | number>;
     const { clientId, mode, sessionType, trainerId, date, slot, discipline, locationName } = b;
     if (!clientId || !sessionType || !trainerId || !date || slot === undefined) throw new Error("Missing session details.");
-    if (mode !== "charge" && mode !== "free") throw new Error("Choose charge or free.");
+    if (mode !== "charge" && mode !== "free" && mode !== "cash") throw new Error("Choose charge, cash, or free.");
 
     const authed = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
@@ -52,7 +53,7 @@ serve(async (req) => {
     if (caller?.role !== "owner" && caller?.role !== "coach") throw new Error("Only a coach or the owner can do this.");
     // Putting a session on another coach's calendar is one switch; charging the card for it is another.
     if (String(trainerId) !== user.id) await requireCoachPermission(admin, user.id, caller.role, "manage_other_schedules");
-    if (mode === "charge") await requireCoachPermission(admin, user.id, caller.role, "charge_fees");
+    if (mode === "charge" || mode === "cash") await requireCoachPermission(admin, user.id, caller.role, "charge_fees");
 
     // Amount and customer id only. Phone and billing address are not read.
     const { data: clientRow } = await admin.from("clients").select("stripe_customer_id, balance_cents").eq("profile_id", clientId).maybeSingle();
@@ -81,7 +82,7 @@ serve(async (req) => {
       const methods = await stripe.paymentMethods.list({ customer: customerId, type: "card", limit: 1 });
       cardId = methods.data[0]?.id ?? null;
     }
-    if (!cardId) {
+    if (mode !== "cash" && !cardId) {
       return json({ status: "error", code: "NO_CARD", message: "This client has no card on their profile. Ask them to add one before booking without a plan." });
     }
 
@@ -97,9 +98,53 @@ serve(async (req) => {
     let creditId: string;
     let chargedCents = 0;
     let balanceCents = 0;
+    let cashCents = 0;
+    let cashKey = "";
     let paymentIntentId: string | null = null;
     let paymentMethodId: string | null = null;
-    if (mode === "charge") {
+    if (mode === "cash") {
+      const cfg = await singleSessionConfig(admin, String(sessionType));
+      if (!cfg.allowed) throw new Error("Single sessions are turned off for this session type.");
+      cashKey = String(b.idempotencyKey || "");
+      if (!validIdempotencyKey(cashKey)) throw new Error("That cash payment could not be saved. Please try again.");
+      const { data: existingReceipt, error: receiptReadErr } = await admin
+        .from("cash_purchase_receipts")
+        .select("granted, result")
+        .eq("idempotency_key", cashKey)
+        .maybeSingle();
+      if (receiptReadErr) throw new Error(receiptReadErr.message);
+      const receiptAction = cashReceiptAction(existingReceipt);
+      if (receiptAction === "replay") return json(existingReceipt.result);
+      if (receiptAction === "busy") throw new Error("That cash payment is already being recorded.");
+      const refusal = cashAmountRefusal({
+        role: caller.role,
+        expectedCents: cfg.priceCents,
+        amountCents: b.amountCents ?? cfg.priceCents,
+      });
+      if (refusal) throw new Error(refusal);
+      cashCents = Math.round(Number(b.amountCents ?? cfg.priceCents));
+      const { error: insertReceiptErr } = await admin.from("cash_purchase_receipts").insert({
+        idempotency_key: cashKey,
+        client_id: clientId,
+        plan_id: `single:${sessionType}`,
+        amount_cents: cashCents,
+        recorded_by: user.id,
+      });
+      if (insertReceiptErr) {
+        if (insertReceiptErr.code === "23505") throw new Error("That cash payment is already being recorded.");
+        throw new Error(insertReceiptErr.message);
+      }
+      const { data: credit, error } = await admin.from("single_session_credits").insert({
+        client_id: clientId,
+        session_type: sessionType,
+        price_cents: cashCents,
+        currency: "usd",
+        source: "staff_cash",
+        created_by: user.id,
+      }).select("id").single();
+      if (error) throw error;
+      creditId = credit.id as string;
+    } else if (mode === "charge") {
       const cfg = await singleSessionConfig(admin, String(sessionType));
       if (!cfg.allowed) throw new Error("Single sessions are turned off for this session type.");
       const bill = singleSessionTotal(cfg.priceCents, clientRow?.balance_cents ?? 0);
@@ -171,7 +216,30 @@ serve(async (req) => {
       });
       return json({ ...res, message: staffBody });
     }
+    if (res.status === "full" && mode === "cash") {
+      await admin.from("single_session_credits").update({ status: "refunded" }).eq("id", creditId);
+      await admin.from("cash_purchase_receipts").delete().eq("idempotency_key", cashKey).is("result", null);
+      return json({ status: "full", refunded: false, message: "That session filled up. Nothing was booked." });
+    }
     if (res.status === "booked") {
+      if (mode === "cash") {
+        await recordPurchase(admin, {
+          clientId: String(clientId),
+          priceCents: cashCents,
+          sessionType: String(sessionType),
+          paymentIntentId: null,
+          trainerId: slotReq.trainerId,
+          slot: slotReq.slot,
+          description: `Single Session — ${sessionTypeLabel(String(sessionType))}`,
+          paymentMethod: "cash",
+          recordedBy: user.id,
+          idempotencyKey: cashKey,
+          bookingId: res.bookingId,
+        });
+        const done = { ...res, ok: true };
+        await admin.from("cash_purchase_receipts").update({ result: done, granted: true }).eq("idempotency_key", cashKey);
+        return json(done);
+      }
       if (mode === "charge" && paymentIntentId) {
         await recordPurchase(admin, {
           clientId: String(clientId), priceCents: chargedCents - balanceCents, sessionType: String(sessionType),
@@ -188,6 +256,10 @@ serve(async (req) => {
         }
       }
 
+    }
+    if (mode === "cash" && cashKey && res.status !== "booked") {
+      await admin.from("single_session_credits").update({ status: "refunded" }).eq("id", creditId);
+      await admin.from("cash_purchase_receipts").delete().eq("idempotency_key", cashKey).is("result", null);
     }
     return json(res);
   } catch (e) {

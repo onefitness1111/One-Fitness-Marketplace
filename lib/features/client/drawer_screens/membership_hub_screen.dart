@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/payments/bank_payment_copy.dart";
+import "../../../core/payments/cash_purchase.dart";
 import "../../../core/payments/membership_price.dart";
 import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
@@ -981,6 +982,21 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               ),
             const SizedBox(height: 4),
             SectionLabel("Plan Details"),
+            Builder(builder: (context) {
+              ClientPlanEnrollment? cashEntry;
+              for (final entry in info.plans) {
+                if (entry.planId == plan.id && entry.status == "active" && entry.paymentMethod == "cash") {
+                  cashEntry = entry;
+                }
+              }
+              final cashDue = cashEntry?.renewalDueOn;
+              final cashUnpaid = cashDue != null && cashDue.isNotEmpty && isoToday().compareTo(cashDue) >= 0;
+              final purchasesReady = ref.watch(chargesProvider.notifier).paymentIntentKnown;
+              final purchases = ref.watch(chargesProvider).where((c) => c.clientId == info.id && c.type == "purchase").toList()
+                ..sort((a, b) => b.date.compareTo(a.date));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -989,7 +1005,13 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                   ClientMembershipPriceRows(
                     price: _agreed(info, plan),
                     perMonth: plan.kind == PlanKind.membership,
-                    nextChargeOn: cancelPending || plan.kind != PlanKind.membership ? null : _nextRenewalDate,
+                    nextChargeOn: cancelPending
+                        ? null
+                        : (cashDue != null && cashDue.isNotEmpty
+                            ? cashDue
+                            : (plan.kind == PlanKind.membership ? _nextRenewalDate : null)),
+                    nextChargeLabel: cashDue != null && cashDue.isNotEmpty ? "Due" : "Next charge",
+                    unpaid: cashUnpaid,
                   ),
                   if ((plan.category ?? "").isNotEmpty)
                     PlanDetailRow(label: "Category", value: plan.category!),
@@ -1005,7 +1027,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     ),
                   if (plan.allowedTypes.isNotEmpty)
                     PlanDetailRow(label: "Covers", value: coversLabel(plan)),
-                  if (plan.termMonths != null) PlanDetailRow(label: "Term", value: "${plan.termMonths} months, auto-renews"),
+                  if (plan.termMonths != null && cashEntry == null) PlanDetailRow(label: "Term", value: "${plan.termMonths} months, auto-renews"),
                   if ((plan.description ?? "").isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -1017,6 +1039,49 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 ],
               ),
             ),
+            if (cashUnpaid) ...[
+              const SizedBox(height: 10),
+              BtnGold(
+                full: true,
+                onPressed: _busyPlanId != null ? null : () => _buy(info.id, plan),
+                child: const Text("Choose this plan"),
+              ),
+            ],
+            if (purchasesReady && purchases.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const SectionLabel("Purchases"),
+              const SizedBox(height: 8),
+              for (final purchase in purchases.take(12))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AppCard(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(purchase.planName ?? purchase.description ?? "Purchase", style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                              const SizedBox(height: 2),
+                              Text(
+                                "${clientPurchaseStatus(purchase)} · ${purchase.date}",
+                                style: TextStyle(fontSize: 11, color: AppColors.mute),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          purchase.amount == null ? "" : "\$${purchase.amount!.toStringAsFixed(2)}",
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.gold),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+                ],
+              );
+            }),
             const SizedBox(height: 10),
             _HeldPackages(
               info: info,
@@ -1701,18 +1766,29 @@ String _priceLabel(MembershipPlan plan, int cents) =>
 /// Price and next charge on the client's own membership screen.
 /// No "custom price" note here — that is only for the owner.
 class ClientMembershipPriceRows extends StatelessWidget {
-  const ClientMembershipPriceRows({super.key, required this.price, required this.perMonth, this.nextChargeOn});
+  const ClientMembershipPriceRows({
+    super.key,
+    required this.price,
+    required this.perMonth,
+    this.nextChargeOn,
+    this.nextChargeLabel = "Next charge",
+    this.unpaid = false,
+  });
 
   final ResolvedMembershipPrice price;
   final bool perMonth;
   final String? nextChargeOn;
+  final String nextChargeLabel;
+  final bool unpaid;
 
   @override
   Widget build(BuildContext context) {
     final suffix = perMonth ? "/mo" : "";
     final amount = price.cents <= 0 ? "Free" : "${price.dollars}$suffix";
     String? next;
-    if (nextChargeOn != null && nextChargeOn!.isNotEmpty && price.cents > 0) {
+    if (unpaid) {
+      next = "Unpaid";
+    } else if (nextChargeOn != null && nextChargeOn!.isNotEmpty && price.cents > 0) {
       try {
         next = "${price.dollars} on ${niceDate(nextChargeOn!)}";
       } catch (_) {
@@ -1722,7 +1798,7 @@ class ClientMembershipPriceRows extends StatelessWidget {
     return Column(
       children: [
         PlanDetailRow(label: "Price", value: amount),
-        if (next != null) PlanDetailRow(label: "Next charge", value: next),
+        if (next != null) PlanDetailRow(label: nextChargeLabel, value: next),
       ],
     );
   }

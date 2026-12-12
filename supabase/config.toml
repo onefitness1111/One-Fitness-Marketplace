@@ -67,5 +67,10 @@ verify_jwt = false
 [functions.twilio-status]
 verify_jwt = false
 
+# Desk cash for a plan. Signed-in owner or coach only. Not deployed until
+# the owner deploys it. Apply the cash purchases migration first.
+[functions.record-cash-purchase]
+verify_jwt = true
+
 [functions.notify-moderation]
 verify_jwt = true
