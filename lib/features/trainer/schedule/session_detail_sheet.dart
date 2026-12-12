@@ -6,6 +6,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "balance_booking_warning.dart";
+import "zero_sessions_warning.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_limits.dart";
 import "../../../core/utils/booking_utils.dart" hide findTrainerConflict;
@@ -186,6 +187,16 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
       allBookings,
       ref.read(membershipPlansProvider),
     );
+    if (!await confirmZeroSessionsBooking(
+      context,
+      info: client,
+      planId: planId,
+      bookings: allBookings,
+      plans: ref.read(membershipPlansProvider),
+    ) ||
+        !mounted) {
+      return;
+    }
 
     Future<void> insert(String? reason) async {
       var draft = Booking(

@@ -5,6 +5,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/membership_utils.dart";
+import "../../../core/utils/session_low.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
@@ -203,6 +204,18 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w600, height: 1.35),
               ),
             ),
+          if (plan.kind == PlanKind.membership && remaining == 0 && max > 0 && freezeHold == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                membershipZeroLine(nextRefillLabel(
+                  DateTime.now(),
+                  anchorDay: info.billingAnchorDay,
+                  startDate: activeEnrollmentStart(info, plan.id),
+                )),
+                style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w700, height: 1.35),
+              ),
+            ),
           if (bookedNotUsed > 0)
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -244,6 +257,13 @@ class SessionsRemainingBadge extends ConsumerWidget {
             child: Builder(builder: (context) {
               final m = effectiveMaxSessions(info, p);
               final left = sessionsRemainingBalance(info, p, bookings);
+              final refill = p.kind == PlanKind.membership && left == 0 && m > 0
+                  ? membershipZeroLine(nextRefillLabel(
+                      DateTime.now(),
+                      anchorDay: info.billingAnchorDay,
+                      startDate: activeEnrollmentStart(info, p.id),
+                    ))
+                  : null;
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
@@ -251,15 +271,25 @@ class SessionsRemainingBadge extends ConsumerWidget {
                   border: Border.all(color: AppColors.line),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        ),
+                        Text(
+                          "$left of $m ${p.kind == PlanKind.membership ? "this month" : "left"}",
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: left > 0 ? AppColors.gold : AppColors.danger),
+                        ),
+                      ],
                     ),
-                    Text(
-                      "$left of $m ${p.kind == PlanKind.membership ? "this month" : "left"}",
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: left > 0 ? AppColors.gold : AppColors.danger),
-                    ),
+                    if (refill != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(refill, style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w700)),
+                      ),
                   ],
                 ),
               );

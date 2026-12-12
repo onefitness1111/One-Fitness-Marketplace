@@ -150,6 +150,9 @@ serve(async (req) => {
           applies: client.membership_plan_id === held.planId,
         });
         const remaining = Math.max(0, max - (used.get(`${clientId}|${held.planId}`) || 0));
+        // At 0 the used-up notice (push, home card, and email) is sent by
+        // session-low-alerts. This reminder stays the 1- and 2-left offer.
+        if (remaining === 0) continue;
         const price = enrollmentChargeCents(held.enrollment, held.plan.priceCents);
         const notices = (noticeRows || []).filter((n: {
           client_id: string;

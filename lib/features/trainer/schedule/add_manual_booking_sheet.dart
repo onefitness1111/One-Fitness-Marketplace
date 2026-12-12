@@ -4,6 +4,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "balance_booking_warning.dart";
+import "zero_sessions_warning.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_limits.dart";
 import "../../../core/utils/date_utils.dart";
@@ -229,6 +230,17 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
             bookings,
             ref.read(membershipPlansProvider),
           );
+    if (!legacyAssessment &&
+        !await confirmZeroSessionsBooking(
+          context,
+          info: _client!,
+          planId: planForClient,
+          bookings: bookings,
+          plans: ref.read(membershipPlansProvider),
+        )) {
+      if (mounted) setState(() => _saving = false);
+      return;
+    }
 
     Future<void> insert(String? reason) async {
       var draft = Booking(

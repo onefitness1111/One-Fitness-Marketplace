@@ -64,10 +64,17 @@ List<MembershipPlan> heldAccessPlans(ClientInfo info, List<MembershipPlan> allPl
   // the client's main plan did nothing at all — staff could give someone
   // access "until March" and they would keep booking indefinitely. The
   // enrolment list below was already checked; the slot was the hole.
-  final slotEnrolment = info.plans
-      .where((e) => e.planId == info.membershipPlanId && e.status == "active");
+  //
+  // An ended package stays in history (status "ended") and must not keep
+  // booking access. A cancelled row is still history and does not revoke a
+  // plan the client holds with no active enrolment.
+  final slotRows = info.plans.where((e) => e.planId == info.membershipPlanId).toList();
+  final slotEnded = slotRows.isNotEmpty &&
+      slotRows.any((e) => e.status == "ended") &&
+      slotRows.every((e) => e.status != "active");
+  final slotEnrolment = slotRows.where((e) => e.status == "active");
   final slotExpiry = slotEnrolment.isEmpty ? null : slotEnrolment.first.endsAt;
-  if (slotExpiry == null || today.compareTo(slotExpiry) <= 0) {
+  if (!slotEnded && (slotExpiry == null || today.compareTo(slotExpiry) <= 0)) {
     add(info.membershipPlanId);
   }
 
