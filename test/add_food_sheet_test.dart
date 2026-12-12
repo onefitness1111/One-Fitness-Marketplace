@@ -72,6 +72,17 @@ void main() {
     await tester.tap(find.byKey(const Key("quick-add-mode")));
     await tester.pumpAndSettle();
 
+    expect(find.text("Food"), findsOneWidget);
+    expect(find.text("Calories"), findsOneWidget);
+    expect(find.text("Protein (g)"), findsOneWidget);
+    expect(find.text("Carbs (g)"), findsOneWidget);
+    expect(find.text("Fat (g)"), findsOneWidget);
+    expect(_hint(tester, "estimate-food"), "What you ate");
+    expect(_hint(tester, "estimate-calories"), "kcal");
+    expect(_hint(tester, "estimate-protein"), "grams");
+    expect(_hint(tester, "estimate-carbs"), "grams");
+    expect(_hint(tester, "estimate-fat"), "grams");
+
     await tester.enterText(find.byType(TextField).at(0), "Banana");
     await tester.enterText(find.byType(TextField).at(1), "210");
     await tester.tap(find.text("Log"));
@@ -79,6 +90,10 @@ void main() {
 
     expect(find.text("Log this estimate"), findsOneWidget);
     expect(find.textContaining("labels this Estimated"), findsOneWidget);
+    expect(find.text("Food"), findsOneWidget);
+    expect(find.text("Protein (g)"), findsOneWidget);
+    expect(find.text("Carbs (g)"), findsOneWidget);
+    expect(find.text("Fat (g)"), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text,
       isNotEmpty,
@@ -329,6 +344,9 @@ void main() {
     expect(find.text(ingredientEstimateFailedMessage), findsOneWidget);
     expect(_fieldText(tester, "ingredient-protein"), isEmpty);
     expect(_fieldText(tester, "ingredient-carbs"), "25");
+    expect(_hint(tester, "ingredient-protein"), "grams");
+    expect(_hint(tester, "ingredient-fat"), "grams");
+    expect(_hint(tester, "ingredient-fiber"), "grams");
     await tester.ensureVisible(find.text("Add what I entered"));
     await tester.tap(find.text("Add what I entered"));
     await tester.pumpAndSettle();
@@ -473,6 +491,11 @@ Future<void> _enterIngredient(
 String _fieldText(WidgetTester tester, String key) {
   final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(TextField));
   return tester.widget<TextField>(field).controller!.text;
+}
+
+String _hint(WidgetTester tester, String key) {
+  final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(TextField));
+  return tester.widget<TextField>(field).decoration?.hintText ?? "";
 }
 
 Future<void> _shot(WidgetTester tester, String? dir, String name) async {

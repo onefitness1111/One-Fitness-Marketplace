@@ -427,7 +427,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: _EstimateConfirm(
+        child: PlateEstimateConfirm(
           plate: plate,
           weightLabel: submission.amountLabel,
           portionUnit: submission.unit,
@@ -1617,13 +1617,100 @@ class _FadingChipRowState extends State<_FadingChipRow> {
   }
 }
 
+/// Small label that stays put after the box is filled. One line, scaled
+/// down only if a large text size would otherwise wrap the row.
 Widget _labeled(String label, Widget field) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mute)),
-      const SizedBox(height: 4),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          label,
+          maxLines: 1,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, height: 1.1, color: AppColors.mute),
+        ),
+      ),
+      const SizedBox(height: 3),
       field,
+    ],
+  );
+}
+
+/// Food, calories, and the three macros, in that order. Photo estimates,
+/// typed estimates, and the hot-bar photo path all use this so a filled
+/// box still says what the number is.
+Widget _estimateFields({
+  required TextEditingController name,
+  required TextEditingController calories,
+  required TextEditingController protein,
+  required TextEditingController carbs,
+  required TextEditingController fat,
+}) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _labeled(
+        "Food",
+        AppField(
+          key: const Key("estimate-food"),
+          kind: FieldKind.name,
+          controller: name,
+          placeholder: "What you ate",
+        ),
+      ),
+      const SizedBox(height: 8),
+      _labeled(
+        "Calories",
+        AppField(
+          key: const Key("estimate-calories"),
+          controller: calories,
+          placeholder: "kcal",
+          keyboardType: TextInputType.number,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _labeled(
+              "Protein (g)",
+              AppField(
+                key: const Key("estimate-protein"),
+                controller: protein,
+                placeholder: "grams",
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _labeled(
+              "Carbs (g)",
+              AppField(
+                key: const Key("estimate-carbs"),
+                controller: carbs,
+                placeholder: "grams",
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _labeled(
+              "Fat (g)",
+              AppField(
+                key: const Key("estimate-fat"),
+                controller: fat,
+                placeholder: "grams",
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ),
+        ],
+      ),
     ],
   );
 }
@@ -1835,25 +1922,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
           ],
           IgnorePointer(
             ignoring: _busy,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _labeled("Name", AppField(kind: FieldKind.name, controller: _name, placeholder: "Name")),
-                const SizedBox(height: 8),
-                _labeled("Calories", AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number)),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _labeled("Protein (g)", AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
-                    const SizedBox(width: 6),
-                    Expanded(child: _labeled("Carbs (g)", AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
-                    const SizedBox(width: 6),
-                    Expanded(child: _labeled("Fat (g)", AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true)))),
-                  ],
-                ),
-              ],
-            ),
+            child: _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f),
           ),
           if (_notice != null) ...[
             const SizedBox(height: 10),
@@ -1885,18 +1954,19 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
   }
 }
 
-class _EstimateConfirm extends StatefulWidget {
-  const _EstimateConfirm({required this.plate, this.weightLabel, this.portionUnit = plateWeightDefaultUnit});
+/// The estimate a client checks after a plate photo, including a hot-bar photo.
+class PlateEstimateConfirm extends StatefulWidget {
+  const PlateEstimateConfirm({super.key, required this.plate, this.weightLabel, this.portionUnit = plateWeightDefaultUnit});
 
   final SettledPlateEstimate plate;
   final String? weightLabel;
   final String portionUnit;
 
   @override
-  State<_EstimateConfirm> createState() => _EstimateConfirmState();
+  State<PlateEstimateConfirm> createState() => _PlateEstimateConfirmState();
 }
 
-class _EstimateConfirmState extends State<_EstimateConfirm> {
+class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
   late final _name = TextEditingController(text: widget.plate.name);
   late final _cal = TextEditingController(text: "${widget.plate.calories}");
   late final _p = TextEditingController(text: trimPlateNumber(widget.plate.protein));
@@ -1953,19 +2023,7 @@ class _EstimateConfirmState extends State<_EstimateConfirm> {
               ),
             ],
             const SizedBox(height: 10),
-            AppField(kind: FieldKind.name, controller: _name, placeholder: "Name"),
-            const SizedBox(height: 8),
-            AppField(controller: _cal, placeholder: "Calories", keyboardType: TextInputType.number),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(child: AppField(controller: _p, placeholder: "Protein g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
-                const SizedBox(width: 6),
-                Expanded(child: AppField(controller: _c, placeholder: "Carbs g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
-                const SizedBox(width: 6),
-                Expanded(child: AppField(controller: _f, placeholder: "Fat g", keyboardType: const TextInputType.numberWithOptions(decimal: true))),
-              ],
-            ),
+            _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f),
             const SizedBox(height: 12),
             BtnGold(
               full: true,

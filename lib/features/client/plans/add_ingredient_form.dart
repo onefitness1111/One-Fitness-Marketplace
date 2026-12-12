@@ -478,6 +478,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
           AppField(
             key: Key(keyName),
             controller: controller,
+            placeholder: "grams",
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {
               if (which == "p") _aiP = false;
