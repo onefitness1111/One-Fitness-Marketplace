@@ -1,0 +1,1 @@
+alter table public.single_session_credits drop constraint single_session_credits_source_check, add constraint single_session_credits_source_check check (source in ('purchase','staff_charge','staff_free','staff_cash'));
