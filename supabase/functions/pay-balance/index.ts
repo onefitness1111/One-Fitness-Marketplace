@@ -7,6 +7,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { balancePendingBody, creditBalancePayment, openBalanceAttempt } from "../_shared/balanceCollection.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -47,9 +48,13 @@ serve(async (req) => {
       const paymentIntentId = String(body.paymentIntentId ?? "");
       if (!paymentIntentId) throw new Error("The payment was not found.");
       const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      if (intent.metadata?.client_id !== user.id || intent.metadata?.purpose !== "balance") {
+      const meta = intent.metadata ?? {};
+      const payer = meta.client_id || meta.profile_id;
+      const forBalance = meta.purpose === "balance" || meta.kind === "balance_payment";
+      if (payer !== user.id || !forBalance) {
         throw new Error("That payment is not for this balance.");
       }
+      if (intent.status === "processing") return json(balancePendingBody());
       if (intent.status !== "succeeded") throw new Error("The payment did not go through.");
       const pm = typeof intent.payment_method === "string" ? intent.payment_method : intent.payment_method?.id ?? null;
       if (pm && intent.customer) {
@@ -70,26 +75,48 @@ serve(async (req) => {
           });
         }
       }
-      const { error } = await admin.rpc("apply_balance_payment", {
-        p_client: user.id,
-        p_amount_cents: intent.amount,
-        p_payment_intent: intent.id,
-        p_payment_method: pm,
-      });
-      if (error) throw new Error(error.message);
-      return json({ ok: true, paid: true, amountCents: intent.amount });
+      const settled = await creditBalancePayment(admin, intent);
+      return json({ ok: true, paid: true, amountCents: settled?.amountCents ?? intent.amount });
     }
+
+    const open = await openBalanceAttempt(admin, stripe, user.id);
+    if (open?.pending) return json(balancePendingBody());
+    if (open?.paid) return json({ ok: true, paid: true, amountCents: open.amountCents, balanceCents: open.balanceCents });
+
+    const { data: holdId, error: holdErr } = await admin.rpc("start_balance_collection", {
+      p_client: user.id,
+      p_amount: owed,
+      p_created_by: user.id,
+    });
+    if (holdErr) throw new Error(holdErr.message);
+    if (!holdId) return json(balancePendingBody());
 
     const customerId = await ensureCustomer(stripe, admin, user.id, clientRow?.stripe_customer_id ?? null);
     const ephemeralKey = await stripe.ephemeralKeys.create({ customer: customerId }, { apiVersion: "2024-06-20" });
-    const intent = await stripe.paymentIntents.create({
+    let intent: Stripe.PaymentIntent;
+    try {
+      intent = await stripe.paymentIntents.create({
       amount: owed,
       currency: "usd",
       customer: customerId,
       description: "Outstanding balance",
-      metadata: { purpose: "balance", client_id: user.id },
+      metadata: {
+        purpose: "balance",
+        kind: "balance_payment",
+        client_id: user.id,
+        profile_id: user.id,
+        balance_cents: String(owed),
+      },
       automatic_payment_methods: { enabled: true },
     });
+    } catch (createErr) {
+      await admin.from("balance_collections").update({
+        status: "failed",
+        settled_at: new Date().toISOString(),
+      }).eq("id", holdId);
+      throw createErr;
+    }
+    await admin.from("balance_collections").update({ payment_intent_id: intent.id }).eq("id", holdId);
     return json({
       ok: true,
       requiresPayment: true,

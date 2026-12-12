@@ -2171,28 +2171,21 @@ class SupabaseService {
         .cast<String, dynamic>();
     const defaults = PlatformSettings();
     final renewalOffer = RenewalOfferSettings.fromJson(j["packageRenewal"]);
-    // The old saved row was 24 hours and a $25 late fee, with no 4-hour
-    // window. That was the previous default, not a choice Coach Chris made,
-    // so it reads as the current rule: 12 hours is $15, 4 hours is $25.
-    final storedHours = _asInt(scheduling["lateCancellationHours"]);
-    final storedLate = _asInt(scheduling["lateCancellationFeeCents"]);
-    final storedClose = _asInt(scheduling["noShowCancelHours"]);
-    final legacy = storedClose == null &&
-        (storedHours == null || storedHours == 24) &&
-        (storedLate == null || storedLate == 2500);
+    // Each saved key stands on its own. A missing key keeps its default:
+    // 12 hours and $15, then 4 hours and $25.
+    int savedFeeInt(Object? value, int fallback) {
+      final n = _asInt(value);
+      if (n == null || n < 0) return fallback;
+      return n;
+    }
     return PlatformSettings(
-      lateCancellationHours: legacy
-          ? defaults.lateCancellationHours
-          : (storedHours ?? defaults.lateCancellationHours),
+      lateCancellationHours: savedFeeInt(scheduling["lateCancellationHours"], defaults.lateCancellationHours),
       blockRescheduleInWindow:
           scheduling["blockRescheduleInWindow"] as bool? ??
           defaults.blockRescheduleInWindow,
-      lateCancellationFeeCents: legacy
-          ? defaults.lateCancellationFeeCents
-          : (storedLate ?? defaults.lateCancellationFeeCents),
-      noShowCancelHours: storedClose ?? defaults.noShowCancelHours,
-      noShowFeeCents:
-          _asInt(scheduling["noShowFeeCents"]) ?? defaults.noShowFeeCents,
+      lateCancellationFeeCents: savedFeeInt(scheduling["lateCancellationFeeCents"], defaults.lateCancellationFeeCents),
+      noShowCancelHours: savedFeeInt(scheduling["noShowCancelHours"], defaults.noShowCancelHours),
+      noShowFeeCents: savedFeeInt(scheduling["noShowFeeCents"], defaults.noShowFeeCents),
       maxBookingHorizonDays:
           _asInt(scheduling["maxBookingHorizonDays"]) ??
           defaults.maxBookingHorizonDays,
@@ -5510,6 +5503,11 @@ class SupabaseService {
   /// decides the amount. [confirmBalancePayment] marks the ledger paid.
   static Future<Map<String, dynamic>> createBalancePayment() =>
       _invokeFunction("pay-balance", {"action": "create"});
+
+  /// Owner only. Charges the balance this client already owes. Does not
+  /// create a new fee. A bank debit comes back as processing.
+  static Future<Map<String, dynamic>> collectClientBalance(String clientId) =>
+      _invokeFunction("collect-balance", {"clientId": clientId});
 
   static Future<Map<String, dynamic>> confirmBalancePayment(String paymentIntentId) =>
       _invokeFunction("pay-balance", {"action": "confirm", "paymentIntentId": paymentIntentId});

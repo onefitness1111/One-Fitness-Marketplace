@@ -247,6 +247,15 @@ class PaymentSheetService {
     }
     try {
       final confirmed = await SupabaseService.confirmBalancePayment(paymentIntentId);
+      if (confirmed["pending"] == true || confirmed["processing"] == true) {
+        final message = confirmed["message"]?.toString().trim();
+        return PaymentResult.success(
+          bankProcessing: true,
+          receipt: (message == null || message.isEmpty)
+              ? "Bank payment processing, usually 3 to 5 business days"
+              : message,
+        );
+      }
       if (confirmed["error"] != null) return PaymentResult.failed(confirmed["error"].toString());
     } catch (e) {
       return PaymentResult.failed(e.toString().replaceFirst("Exception: ", ""));

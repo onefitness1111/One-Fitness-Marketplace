@@ -1,9 +1,8 @@
 // Charges a fee on a payment method Stripe already has for this client.
 // A coach or the owner starts it from the client profile, after Review.
 //
-// The amount is the late fee ($15) or the short-notice fee ($25). Nothing
-// here runs on its own: marking attendance and the 48-hour no-show job do
-// not call this, and they still try a card only.
+// The amount is the late fee or the short-notice fee saved in platform
+// settings (defaults $15 and $25). Nothing here runs on its own.
 //
 // A saved card is charged off-session, as before. A saved US bank account
 // is charged off-session with that bank's existing mandate. The debit stays
@@ -41,11 +40,11 @@ import {
   shouldCancelBankIntent,
   staffBankChargeBody,
   sortChargeMethods,
-  STAFF_FEE_CENTS,
   STAFF_FEE_LABELS,
   staffFeeMetadata,
   staffFeeSpec,
 } from "../_shared/feeBankCharge.mjs";
+import { feeAmounts } from "../_shared/feeSettings.mjs";
 import {
   feeBankTableReady,
   noteStaffBankFeePending,
@@ -57,8 +56,8 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const FEES: Record<string, number> = STAFF_FEE_CENTS;
 const LABELS: Record<string, string> = STAFF_FEE_LABELS;
+const FEE_KINDS = new Set(["late", "close", "noshow"]);
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -68,7 +67,7 @@ serve(async (req) => {
     const action = String(body.action ?? "preview");
     const kind = String(body.kind ?? "late");
     if (!clientId) throw new Error("Choose a client.");
-    if (!FEES[kind]) throw new Error("Choose the late fee or the short-notice fee.");
+    if (!FEE_KINDS.has(kind)) throw new Error("Choose the late fee or the short-notice fee.");
 
     const url = Deno.env.get("SUPABASE_URL") ?? "";
     const authed = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
@@ -77,6 +76,9 @@ serve(async (req) => {
     const { data: { user } } = await authed.auth.getUser();
     if (!user) throw new Error("Not signed in.");
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    const fees = await loadFeeAmounts(admin);
+    const amountCents = fees[kind] ?? 0;
+    if (amountCents <= 0) throw new Error("Choose the late fee or the short-notice fee.");
     const { data: me } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
     const role = String(me?.role ?? "");
     const { data: clientRow } = await admin
@@ -134,8 +136,8 @@ serve(async (req) => {
       const legacy = legacyPreviewFields(legacyChargeMethod(sorted), { revealBankLast4 });
       return json({
         ok: true,
-        lateCents: FEES.late,
-        closeCents: FEES.close,
+        lateCents: fees.late,
+        closeCents: fees.close,
         methods: presented,
         selectedMethodId: picked?.id ?? null,
         hasPaymentMethod: presented.length > 0,
@@ -156,7 +158,7 @@ serve(async (req) => {
     if (explicitId && !chosen) throw new Error("That payment method isn't on this client's account.");
 
     if (!chosen) {
-      return await recordBalance(admin, clientId, kind, user.id, null, null, ledgerId);
+      return await recordBalance(admin, clientId, kind, amountCents, user.id, null, null, ledgerId);
     }
 
     if (chosen.type === "bank") {
@@ -164,6 +166,7 @@ serve(async (req) => {
         clientId,
         customerId: customerId!,
         kind,
+        amountCents,
         ledgerId,
         createdBy: user.id,
         method: chosen,
@@ -173,7 +176,7 @@ serve(async (req) => {
 
     const card = chosen;
     if (!card.hasAddress && !body.address) {
-      return await recordBalance(admin, clientId, kind, user.id, null, null, ledgerId);
+      return await recordBalance(admin, clientId, kind, amountCents, user.id, null, null, ledgerId);
     }
     if (body.address) {
       await stripe.paymentMethods.update(card.id, { billing_details: billing(body.address) });
@@ -186,7 +189,7 @@ serve(async (req) => {
     let intent: Stripe.PaymentIntent;
     try {
       intent = await stripe.paymentIntents.create({
-        amount: FEES[kind],
+        amount: amountCents,
         currency: "usd",
         customer: customerId!,
         payment_method: card.id,
@@ -202,13 +205,13 @@ serve(async (req) => {
           await stripe.paymentIntents.cancel(err.payment_intent.id);
         } catch (_) { /* already closed */ }
       }
-      return await recordBalance(admin, clientId, kind, user.id, err.payment_intent?.id ?? null, card.id, ledgerId, err.code ?? "card_declined");
+      return await recordBalance(admin, clientId, kind, amountCents, user.id, err.payment_intent?.id ?? null, card.id, ledgerId, err.code ?? "card_declined");
     }
     if (intent.status !== "succeeded") {
       try {
         await stripe.paymentIntents.cancel(intent.id);
       } catch (_) { /* requires_action that cannot be finished off-session */ }
-      return await recordBalance(admin, clientId, kind, user.id, intent.id, card.id, ledgerId, intent.status);
+      return await recordBalance(admin, clientId, kind, amountCents, user.id, intent.id, card.id, ledgerId, intent.status);
     }
 
     if (ledgerId) {
@@ -226,14 +229,14 @@ serve(async (req) => {
       type: kind === "late" ? "late" : "noshow",
       date: new Date().toISOString().slice(0, 10),
       at: new Date().toISOString(),
-      amount: FEES[kind] / 100,
+      amount: amountCents / 100,
       category: "fee",
       description: LABELS[kind],
       trainer_id: user.id,
       payment_method_id: card.id,
       stripe_payment_intent_id: intent.id,
     });
-    const dollars = `$${(FEES[kind] / 100).toFixed(2)}`;
+    const dollars = `$${(amountCents / 100).toFixed(2)}`;
     await notifyProfile(admin, clientId, "Fee charged", `A ${dollars} ${LABELS[kind].toLowerCase()} was charged to your card.`, false, {
       type: "fee-charged",
       client_id: clientId,
@@ -242,7 +245,7 @@ serve(async (req) => {
     return json({
       ok: true,
       charged: true,
-      amountCents: FEES[kind],
+      amountCents,
       card: presentChargeMethod(card, { revealBankLast4: true }),
     });
   } catch (e) {
@@ -261,12 +264,13 @@ async function chargeBank(stripe: Stripe, admin: any, opts: {
   clientId: string;
   customerId: string;
   kind: string;
+  amountCents: number;
   ledgerId: string;
   createdBy: string;
   revealBankLast4: boolean;
   method: { id: string; type: string; brand: string; last4: string; offSession?: boolean };
 }) {
-  const { clientId, customerId, kind, ledgerId, createdBy, method, revealBankLast4 } = opts;
+  const { clientId, customerId, kind, amountCents, ledgerId, createdBy, method, revealBankLast4 } = opts;
   if (!(await feeBankTableReady(admin))) {
     return json({
       ok: false,
@@ -291,12 +295,13 @@ async function chargeBank(stripe: Stripe, admin: any, opts: {
     ledgerId: ledgerId || null,
     createdBy,
     paymentMethodId: method.id,
+    amountCents,
   });
   const bankFields = bankPaymentIntentFields(mandateId);
   let intent: Stripe.PaymentIntent;
   try {
     intent = await stripe.paymentIntents.create({
-      amount: FEES[kind],
+      amount: amountCents,
       currency: "usd",
       customer: customerId,
       payment_method: method.id,
@@ -324,7 +329,7 @@ async function chargeBank(stripe: Stripe, admin: any, opts: {
       } catch (_) { /* already closed */ }
       return await finishBankIntent(admin, err.payment_intent, "failed", method, revealBankLast4);
     }
-    return await recordBalance(admin, clientId, kind, createdBy, err.payment_intent?.id ?? null, method.id, ledgerId, err.code ?? "bank_declined");
+    return await recordBalance(admin, clientId, kind, amountCents, createdBy, err.payment_intent?.id ?? null, method.id, ledgerId, err.code ?? "bank_declined");
   }
 
   const interpretation = interpretBankIntentStatus(intent.status);
@@ -430,6 +435,7 @@ async function recordBalance(
   admin: any,
   clientId: string,
   kind: string,
+  amountCents: number,
   createdBy: string,
   paymentIntentId: string | null,
   paymentMethodId: string | null,
@@ -445,7 +451,7 @@ async function recordBalance(
       optionalCard: true,
       ledgerId,
       balanceCents: row?.balance_cents ?? null,
-      amountCents: FEES[kind],
+      amountCents,
       code: code ?? null,
     });
   }
@@ -453,14 +459,14 @@ async function recordBalance(
   const { data: recorded, error } = await admin.rpc("record_unpaid_fee", {
     p_client: clientId,
     p_type: feeType,
-    p_amount_cents: FEES[kind],
+    p_amount_cents: amountCents,
     p_booking: null,
     p_created_by: createdBy,
     p_stripe_payment_intent: paymentIntentId,
     p_stripe_payment_method: paymentMethodId,
   });
   if (error) throw new Error(error.message);
-  const owed = Math.abs(Number(recorded?.balanceCents ?? FEES[kind]));
+  const owed = Math.abs(Number(recorded?.balanceCents ?? amountCents));
   const dollars = `$${(owed / 100).toFixed(2)}`;
   await notifyProfile(
     admin,
@@ -476,9 +482,15 @@ async function recordBalance(
     optionalCard: true,
     ledgerId: recorded?.ledgerId ?? null,
     balanceCents: recorded?.balanceCents ?? null,
-    amountCents: FEES[kind],
+    amountCents,
     code: code ?? null,
   });
+}
+
+// deno-lint-ignore no-explicit-any
+async function loadFeeAmounts(admin: any) {
+  const { data } = await admin.from("platform_settings").select("data").eq("id", "global").maybeSingle();
+  return feeAmounts(data?.data?.scheduling) as Record<string, number>;
 }
 
 function billing(address: Record<string, string>) {

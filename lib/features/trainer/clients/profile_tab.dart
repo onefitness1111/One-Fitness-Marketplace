@@ -922,6 +922,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               clientId: info.id,
               editable: ref.watch(trainerAuthProvider) == "owner",
               canPay: false,
+              canCollect: ref.watch(trainerAuthProvider) == "owner",
             ),
           if (ref.watch(coachCanProvider(CoachPermission.chargeFees))) ...[
             BtnGold(

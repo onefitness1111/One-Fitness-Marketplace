@@ -152,7 +152,11 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
     final methodLabel = preview == null
         ? "Looking up payment methods…"
         : (selected?.label(revealBankLast4: reveal) ?? noPaymentMethodLine);
-    final cents = _kind == "late" ? lateFeeCents : shortNoticeFeeCents;
+    final lateShown = (_preview?["lateCents"] as num?)?.toInt() ?? lateFeeCents;
+    final closeShown = (_preview?["closeCents"] as num?)?.toInt() ?? shortNoticeFeeCents;
+    final cents = _kind == "late" ? lateShown : closeShown;
+    final lateLabel = "Late cancellation — \$${(lateShown / 100).toStringAsFixed(2)}";
+    final closeLabel = "Short notice or no-show — \$${(closeShown / 100).toStringAsFixed(2)}";
     final bankNeedsReconnect = selected != null && selected.isBank && !selected.offSession;
     if (_done != null) {
       return Padding(
@@ -190,8 +194,8 @@ class _ChargeClientSectionState extends ConsumerState<ChargeClientSection> {
             onSelect: (id) => setState(() => _selectedId = id),
           ),
         const SizedBox(height: 12),
-        _FeeChoice(label: "Late cancellation — \$15", selected: _kind == "late", onTap: () => setState(() => _kind = "late")),
-        _FeeChoice(label: "Short notice or no-show — \$25", selected: _kind != "late", onTap: () => setState(() => _kind = "close")),
+        _FeeChoice(label: lateLabel, selected: _kind == "late", onTap: () => setState(() => _kind = "late")),
+        _FeeChoice(label: closeLabel, selected: _kind != "late", onTap: () => setState(() => _kind = "close")),
         if (bankNeedsReconnect) ...[
           const SizedBox(height: 8),
           const ChargeStatusLine(message: bankReconnectMessage),

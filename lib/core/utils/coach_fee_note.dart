@@ -69,10 +69,29 @@ String coachFeeNote({
     }
     return "No fee for $who.";
   }
+  final processing = fee["processing"] == true || fee["disposition"] == "processing";
+  final onBalance = fee["balanceRecorded"] == true || fee["disposition"] == "balance";
+  final charged = fee["charged"] == true && !processing;
+  final name = switch (kind) {
+    "noshow" => "no-show fee",
+    "close" => "short-notice fee",
+    "late" => "late cancellation fee",
+    _ => status == "no-show" ? "no-show fee" : "late cancellation fee",
+  };
+  final back = (status == "no-show" || kind == "noshow") ? "" : " The session is back on their plan.";
+  if (processing) {
+    return "A $amount $name is processing from the bank for $who.$back";
+  }
+  if (onBalance) {
+    return "A $amount $name was added to the balance for $who because the charge didn't go through.$back";
+  }
+  if (charged) {
+    return "A $amount $name was charged for $who.$back";
+  }
   if (status == "no-show" || kind == "noshow") {
     return "A $amount no-show fee was added for $who.";
   }
-  return "A $amount late fee was added for $who. The session is back on their plan.";
+  return "A $amount $name was added for $who.$back";
 }
 
 /// Short note under an attendance mark. Black, gray, and white, with the

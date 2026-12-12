@@ -83,6 +83,7 @@ serve(async (req) => {
         location_name: String(locationName ?? ""),
         unit_price_cents: String(bill.sessionCents),
         balance_cents: String(bill.balanceCents),
+        credit_cents: String(bill.creditCents || 0),
       },
     });
 

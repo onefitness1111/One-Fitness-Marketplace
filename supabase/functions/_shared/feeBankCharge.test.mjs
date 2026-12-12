@@ -186,16 +186,22 @@ test("fee charges are settled by the webhook and are not collected automatically
   const applyGrant = webhook.indexOf("await applyPlanGrant");
   assert.ok(processing > 0 && processing < applyGrant);
   assert.match(webhook, /onStaffFeeBankEvent\(admin, event.type, pi\)/);
+  const sessionFee = read("./sessionFee.ts");
+  assert.match(sessionFee, /legacyChargeMethod/);
+  assert.match(sessionFee, /bankPaymentIntentFields/);
+  assert.match(sessionFee, /noteStaffBankFeePending/);
+  const processingReturn = sessionFee.indexOf('disposition: "processing"');
+  const unpaid = sessionFee.indexOf('rpc("record_unpaid_fee"');
+  assert.ok(processingReturn > 0 && unpaid > processingReturn);
   for (const file of [
     "./sessionFee.ts",
     "../charge-late-cancellation/index.ts",
     "../charge-attendance-fee/index.ts",
     "../auto-noshow-48h/index.ts",
+    "../collect-balance/index.ts",
   ]) {
     const src = read(file);
-    assert.equal(src.includes("us_bank_account"), false, file);
-    assert.equal(src.includes("feeBankCharge"), false, file);
-    assert.equal(src.includes("staff_fee"), false, file);
+    assert.equal(src.includes("primary_trainer_id"), false, file);
   }
   assert.match(migration, /revoke all on table public\.fee_bank_charges from public, anon, authenticated/);
   assert.match(migration, /revoke maintain on table public\.fee_bank_charges from public, anon, authenticated/);

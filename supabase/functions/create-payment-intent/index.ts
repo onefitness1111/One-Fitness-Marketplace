@@ -30,6 +30,7 @@ import { discountCents as couponDiscountCents, firstChargePlanCents, firstCharge
 import { customPriceMetadata } from "../_shared/membershipPrice.mjs";
 import { stripeCouponDuration } from "../_shared/couponDuration.mjs";
 import { duplicateProcessingMessage, processingPlanPayment } from "../_shared/bankPaymentGrant.mjs";
+import { purchaseCredit } from "../_shared/accountCredit.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -183,7 +184,7 @@ serve(async (req) => {
     const feeCents = calculateFeeCents(priceCents, feeConfig);
 
     const { data: clientRow } = await admin.from("clients")
-      .select("stripe_customer_id, redeem_points_next_renewal, referred_by_trainer_id, billing_anchor_day, membership_plan_id, plans, session_count_override, session_count_override_month")
+      .select("stripe_customer_id, balance_cents, redeem_points_next_renewal, referred_by_trainer_id, billing_anchor_day, membership_plan_id, plans, session_count_override, session_count_override_month")
       .eq("profile_id", buyerId).maybeSingle();
 
     let referralSurchargeCents = 0;
@@ -293,7 +294,11 @@ serve(async (req) => {
       if (offer === "discount") discountCents = renewalDiscountCents(priceCents, renewalConfig.percent);
       renewalOfferName = offer;
       renewalKey = renewalIdempotencyKey(buyerId, planId, renewalStart, offer);
-      const expectedAmount = Math.max(0, priceCents - discountCents) + feeCents + referralSurchargeCents;
+      const expectedAmount = purchaseCredit({
+        balanceCents: Number(clientRow?.balance_cents ?? 0),
+        goodsCents: Math.max(0, priceCents - discountCents),
+        feeCents: feeCents + referralSurchargeCents,
+      }).chargeCents;
 
       const { data: started } = await admin.from("package_renewal_charges")
         .select("payment_intent_id, attempt")
@@ -538,7 +543,13 @@ serve(async (req) => {
       }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
     }
 
-    amountCents = Math.max(0, priceCents - discountCents) + feeCents + referralSurchargeCents;
+    const priced = purchaseCredit({
+      balanceCents: Number(clientRow?.balance_cents ?? 0),
+      goodsCents: Math.max(0, priceCents - discountCents),
+      feeCents: feeCents + referralSurchargeCents,
+    });
+    amountCents = priced.chargeCents;
+    if (priced.creditCents > 0) metadata.credit_cents = String(priced.creditCents);
     const intent = await stripe.paymentIntents.create({
       amount: amountCents,
       currency: "usd",

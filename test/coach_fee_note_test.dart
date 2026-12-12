@@ -25,7 +25,23 @@ void main() {
         status: "late-cancel",
         fee: {"feeCents": 1500, "kind": "late"},
       ),
-      allOf(contains("\$15.00"), contains("Alex"), contains("back on their plan")),
+      "A \$15.00 late cancellation fee was added for Alex. The session is back on their plan.",
+    );
+    expect(
+      coachFacingFeeNote(
+        clientName: "Alex Morgan",
+        status: "late-cancel",
+        fee: {"feeCents": 2500, "kind": "close", "processing": true, "charged": true},
+      ),
+      contains("short-notice fee is processing from the bank"),
+    );
+    expect(
+      coachFacingFeeNote(
+        clientName: "Alex Morgan",
+        status: "no-show",
+        fee: {"feeCents": 2500, "kind": "noshow", "balanceRecorded": true, "charged": false},
+      ),
+      "A \$25.00 no-show fee was added to the balance for Alex because the charge didn't go through.",
     );
     expect(
       coachFacingFeeNote(

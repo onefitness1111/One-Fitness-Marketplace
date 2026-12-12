@@ -10,8 +10,10 @@
 //
 // The database decides what is due (auto_noshow_due), marks it
 // (auto_noshow_mark, which never changes an existing mark), and locks in the
-// one fee (claim_session_fee) before any card is tried. collectSessionFee is
-// the same code a coach's mark uses: card first, then the unpaid balance.
+// one fee (claim_session_fee) before any payment is tried. collectSessionFee
+// is the same code a coach's mark uses: a saved card first, otherwise a
+// saved US bank account, and the balance only when that charge does not go
+// through. A bank debit that is still processing is not put on the balance.
 //
 // Deployed --no-verify-jwt (cron carries no user session) and gated by the
 // timer's x-cron-secret (Vault secret via cron_vault_secret()).
@@ -33,6 +35,7 @@ serve(async (req) => {
 
     let marked = 0;
     let charged = 0;
+    let processing = 0;
     let onBalance = 0;
     for (const row of (due ?? []) as { booking_id: string }[]) {
       const bookingId = String(row.booking_id ?? "");
@@ -44,15 +47,16 @@ serve(async (req) => {
         if (mark?.marked === true) marked++;
 
         const result = await collectSessionFee(admin, bookingId, "attendance", false);
-        if (result.charged === true) charged++;
+        if (result.processing === true) processing++;
+        else if (result.charged === true) charged++;
         else if (result.balanceRecorded === true) onBalance++;
       } catch (e) {
         console.error(`auto-noshow-48h: booking ${bookingId} failed:`, e instanceof Error ? e.message : String(e));
       }
     }
 
-    console.log(`auto-noshow-48h: ${due?.length ?? 0} due, ${marked} marked, ${charged} charged, ${onBalance} on balance`);
-    return new Response(JSON.stringify({ ok: true, due: due?.length ?? 0, marked, charged, onBalance }), {
+    console.log(`auto-noshow-48h: ${due?.length ?? 0} due, ${marked} marked, ${charged} charged, ${processing} processing, ${onBalance} on balance`);
+    return new Response(JSON.stringify({ ok: true, due: due?.length ?? 0, marked, charged, processing, onBalance }), {
       headers: { "Content-Type": "application/json" },
     });
   } catch (e) {

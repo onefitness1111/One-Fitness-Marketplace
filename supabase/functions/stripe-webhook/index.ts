@@ -49,6 +49,9 @@ import {
 } from "../_shared/bankPaymentGrant.mjs";
 import { isStaffFeeMetadata } from "../_shared/feeBankCharge.mjs";
 import { onStaffFeeBankEvent } from "../_shared/staffFeeCharge.ts";
+import { isBalancePayment } from "../_shared/balancePayment.mjs";
+import { creditBalancePayment, failBalanceCollection } from "../_shared/balanceCollection.ts";
+import { applyRenewalCredit, releaseRenewalCredit } from "../_shared/renewalCredit.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -414,6 +417,10 @@ async function revokeProcessingGrant(paymentIntentId: string): Promise<void> {
 async function handleBankLifecycleEvent(event: Stripe.Event): Promise<void> {
   if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
     const pi = event.data.object as Stripe.PaymentIntent;
+    if (isBalancePayment(pi.metadata)) {
+      await failBalanceCollection(admin, pi.id);
+      return;
+    }
     if (isStaffFeeMetadata(pi.metadata)) {
       await onStaffFeeBankEvent(admin, event.type, pi);
       return;
@@ -429,6 +436,7 @@ async function handleBankLifecycleEvent(event: Stripe.Event): Promise<void> {
   }
   if (event.type !== "payment_intent.processing") return;
   const pi = event.data.object as Stripe.PaymentIntent;
+  if (isBalancePayment(pi.metadata)) return;
   if (isStaffFeeMetadata(pi.metadata)) {
     // Pending fee. Do not grant a plan and do not treat this as a decline.
     await onStaffFeeBankEvent(admin, event.type, pi);
@@ -559,24 +567,10 @@ serve(async (req) => {
       // A client paying off what they owe (late-cancel / no-show fees that
       // couldn't be collected): credit the balance by what was paid, record it,
       // and stop. The booking block lifts once the balance is no longer negative.
-      if (meta.kind === "balance_payment" && meta.profile_id) {
-        const { data: newBalance } = await admin.rpc("adjust_client_balance", {
-          p_client: meta.profile_id,
-          p_delta: amountTotal,
-        });
-        const { data: payer } = await admin.from("profiles").select("name").eq("id", meta.profile_id).maybeSingle();
-        await admin.from("charges").insert({
-          client_id: meta.profile_id,
-          client_name: payer?.name ?? "",
-          type: "purchase",
-          date: new Date().toISOString().slice(0, 10),
-          at: new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
-          amount: amountTotal / 100,
-          category: "Balance payment",
-          description: "Paid outstanding balance",
-          stripe_payment_intent_id: paymentIntentId,
-        });
-        console.log(`stripe-webhook: balance payment ${amountTotal}c from ${meta.profile_id}, balance now ${newBalance}`);
+      if (isBalancePayment(meta) && event.type === "payment_intent.succeeded") {
+        const pi = event.data.object as Stripe.PaymentIntent;
+        const settled = await creditBalancePayment(admin, pi);
+        console.log(`stripe-webhook: balance payment ${settled?.amountCents ?? 0}c from ${settled?.clientId ?? ""}, balance now ${settled?.balanceCents}`);
         return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
       }
 
@@ -745,6 +739,17 @@ serve(async (req) => {
         }
         const { error: chargeErr } = await admin.from("charges").insert(chargeRows);
         if (chargeErr) throw chargeErr;
+
+        const purchaseCredit = parseInt(meta.credit_cents || "0", 10) || 0;
+        if (sessionMode !== "subscription" && purchaseCredit > 0 && paymentIntentId) {
+          const { error: creditErr } = await admin.rpc("apply_account_credit", {
+            p_client: profileId,
+            p_max_cents: purchaseCredit,
+            p_source: `purchase:${paymentIntentId}`,
+            p_note: "Account credit applied to purchase",
+          });
+          if (creditErr) throw new Error(creditErr.message);
+        }
 
         console.log(granted.alreadyGranted
           ? `stripe-webhook: recorded payment ${paymentIntentId} for plan ${planId} without changing sessions`
@@ -1027,6 +1032,13 @@ serve(async (req) => {
           }
         }
       }
+    } else if (event.type === "invoice.voided") {
+      const invoice = event.data.object as Stripe.Invoice;
+      try {
+        await releaseRenewalCredit(admin, invoice);
+      } catch (creditErr) {
+        console.error("stripe-webhook: couldn't return renewal credit:", creditErr instanceof Error ? creditErr.message : String(creditErr));
+      }
     } else if (event.type === "invoice.created") {
       // Notifications spec — "Invoice generated". Requires "invoice.created"
       // to actually be added to this webhook's subscribed events in the
@@ -1034,6 +1046,13 @@ serve(async (req) => {
       // delivers event types a webhook endpoint is explicitly subscribed
       // to, so this branch is inert (never invoked) until that's done.
       const invoice = event.data.object as Stripe.Invoice;
+      let renewalCreditApplied = 0;
+      try {
+        renewalCreditApplied = await applyRenewalCredit(admin, stripe, invoice);
+      } catch (creditErr) {
+        console.error("stripe-webhook: renewal credit failed:", creditErr instanceof Error ? creditErr.message : String(creditErr));
+        throw creditErr;
+      }
       // Either API shape: invoice.subscription or invoice.parent.subscription_details.
       const subscriptionId = subscriptionIdFromInvoice(invoice);
       const agreedOnInvoice = customPriceFields(subscriptionMetadataFromInvoice(invoice));
@@ -1056,12 +1075,13 @@ serve(async (req) => {
           const { data: profile } = await admin.from("profiles").select("name, email").eq("id", clientRow.profile_id).maybeSingle();
           if (profile?.email) {
             const dueDate = invoice.due_date ? new Date(invoice.due_date * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null;
+            const invoiceCents = Math.max(0, (invoice.amount_due ?? 0) - renewalCreditApplied);
             try {
               await sendEmail(
                 profile.email,
                 "A new invoice is ready",
                 `Hi ${profile.name || "there"},\n\n` +
-                  `A new invoice for $${((invoice.amount_due ?? 0) / 100).toFixed(2)} has been generated${dueDate ? `, due ${dueDate}` : ""}.` +
+                  `A new invoice for $${(invoiceCents / 100).toFixed(2)} has been generated${dueDate ? `, due ${dueDate}` : ""}.` +
                   `${invoice.hosted_invoice_url ? `\n\nView it here: ${invoice.hosted_invoice_url}` : ""}` +
                   `\n\n${EMAIL_SIGNOFF}`,
               );

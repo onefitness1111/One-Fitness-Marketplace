@@ -555,14 +555,20 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                             final coachName = coaches.isEmpty ? "Your coach" : coaches.first.displayTitle;
                             marked.then((fee) {
                               _rememberFeeNote(b.id, opt.key, client.name, fee);
-                              if (fee?["balanceRecorded"] == true) return;
+                              if (fee?["balanceRecorded"] == true && fee?["processing"] != true) return;
                               // The amount the server actually took. A late cancel before
                               // the start can be $0, $15, or $25.
                               final cents = attendanceFeeCents(fee);
                               notifyPush(
                                 profileId: b.clientId,
                                 title: opt.key == "no-show" ? "No-show fee" : "Session updated",
-                                body: attendanceMarkedNotice(coachName: coachName, status: opt.key, cents: cents),
+                                body: attendanceMarkedNotice(
+                                  coachName: coachName,
+                                  status: opt.key,
+                                  cents: cents,
+                                  processing: fee?["processing"] == true,
+                                  serverMessage: fee?["clientMessage"]?.toString(),
+                                ),
                                 sms: true,
                                 data: notificationFields(opt.key == "no-show" ? "no-show" : "session-updated", {
                                   "booking_id": b.id,

@@ -20,9 +20,10 @@ test("the price comes only from the settings entry", () => {
 
 test("a single-session charge adds the outstanding balance", () => {
   const bill = singleSessionTotal(4000, -2500);
-  assert.deepEqual(bill, { sessionCents: 4000, balanceCents: 2500, totalCents: 6500 });
+  assert.deepEqual(bill, { sessionCents: 4000, balanceCents: 2500, creditCents: 0, totalCents: 6500 });
   assert.equal(singleSessionBreakdown(bill), "Session $40.00 + balance $25.00 = total $65.00");
-  assert.deepEqual(singleSessionTotal(4000, 0), { sessionCents: 4000, balanceCents: 0, totalCents: 4000 });
+  assert.deepEqual(singleSessionTotal(4000, 0), { sessionCents: 4000, balanceCents: 0, creditCents: 0, totalCents: 4000 });
+  assert.deepEqual(singleSessionTotal(4000, 500), { sessionCents: 4000, balanceCents: 0, creditCents: 500, totalCents: 3500 });
   assert.equal(singleSessionBreakdown(singleSessionTotal(4000, 500)), "");
   assert.deepEqual(afterSingleSessionPayment(true), { settleBalance: true, refundWholeCharge: false });
   assert.deepEqual(afterSingleSessionPayment(false), { settleBalance: false, refundWholeCharge: true });

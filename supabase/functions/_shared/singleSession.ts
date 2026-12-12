@@ -272,6 +272,16 @@ export async function fulfillSingleSessionPayment(opts: {
       slot: slot.slot,
       description: `Single Session — ${sessionTypeLabel(meta.session_type)}`,
     });
+    const creditCents = Math.round(Number(meta.credit_cents || 0));
+    if (creditCents > 0) {
+      const { error: creditErr } = await admin.rpc("apply_account_credit", {
+        p_client: meta.profile_id,
+        p_max_cents: creditCents,
+        p_source: `purchase:${pi.id}`,
+        p_note: "Account credit applied to a single session",
+      });
+      if (creditErr) throw new Error(creditErr.message);
+    }
     if (balanceCents > 0) {
       await settleIncludedBalance(admin, {
         clientId: meta.profile_id,

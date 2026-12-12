@@ -12,12 +12,25 @@ export function money(cents) {
   return `$${(n / 100).toFixed(2)}`;
 }
 
+import { purchaseCredit } from "./accountCredit.mjs";
+
 // One card charge: the session price plus whatever they already owe.
-// A negative balance is included. A credit (positive balance) is not.
+// A negative balance is included. A credit (positive balance) reduces the
+// session price. The two cannot apply at once.
 export function singleSessionTotal(sessionCents, balanceCents) {
   const session = Math.max(0, Math.round(Number(sessionCents) || 0));
-  const balance = Number(balanceCents) < 0 ? -Math.round(Number(balanceCents)) : 0;
-  return { sessionCents: session, balanceCents: balance, totalCents: session + balance };
+  const raw = Math.round(Number(balanceCents) || 0);
+  const owed = raw < 0 ? -raw : 0;
+  if (owed > 0) {
+    return { sessionCents: session, balanceCents: owed, creditCents: 0, totalCents: session + owed };
+  }
+  const priced = purchaseCredit({ balanceCents: raw > 0 ? raw : 0, goodsCents: session, feeCents: 0 });
+  return {
+    sessionCents: session,
+    balanceCents: 0,
+    creditCents: priced.creditCents,
+    totalCents: priced.chargeCents,
+  };
 }
 
 export function singleSessionBreakdown(bill) {
