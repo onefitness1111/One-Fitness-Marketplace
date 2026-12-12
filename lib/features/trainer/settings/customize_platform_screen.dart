@@ -43,7 +43,7 @@ const _tabs = [
 ];
 
 const _sessionTypeOptions = [
-  ("semi-private", "Semi-Private"),
+  ("semi-private", "Semi-Private Coaching"),
   ("one-on-one", "One-on-One"),
   ("large-group", "Large Group"),
 ];

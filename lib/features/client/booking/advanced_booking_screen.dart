@@ -565,7 +565,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
                 ? [
                     HintBox(
                       text:
-                          "No ${sessionTypeLabel(_sessionType!).toLowerCase()} sessions are set up yet.",
+                          "No ${sessionTypeInSentence(_sessionType!)} sessions are set up yet.",
                     ),
                   ]
                 : options

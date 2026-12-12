@@ -106,7 +106,7 @@ void main() {
     ));
 
     expect(find.text("This will cancel 1 session"), findsOneWidget);
-    expect(find.textContaining("Semi-Private"), findsOneWidget);
+    expect(find.textContaining("Semi-Private Coaching"), findsOneWidget);
     expect(find.textContaining("2 clients"), findsOneWidget);
     expect(find.text("Save and cancel 1 session"), findsOneWidget);
 

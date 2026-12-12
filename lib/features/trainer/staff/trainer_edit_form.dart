@@ -562,7 +562,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
               Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
-                  "Hike and Outdoor HIIT are large group sessions — their availability is set separately below and does not use Semi-Private or One-on-One.",
+                  "Hike and Outdoor HIIT are large group sessions — their availability is set separately below and does not use ${sessionTypeLabel("semi-private")} or One-on-One.",
                   style: TextStyle(
                     fontSize: 11,
                     color: AppColors.mute,
@@ -723,7 +723,7 @@ class _TrainerEditFormState extends State<TrainerEditForm> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                "Hike and Outdoor HIIT are large group sessions — 1 hour, capacity 15, starting on the hour every hour with a 15-minute buffer before and after. Not bookable as Semi-Private or One-on-One.",
+                "Hike and Outdoor HIIT are large group sessions — 1 hour, capacity 15, starting on the hour every hour with a 15-minute buffer before and after. Not bookable as ${sessionTypeLabel("semi-private")} or One-on-One.",
                 style: TextStyle(
                   fontSize: 12,
                   color: AppColors.mute,

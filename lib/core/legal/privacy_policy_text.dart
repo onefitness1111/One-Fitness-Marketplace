@@ -14,7 +14,7 @@ const String kPrivacyPolicyEffectiveDate = "4 December 2026";
 
 const String kPrivacyPolicy = """
 One Fitness Workout d/b/a ONE Fitness Marketplace ("ONE Fitness," "we,"
-"us") provides personal training, semi-private training, workout programming
+"us") provides personal training, Semi-Private Coaching, workout programming
 and nutrition programming in the Los Angeles area. This Privacy Policy
 explains what information we collect, how we use it, and your choices. By
 using our website, booking services or opting in to text messages, you agree

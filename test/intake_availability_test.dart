@@ -129,6 +129,13 @@ void main() {
       );
       expect(typeDisciplineLine("intake", ""), "Intake");
       expect(typeDisciplineLine("intake", null), "Intake");
+      expect(sessionTypeLabel("semi-private"), "Semi-Private Coaching");
+      expect(sessionTypeLabel("one-on-one"), "One-on-One");
+      expect(disciplineLabel("personal-training"), "Personal Training");
+      expect(typeDisciplineLine("semi-private", "personal-training"), "Semi-Private Coaching");
+      expect(typeDisciplineLine("semi-private", "personal training"), "Semi-Private Coaching");
+      expect(typeDisciplineLine("semi-private", "boxing"), "Semi-Private Coaching · Boxing");
+      expect(typeDisciplineLine("one-on-one", "personal-training"), "One-on-One · Personal Training");
       expect(disciplineCoachLine("", "Coach Chris"), "Coach Chris");
     });
   });
@@ -178,7 +185,7 @@ void main() {
       expect(find.text("Intake Call"), findsNothing);
       expect(find.text("Intake In-Person"), findsNothing);
       expect(find.text("Intake"), findsOneWidget);
-      expect(find.text("Semi-Private"), findsOneWidget);
+      expect(find.text("Semi-Private Coaching"), findsOneWidget);
     });
   });
 
