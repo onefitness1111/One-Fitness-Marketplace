@@ -24,6 +24,7 @@ class BalanceCard extends ConsumerStatefulWidget {
     required this.clientId,
     this.editable = false,
     this.canPay = true,
+    this.canCollect = false,
     this.initialCents,
     this.previewBreakdown,
   });
@@ -33,6 +34,9 @@ class BalanceCard extends ConsumerStatefulWidget {
 
   /// The client's own profile. A coach looking at the amount cannot pay it.
   final bool canPay;
+
+  /// Owner only. Charges the amount already owed to the card or bank on file.
+  final bool canCollect;
 
   /// When set, the card skips the network load. Used by widget tests.
   final int? initialCents;
@@ -76,11 +80,55 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (result.error != null) {
+    if (result.bankProcessing) {
+      _toast(result.receipt ?? "Bank payment processing, usually 3 to 5 business days");
+      await _load();
+    } else if (result.error != null) {
       _toast(result.error!);
     } else if (!result.cancelled) {
       _toast("Payment received. You can book again.");
       await _load();
+    }
+  }
+
+  Future<void> _collect() async {
+    final cents = _cents;
+    if (cents == null || cents >= 0 || _busy) return;
+    final owed = "\$${(-cents / 100).toStringAsFixed(2)}";
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Collect balance"),
+        content: Text("Charge $owed to the card or bank already on file?"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("Charge")),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await SupabaseService.collectClientBalance(widget.clientId);
+      if (!mounted) return;
+      if (result["processing"] == true || result["pending"] == true) {
+        _toast(result["message"]?.toString() ?? "Bank payment processing, usually 3 to 5 business days");
+      } else if (result["error"] != null) {
+        _toast(result["error"].toString());
+      } else if (result["paid"] == true) {
+        final fresh = (result["balanceCents"] as num?)?.toInt();
+        if (fresh != null) {
+          setState(() => _cents = fresh);
+        } else {
+          await _load();
+        }
+        _toast(result["message"]?.toString() ?? "Charged $owed.");
+      }
+    } catch (e) {
+      final text = e.toString().replaceFirst("Exception: ", "");
+      if (mounted) _toast(text.contains("@") ? "The charge didn't go through." : text);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -144,7 +192,10 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
           children: [
             Expanded(
               child: InkWell(
@@ -217,6 +268,16 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
                 onPressed: _busy ? null : _pay,
                 child: Text(_busy ? "…" : "Pay now"),
               ),
+          ],
+            ),
+            if (owes && widget.canCollect) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key("collect-balance"),
+                onPressed: _busy ? null : _collect,
+                child: const Text("Collect balance"),
+              ),
+            ],
           ],
         ),
       ),

@@ -85,7 +85,7 @@ export async function noteStaffBankFeePending(admin: Admin, spec: {
     admin,
     spec.clientId,
     "Bank payment processing",
-    staffFeeProcessingClientBody(spec.kind),
+    staffFeeProcessingClientBody(spec.kind, spec.amountCents),
     false,
     { type: "fee-processing", client_id: spec.clientId, kind: spec.kind },
   );
@@ -99,8 +99,18 @@ export async function settleStaffBankFee(admin: Admin, spec: {
   amountCents: number;
   paymentMethodId: string | null;
   ledgerId: string | null;
+  chargeId?: string | null;
   createdBy: string | null;
 }, action: "paid" | "failed") {
+  // A session fee already has its charges row. Put the PaymentIntent on
+  // that row first so the bank settlement does not insert a second one.
+  if (action === "paid" && spec.chargeId) {
+    const { error: chargeErr } = await admin.from("charges").update({
+      stripe_payment_intent_id: spec.paymentIntentId,
+      payment_method_id: spec.paymentMethodId,
+    }).eq("id", spec.chargeId);
+    if (chargeErr) throw new Error(chargeErr.message);
+  }
   const { data, error } = await admin.rpc("complete_staff_bank_fee", {
     p_intent: spec.paymentIntentId,
     p_status: action === "paid" ? "succeeded" : "failed",
@@ -127,7 +137,7 @@ export async function settleStaffBankFee(admin: Admin, spec: {
       admin,
       spec.clientId,
       "Fee charged",
-      staffFeePaidClientBody(spec.kind),
+      staffFeePaidClientBody(spec.kind, spec.amountCents),
       false,
       { type: "fee-charged", client_id: spec.clientId, kind: spec.kind },
     );

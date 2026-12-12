@@ -1112,7 +1112,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                       // then $0. A freeze is decided there.
                                       _rememberFeeNote(b.id, next, attendee.name, fee);
                                       final cents = attendanceFeeCents(fee);
-                                      final onBalance = fee?["balanceRecorded"] == true;
+                                      final onBalance = fee?["balanceRecorded"] == true && fee?["processing"] != true;
                                       final coachBody = _feeNotes[b.id] ??
                                           coachFacingFeeNote(clientName: attendee.name, status: next, fee: fee) ??
                                           "Session updated.";
@@ -1134,7 +1134,13 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                         clientId: b.clientId,
                                         coachId: b.trainerId,
                                         clientTitle: next == "no-show" ? "No-show fee" : "Session updated",
-                                        clientBody: attendanceMarkedNotice(coachName: coachName, status: next!, cents: cents),
+                                        clientBody: attendanceMarkedNotice(
+                                          coachName: coachName,
+                                          status: next!,
+                                          cents: cents,
+                                          processing: fee?["processing"] == true,
+                                          serverMessage: fee?["clientMessage"]?.toString(),
+                                        ),
                                         coachTitle: "Session updated",
                                         coachBody: coachBody,
                                         clientData: notificationFields(next == "no-show" ? "no-show" : "session-updated", {

@@ -3,8 +3,9 @@
 // A bank debit stays "processing" for a few business days. That is pending,
 // not a decline and not money already collected. The webhook settles it
 // when Stripe later sends payment_intent.succeeded or
-// payment_intent.payment_failed. Automatic late-cancel and no-show fees
-// do not use this module.
+// payment_intent.payment_failed. A session fee charged to a saved bank
+// uses the same ledger. The amount comes from the PaymentIntent when the
+// charge recorded it, so a saved fee setting is not forced back to $15/$25.
 
 export const STAFF_FEE_CENTS = { late: 1500, close: 2500, noshow: 2500 };
 
@@ -282,7 +283,17 @@ export function shouldCancelBankIntent(interpretation) {
   return interpretation === "failed" || interpretation === "reconnect";
 }
 
-export function staffFeeMetadata({ clientId, kind, ledgerId, createdBy, paymentMethodId }) {
+export function staffFeeMetadata({
+  clientId,
+  kind,
+  ledgerId,
+  createdBy,
+  paymentMethodId,
+  amountCents,
+  chargeId,
+  bookingId,
+}) {
+  const amount = Number(amountCents);
   return {
     client_id: String(clientId || ""),
     fee_kind: String(kind || ""),
@@ -290,6 +301,9 @@ export function staffFeeMetadata({ clientId, kind, ledgerId, createdBy, paymentM
     ledger_id: ledgerId ? String(ledgerId) : "",
     created_by: createdBy ? String(createdBy) : "",
     payment_method_id: paymentMethodId ? String(paymentMethodId) : "",
+    ...(Number.isInteger(amount) && amount > 0 ? { amount_cents: String(amount) } : {}),
+    ...(isUuid(chargeId) ? { charge_id: String(chargeId) } : {}),
+    ...(isUuid(bookingId) ? { booking_id: String(bookingId) } : {}),
   };
 }
 
@@ -302,6 +316,11 @@ export function isStaffFeeMetadata(meta) {
 
 export function staffFeeLedgerId(meta) {
   const id = String(meta?.ledger_id || "").trim();
+  return isUuid(id) ? id : null;
+}
+
+export function staffFeeChargeId(meta) {
+  const id = String(meta?.charge_id || "").trim();
   return isUuid(id) ? id : null;
 }
 
@@ -321,7 +340,8 @@ export function staffFeeSpec(pi) {
   if (String(meta.staff_fee || "") !== "1") return null;
   if (!isStaffFeeMetadata(meta)) return { error: "fee" };
   const kind = String(meta.fee_kind);
-  const expected = STAFF_FEE_CENTS[kind];
+  const recorded = Number(meta.amount_cents);
+  const expected = Number.isInteger(recorded) && recorded > 0 ? recorded : STAFF_FEE_CENTS[kind];
   if (Number(pi.amount) !== expected) return { error: "amount" };
   const paymentIntentId = String(pi.id || "").trim();
   if (!paymentIntentId) return { error: "intent" };
@@ -332,6 +352,7 @@ export function staffFeeSpec(pi) {
     amountCents: expected,
     paymentMethodId: paymentMethodIdOf(pi),
     ledgerId: staffFeeLedgerId(meta),
+    chargeId: staffFeeChargeId(meta),
     createdBy: isUuid(meta.created_by) ? String(meta.created_by) : null,
   };
 }
@@ -354,14 +375,20 @@ export function dollarsFromCents(cents) {
   return `$${(Number(cents) / 100).toFixed(2)}`;
 }
 
-export function staffFeeProcessingClientBody(kind) {
+export function staffFeeProcessingClientBody(kind, amountCents) {
   const label = STAFF_FEE_LABELS[kind] || "Fee";
-  return `A ${dollarsFromCents(STAFF_FEE_CENTS[kind] || 0)} ${label.toLowerCase()} was sent to your bank account. ${BANK_PROCESSING_OWNER_MESSAGE}.`;
+  const cents = Number.isInteger(Number(amountCents)) && Number(amountCents) > 0
+    ? Number(amountCents)
+    : (STAFF_FEE_CENTS[kind] || 0);
+  return `A ${dollarsFromCents(cents)} ${label.toLowerCase()} was sent to your bank account. ${BANK_PROCESSING_OWNER_MESSAGE}.`;
 }
 
-export function staffFeePaidClientBody(kind) {
+export function staffFeePaidClientBody(kind, amountCents) {
   const label = STAFF_FEE_LABELS[kind] || "Fee";
-  return `A ${dollarsFromCents(STAFF_FEE_CENTS[kind] || 0)} ${label.toLowerCase()} was charged to your bank account.`;
+  const cents = Number.isInteger(Number(amountCents)) && Number(amountCents) > 0
+    ? Number(amountCents)
+    : (STAFF_FEE_CENTS[kind] || 0);
+  return `A ${dollarsFromCents(cents)} ${label.toLowerCase()} was charged to your bank account.`;
 }
 
 export function outstandingBalanceBody(balanceCents) {

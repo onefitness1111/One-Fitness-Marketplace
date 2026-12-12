@@ -61,6 +61,10 @@ class _BalanceDueSheetState extends ConsumerState<_BalanceDueSheet> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (result.cancelled) return;
+    if (result.bankProcessing) {
+      setState(() => _error = result.receipt ?? "Bank payment processing, usually 3 to 5 business days");
+      return;
+    }
     if (!result.ok) {
       setState(() => _error = result.error ?? "The payment didn't go through.");
       return;

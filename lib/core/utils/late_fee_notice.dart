@@ -26,8 +26,16 @@ String attendanceMarkedNotice({
   required String status,
   required int cents,
   bool onBalance = false,
+  bool processing = false,
+  String? serverMessage,
 }) {
+  final server = serverMessage?.trim() ?? "";
+  if (server.isNotEmpty && !server.contains("@")) return server;
   final amount = "\$${(cents / 100).toStringAsFixed(2)}";
+  if (processing && cents > 0) {
+    final name = status == "no-show" ? "no-show fee" : "fee";
+    return "$coachName marked this session. A $amount $name is processing from the bank. Bank payment processing, usually 3 to 5 business days.";
+  }
   if (onBalance && cents > 0) {
     return "$coachName marked this session. You have an outstanding balance of $amount. Please pay your balance to book sessions.";
   }
@@ -48,11 +56,16 @@ String attendanceMarkedNotice({
 /// What to tell the client after a late cancellation, or null for nothing.
 String? lateFeeNotice(Map<String, dynamic>? res) {
   if (res == null || res["alreadyCharged"] == true) return null;
+  final server = res["clientMessage"]?.toString().trim() ?? "";
+  if (server.isNotEmpty && !server.contains("@")) return server;
   final cents = (res["feeCents"] as num?)?.toInt() ?? 0;
   if (cents <= 0) return null;
   final amount = "\$${(cents / 100).toStringAsFixed(2)}";
   final close = res["kind"] == "close";
   final what = close ? "$amount fee (cancelled within 4 hours)" : "$amount late-cancellation fee";
+  if (res["processing"] == true) {
+    return "$what is processing from the bank. Bank payment processing, usually 3 to 5 business days. Your session is back on your plan.";
+  }
   if (res["charged"] == true) {
     return "$what charged. Your session is back on your plan.";
   }
