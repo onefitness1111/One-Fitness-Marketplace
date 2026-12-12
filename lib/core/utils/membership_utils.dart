@@ -1,6 +1,7 @@
 import "../../data/models/booking.dart";
 import "../../data/models/client_info.dart";
 import "../../data/models/membership_plan.dart";
+import "../payments/cash_purchase.dart";
 import "date_utils.dart";
 import "membership_rollover.dart";
 
@@ -74,7 +75,8 @@ List<MembershipPlan> heldAccessPlans(ClientInfo info, List<MembershipPlan> allPl
       slotRows.every((e) => e.status != "active");
   final slotEnrolment = slotRows.where((e) => e.status == "active");
   final slotExpiry = slotEnrolment.isEmpty ? null : slotEnrolment.first.endsAt;
-  if (!slotEnded && (slotExpiry == null || today.compareTo(slotExpiry) <= 0)) {
+  final slotCashOpen = slotEnrolment.isEmpty || cashEnrollmentCovers(slotEnrolment.first, today);
+  if (!slotEnded && slotCashOpen && (slotExpiry == null || today.compareTo(slotExpiry) <= 0)) {
     add(info.membershipPlanId);
   }
 
@@ -82,7 +84,7 @@ List<MembershipPlan> heldAccessPlans(ClientInfo info, List<MembershipPlan> allPl
   // the period they already paid for runs out (endsAt) — after that it's
   // spent, and only whatever rolled over lives on under the new plan.
   final enrolled = [
-    ...info.plans.where((e) => e.status == "active" && (e.endsAt == null || today.compareTo(e.endsAt!) <= 0)),
+    ...info.plans.where((e) => e.status == "active" && cashEnrollmentCovers(e, today) && (e.endsAt == null || today.compareTo(e.endsAt!) <= 0)),
   ]..sort((a, b) => a.startDate.compareTo(b.startDate));
   for (final e in enrolled) {
     add(e.planId);

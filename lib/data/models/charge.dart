@@ -17,6 +17,8 @@ class Charge {
     this.trainerName,
     this.waivedAt,
     this.stripePaymentIntentId,
+    this.paymentMethod,
+    this.recordedBy,
   });
 
   final String id;
@@ -37,4 +39,10 @@ class Charge {
   /// Stripe PaymentIntent id when a card was charged for this row.
   /// Null when the fee was only written to the ledger.
   final String? stripePaymentIntentId;
+
+  /// card, bank, cash, or comp. Null on rows written before this was stored.
+  final String? paymentMethod;
+
+  /// Staff user id who recorded a cash payment. Not a contact detail.
+  final String? recordedBy;
 }

@@ -38,6 +38,7 @@ import {
 } from "../_shared/stripeSubscriptionRef.mjs";
 import { EMAIL_SIGNOFF } from "../_shared/businessName.mjs";
 import { customPriceFields } from "../_shared/membershipPrice.mjs";
+import { enrollmentPaidInCash } from "../_shared/cashPurchase.mjs";
 import {
   bankFailedNotice,
   bankProcessingNotice,
@@ -283,7 +284,9 @@ async function applyPlanGrant(opts: {
   const today = new Date().toISOString().slice(0, 10);
   const isMembership = plan?.kind === "membership";
   const slotPlanId: string | null = existing?.membership_plan_id ?? null;
-  let slotPaidInApp = slotCountsAsBankPaid(enrollments, slotPlanId);
+  // deno-lint-ignore no-explicit-any
+  const slotEntryForCash = enrollments.find((e: any) => e?.planId === slotPlanId && e?.status === "active");
+  let slotPaidInApp = slotCountsAsBankPaid(enrollments, slotPlanId) || enrollmentPaidInCash(slotEntryForCash, today);
   if (!slotPaidInApp && !isProgram && isMembership && slotPlanId && slotPlanId !== planId && !existing?.stripe_subscription_id) {
     // deno-lint-ignore no-explicit-any
     const slotEntry = enrollments.find((e: any) => e?.planId === slotPlanId && e?.status === "active");
@@ -687,6 +690,10 @@ serve(async (req) => {
         const at = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
         // deno-lint-ignore no-explicit-any
+        let tender = bankProcessing ? "bank" : "card";
+        if (!bankProcessing && event.type === "payment_intent.succeeded") {
+          if (await intentIsUsBank(event.data.object as Stripe.PaymentIntent)) tender = "bank";
+        }
         const chargeRows: Record<string, any>[] = [{
           client_id: profileId,
           client_name: profile?.name || "",
@@ -697,6 +704,7 @@ serve(async (req) => {
           plan_id: planId,
           plan_name: plan?.name || null,
           stripe_payment_intent_id: paymentIntentId,
+          payment_method: tender,
         }];
         if (feeCents > 0) {
           chargeRows.push({

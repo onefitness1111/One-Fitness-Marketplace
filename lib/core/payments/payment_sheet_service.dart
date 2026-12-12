@@ -58,7 +58,8 @@ class PaymentResult {
 ///
 /// Which tender types appear is decided per product type by the server (see
 /// create-payment-intent): memberships get card + ACH, packages additionally
-/// get Apple Pay. Cash is not a Stripe method and is handled separately.
+/// get Apple Pay. Cash is not a Stripe method. Purchase for client records
+/// it on its own, with no Payment Sheet and no charge.
 /// The Apple Pay merchant identifier this build is entitled to use, or ""
 /// when Apple Pay isn't set up.
 ///

@@ -2117,6 +2117,8 @@ class SupabaseService {
     trainerName: row["trainer_name"] as String?,
     waivedAt: _dateOnly(row["waived_at"] as String?),
     stripePaymentIntentId: _paymentIntentId(row["stripe_payment_intent_id"]),
+    paymentMethod: row["payment_method"] as String?,
+    recordedBy: row["recorded_by"] as String?,
   );
 
   /// Blank and non-string values mean no card charge was recorded.
@@ -2486,6 +2488,9 @@ class SupabaseService {
       heldUntil: p["heldUntil"] as String?,
       paymentIntentId: p["paymentIntentId"] as String?,
       bankPaymentStatus: p["bankPaymentStatus"] as String?,
+      paymentMethod: p["paymentMethod"] as String?,
+      renewalDueOn: p["renewalDueOn"] as String?,
+      cashReceiptKey: p["cashReceiptKey"] as String?,
     );
 
   /// Every entry of a `clients.plans` value, skipping anything malformed.
@@ -5611,8 +5616,10 @@ class SupabaseService {
   static Future<SingleSessionOutcome> confirmSingleSession(String paymentIntentId) async =>
       SingleSessionOutcome.fromJson(await _invokeFunction("confirm-single-session", {"paymentIntentId": paymentIntentId}));
 
-  /// Coach/owner booking a client who has no plan: [charge] true takes the
-  /// single-session price from the client's card on file, false books it free.
+  /// Coach/owner booking a client who has no plan.
+  ///
+  /// [charge] takes the price from the card on file. [cash] records that
+  /// price as cash and does not charge a card. Otherwise the session is free.
   static Future<SingleSessionOutcome> staffSingleSession({
     required String clientId,
     required bool charge,
@@ -5622,17 +5629,43 @@ class SupabaseService {
     required int slot,
     required String discipline,
     String? locationName,
+    bool cash = false,
+    int? amountCents,
+    String? idempotencyKey,
   }) async =>
       SingleSessionOutcome.fromJson(await _invokeFunction("staff-single-session", {
         "clientId": clientId,
-        "mode": charge ? "charge" : "free",
+        "mode": cash ? "cash" : (charge ? "charge" : "free"),
         "sessionType": sessionType,
         "trainerId": trainerId,
         "date": date,
         "slot": slot,
         "discipline": discipline,
         "locationName": locationName ?? "",
+        if (cash && amountCents != null) "amountCents": amountCents,
+        if (cash && idempotencyKey != null) "idempotencyKey": idempotencyKey,
       }));
+
+  /// Records cash for a plan. The server grants the plan and writes the ledger
+  /// row. Nothing is sent to Stripe.
+  static Future<Map<String, dynamic>> recordCashPurchase({
+    required String planId,
+    required String clientId,
+    required int amountCents,
+    required String idempotencyKey,
+    String? couponCode,
+    int? priceOverrideCents,
+    String? accessExpiresAt,
+  }) =>
+      _invokeFunction("record-cash-purchase", {
+        "planId": planId,
+        "clientId": clientId,
+        "amountCents": amountCents,
+        "idempotencyKey": idempotencyKey,
+        if (couponCode != null && couponCode.trim().isNotEmpty) "couponCode": couponCode.trim(),
+        if (priceOverrideCents != null) "priceOverrideCents": priceOverrideCents,
+        if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
+      });
 
   /// One booking by id (used to pick up the session the server just created).
   static Future<Booking?> loadBookingById(String id) async {

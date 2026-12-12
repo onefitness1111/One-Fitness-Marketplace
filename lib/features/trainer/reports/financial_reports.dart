@@ -1,10 +1,12 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/payments/cash_purchase.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/widgets/owner_password_dialog.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/report_utils.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/charge.dart";
 import "../../../data/models/membership_plan.dart";
 import "../../../data/models/report_range.dart";
 import "../../../data/providers/client_providers.dart";
@@ -12,6 +14,33 @@ import "../../../data/providers/trainer_providers.dart";
 import "../../../data/providers/coach_permissions_provider.dart";
 
 String _money(num v) => "\$${v.toStringAsFixed(2)}";
+
+List<Widget> _tenderRows(List<Charge> charges) {
+  final totals = tenderTotals(charges);
+  Widget row(String label, String value) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: AppCard(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
+      );
+  return [
+    if (totals.card != 0) row("Card", _money(totals.card)),
+    if (totals.bank != 0) row("Bank", _money(totals.bank)),
+    if (totals.cash != 0) row("Cash", _money(totals.cash)),
+    if (totals.freeCount > 0) row("Free", _money(totals.free)),
+  ];
+}
+
+String _tenderSuffix(Charge c) {
+  final name = tenderTitle(chargeTender(c));
+  return name.isEmpty ? "" : " · $name";
+}
 
 /// Mirrors FinancialReports.jsx's ItemizedSalesReport — every real charge
 /// in range, newest first, with a total row.
@@ -31,8 +60,8 @@ class ItemizedSalesReport extends ConsumerWidget {
           child: DownloadCsvButton(
             filename: "itemized-sales.csv",
             rows: [
-              ["Date", "Client", "Item", "Category", "Amount"],
-              for (final c in charges) [c.date, c.clientName, c.description ?? c.planName ?? "—", c.category ?? "", _money(c.amount ?? 0)],
+              ["Date", "Client", "Item", "Category", "Method", "Amount"],
+              for (final c in charges) [c.date, c.clientName, c.description ?? c.planName ?? "—", c.category ?? "", tenderTitle(chargeTender(c)), _money(c.amount ?? 0)],
             ],
           ),
         ),
@@ -44,7 +73,7 @@ class ItemizedSalesReport extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(c.clientName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                        Text("${c.description ?? c.planName ?? '—'} · ${c.category ?? ''} · ${c.date}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+                        Text("${c.description ?? c.planName ?? '—'}${_tenderSuffix(c)} · ${c.category ?? ''} · ${c.date}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
                       ],
                     ),
                   ),
@@ -56,6 +85,7 @@ class ItemizedSalesReport extends ConsumerWidget {
           borderColor: AppColors.goldDim,
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text("Total", style: TextStyle(fontWeight: FontWeight.w800)), Text(_money(total), style: const TextStyle(fontWeight: FontWeight.w800))]),
         ),
+        ..._tenderRows(charges),
       ],
     );
   }
@@ -96,8 +126,8 @@ class _RealTimeChargesReportState extends ConsumerState<RealTimeChargesReport> {
           child: DownloadCsvButton(
             filename: "real-time-charges.csv",
             rows: [
-              ["Logged", "Client", "Item", "Category", "Amount"],
-              for (final c in charges) [c.at, c.clientName, c.description ?? c.planName ?? "—", c.category ?? "", _money(c.amount ?? 0)],
+              ["Logged", "Client", "Item", "Category", "Method", "Amount"],
+              for (final c in charges) [c.at, c.clientName, c.description ?? c.planName ?? "—", c.category ?? "", tenderTitle(chargeTender(c)), _money(c.amount ?? 0)],
             ],
           ),
         ),
@@ -110,7 +140,7 @@ class _RealTimeChargesReportState extends ConsumerState<RealTimeChargesReport> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text("${c.clientName} · ${_money(c.amount ?? 0)}", style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                          Text("${c.description ?? '—'} · ${c.date}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+                          Text("${c.description ?? '—'}${_tenderSuffix(c)} · ${c.date}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
                         ],
                       ),
                     ),

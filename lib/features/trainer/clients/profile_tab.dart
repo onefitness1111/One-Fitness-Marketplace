@@ -318,6 +318,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
           info: info,
           onBack: () => setState(() => _purchasing = false),
           onPlanAssigned: (planId) => update((c) => c.copyWith(membershipPlanId: planId)),
+          onClientUpdated: (next) => update((_) => next),
         ),
       );
     }

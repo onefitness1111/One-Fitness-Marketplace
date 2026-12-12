@@ -74,10 +74,17 @@ const money = (c: number) => (c % 100 === 0 ? `$${c / 100}` : `$${(c / 100).toFi
 async function recordPurchase(admin: Admin, opts: {
   clientId: string; priceCents: number; sessionType: string; paymentIntentId: string | null; trainerId: string; slot: number;
   description: string;
+  paymentMethod?: string | null;
+  recordedBy?: string | null;
+  idempotencyKey?: string | null;
+  bookingId?: string | null;
 }) {
   const { data: profile } = await admin.from("profiles").select("name").eq("id", opts.clientId).maybeSingle();
   const trainerName = await publicCoachName(admin, opts.trainerId);
   const now = new Date();
+  const paidByCard = !!opts.paymentIntentId;
+  const method = opts.paymentMethod
+    || (paidByCard ? "card" : (opts.priceCents > 0 ? null : "comp"));
   await admin.from("charges").insert({
     client_id: opts.clientId,
     client_name: profile?.name ?? "",
@@ -92,6 +99,10 @@ async function recordPurchase(admin: Admin, opts: {
     trainer_name: trainerName,
     slot: opts.slot,
     stripe_payment_intent_id: opts.paymentIntentId,
+    ...(method ? { payment_method: method } : {}),
+    ...(opts.recordedBy ? { recorded_by: opts.recordedBy } : {}),
+    ...(opts.idempotencyKey ? { idempotency_key: opts.idempotencyKey } : {}),
+    ...(opts.bookingId ? { booking_id: opts.bookingId } : {}),
   });
 }
 

@@ -76,6 +76,36 @@ serve(async (req) => {
     if (chargeErr) throw chargeErr;
     if (!charge) throw new Error("Charge not found.");
     if (charge.type !== "purchase") throw new Error("Only a purchase charge can be refunded.");
+    if (charge.payment_method === "cash" || (!charge.stripe_payment_intent_id && charge.payment_method === "cash")) {
+      const refundCents = Math.round(Number(charge.amount) * 100);
+      const { error: insertErr } = await admin.from("charges").insert({
+        client_id: charge.client_id,
+        client_name: charge.client_name,
+        type: "refund",
+        date: new Date().toISOString().slice(0, 10),
+        at: new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+        amount: -(refundCents / 100),
+        category: charge.category,
+        plan_id: charge.plan_id,
+        plan_name: charge.plan_name,
+        payment_method: "cash",
+        description: "Cash refund",
+        recorded_by: user.id,
+      });
+      if (insertErr) throw insertErr;
+      if (charge.category === "Single Session" && charge.booking_id) {
+        const { data: booking } = await admin.from("bookings").select("plan_id").eq("id", charge.booking_id).maybeSingle();
+        const planId = String(booking?.plan_id || "");
+        if (planId.startsWith("single:")) {
+          await admin.from("single_session_credits").update({ status: "refunded" }).eq("id", planId.slice("single:".length));
+        }
+      }
+      await clawbackReferral(admin, charge.client_id, "refunded");
+      console.log(`refund-charge: owner ${user.id} refunded ${refundCents} cents of cash for charge ${chargeId}`);
+      return new Response(JSON.stringify({ ok: true, refundedCents: refundCents, cash: true }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
     if (!charge.stripe_payment_intent_id) throw new Error("This charge has no linked Stripe payment (likely a subscription renewal) — refund it directly in the Stripe Dashboard instead.");
 
     const { data: settingsRow } = await admin.from("platform_settings").select("data").eq("id", "global").maybeSingle();

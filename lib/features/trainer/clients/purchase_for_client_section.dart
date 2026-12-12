@@ -4,11 +4,12 @@ import "../../../core/utils/membership_utils.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/payments/bank_payment_copy.dart";
+import "../../../core/payments/cash_purchase.dart";
 import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
 import "../../../core/payments/payment_sheet_service.dart";
-import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/notification_triggers.dart";
+import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/privacy/client_contact_privacy.dart";
 import "../../../core/widgets/billing_address_form.dart";
@@ -27,13 +28,23 @@ import "../../../data/providers/trainer_providers.dart";
 /// to Stripe directly, which is what keeps this out of PCI scope.
 ///
 /// Tender options follow the product type: memberships take card/debit/ACH,
-/// packages additionally take Apple Pay.
+/// packages additionally take Apple Pay. Cash is recorded at the desk and
+/// does not open the Payment Sheet.
 class PurchaseForClientSection extends ConsumerStatefulWidget {
-  const PurchaseForClientSection({super.key, required this.info, required this.onBack, required this.onPlanAssigned});
+  const PurchaseForClientSection({
+    super.key,
+    required this.info,
+    required this.onBack,
+    required this.onPlanAssigned,
+    this.onClientUpdated,
+  });
 
   final ClientInfo info;
   final VoidCallback onBack;
   final ValueChanged<String> onPlanAssigned;
+
+  /// The client's plans after cash is recorded, so the profile matches the server.
+  final ValueChanged<ClientInfo>? onClientUpdated;
 
   @override
   ConsumerState<PurchaseForClientSection> createState() => _PurchaseForClientSectionState();
@@ -66,11 +77,34 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
   /// and reset whenever a different plan is picked.
   bool _fullFirstCharge = false;
 
+  /// Card opens the Payment Sheet. Cash records the amount at the desk.
+  bool _cash = false;
+  final _cashAmount = TextEditingController();
+  String _cashBasis = "";
+  String? _cashKey;
+  String? _cashKeyFor;
+
   @override
   void dispose() {
     _price.dispose();
     _couponTyped.dispose();
+    _cashAmount.dispose();
     super.dispose();
+  }
+
+  void _keepCashDefault(int cents, String basis) {
+    if (_cashBasis == basis) return;
+    _cashBasis = basis;
+    syncControllerText(_cashAmount, (cents / 100).toStringAsFixed(2));
+  }
+
+  String _cashKeyForAmount(String planId, int cents) {
+    final stamp = "$planId|$cents";
+    if (_cashKeyFor != stamp || _cashKey == null) {
+      _cashKeyFor = stamp;
+      _cashKey = newCashIdempotencyKey();
+    }
+    return _cashKey!;
   }
 
   /// Fills the price and expiry from a newly-picked plan.
@@ -135,6 +169,21 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
     final coupons = isOwner ? ref.watch(couponsProvider).where((c) => !c.archived).toList() : const <Coupon>[];
     final plan = plans.where((p) => p.id == _planId).firstOrNull;
     final coupon = coupons.where((c) => c.id == _couponId).firstOrNull;
+    final appliedCoupon = isOwner ? coupon : ref.watch(couponsProvider.notifier).byCode(_couponTyped.text.trim());
+    final saleCents = plan == null
+        ? 0
+        : cashDefaultCents(
+            isOwner ? (_priceOverrideCents ?? plan.priceCents) : plan.priceCents,
+            couponType: appliedCoupon?.type,
+            percentOff: appliedCoupon?.percentOff ?? 0,
+            flatOffCents: appliedCoupon?.flatOffCents ?? 0,
+          );
+    if (plan != null && saleCents > 0) {
+      _keepCashDefault(
+        saleCents,
+        "${plan.id}|${appliedCoupon?.code ?? ""}|${isOwner ? _price.text : ""}",
+      );
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -148,8 +197,8 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
             padding: EdgeInsets.only(top: 4, bottom: 14),
             child: Text(
               isOwner
-                  ? "Pick a plan and, if you'd like, a coupon code. For a paid plan you'll take payment right here — hand the client your phone to enter their card. Set the price to 0 to give a plan away without charging for it."
-                  : "Pick a plan and, if you'd like, a coupon code. The price is the one set on the plan. For a paid plan you'll take payment right here — hand the client your phone to enter their card.",
+                  ? "Pick a plan and, if you'd like, a coupon code. Take a card here, or choose Cash and record what you were handed. Set the price to 0 only when you are giving it away."
+                  : "Pick a plan and, if you'd like, a coupon code. The price is the one set on the plan. Take a card here, or choose Cash to record that price.",
               style: TextStyle(fontSize: 12, color: AppColors.mute),
             ),
           ),
@@ -321,9 +370,46 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
                 controller: _couponTyped,
                 placeholder: "Type a code if the client has one",
                 textCapitalization: TextCapitalization.characters,
+                onChanged: (_) => setState(() {}),
               ),
           ],
-          if (plan != null && effectivePaymentType(plan) == "subscription" && (isOwner ? (_priceOverrideCents ?? plan.priceCents) : plan.priceCents) > 0) ...[
+          if (plan != null && saleCents > 0) ...[
+            const SizedBox(height: 14),
+            Text("PAYMENT", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
+            const SizedBox(height: 8),
+            CashTenderPicker(
+              cash: _cash,
+              onChanged: (cash) => setState(() {
+                _cash = cash;
+                _error = null;
+              }),
+            ),
+            if (_cash) ...[
+              const SizedBox(height: 10),
+              if (isOwner)
+                FieldLabeled(
+                  label: "Cash received (\$)",
+                  child: AppField(
+                    kind: FieldKind.decimal,
+                    controller: _cashAmount,
+                    onChanged: (_) => setState(() => _error = null),
+                  ),
+                )
+              else
+                Text(
+                  "Cash: ${money(saleCents)}",
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+              const SizedBox(height: 6),
+              Text(
+                plan.kind == PlanKind.membership
+                    ? "This records the cash and turns the membership on. It is not charged to a card later. It comes due on the next billing date."
+                    : "This records the cash and adds the plan. Nothing is charged to a card.",
+                style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.35),
+              ),
+            ],
+          ],
+          if (plan != null && !_cash && effectivePaymentType(plan) == "subscription" && (isOwner ? (_priceOverrideCents ?? plan.priceCents) : plan.priceCents) > 0) ...[
             const SizedBox(height: 10),
             Builder(builder: (context) {
               final price = isOwner ? (_priceOverrideCents ?? plan.priceCents) : plan.priceCents;
@@ -382,9 +468,11 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
             child: Text(
               _busy
                   ? "Working…"
-                  : (plan != null && (_priceOverrideCents ?? plan.priceCents) > 0
-                      ? "Take payment"
-                      : "Assign plan"),
+                  : (_cash && plan != null && saleCents > 0
+                      ? "Record cash"
+                      : (plan != null && (_priceOverrideCents ?? plan.priceCents) > 0
+                          ? "Take payment"
+                          : "Assign plan")),
             ),
           ),
         ],
@@ -451,6 +539,104 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
           ));
           widget.onBack();
         }
+        return;
+      }
+      if (_cash) {
+        final applied = isOwner
+            ? ref.read(couponsProvider).where((c) => c.id == _couponId).firstOrNull
+            : ref.read(couponsProvider.notifier).byCode((couponCode ?? "").trim());
+        final expected = cashDefaultCents(
+          chargeCents,
+          couponType: applied?.type,
+          percentOff: applied?.percentOff ?? 0,
+          flatOffCents: applied?.flatOffCents ?? 0,
+        );
+        final ownerCash = isOwner ? ((double.tryParse(_cashAmount.text.trim()) ?? -1) * 100).round() : expected;
+        final amount = isOwner ? ownerCash : expected;
+        if (amount <= 0) {
+          if (mounted) {
+            setState(() => _error = "Enter the cash you received. Use the price 0 path only when nothing was paid.");
+          }
+          return;
+        }
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppColors.card,
+            title: const Text("Paid in cash", style: TextStyle(fontSize: 15)),
+            content: Text(
+              cashConfirmSentence(cents: amount, firstName: firstNameFrom(widget.info.name)),
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text("Record cash", style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
+        final result = await SupabaseService.recordCashPurchase(
+          planId: plan.id,
+          clientId: widget.info.id,
+          amountCents: amount,
+          idempotencyKey: _cashKeyForAmount(plan.id, amount),
+          couponCode: couponCode,
+          priceOverrideCents: isOwner && chargeCents != plan.priceCents ? chargeCents : null,
+          accessExpiresAt: _expiryIso,
+        );
+        final plansRaw = result["plans"];
+        if (plansRaw is List) {
+          widget.onClientUpdated?.call(widget.info.copyWith(
+            plans: SupabaseService.enrollmentsFromJson(plansRaw),
+            membershipPlanId: result["membershipPlanId"] as String? ?? widget.info.membershipPlanId,
+          ));
+        }
+        if (result["membershipPlanId"] == plan.id && !isProgramKind(plan.kind)) {
+          widget.onPlanAssigned(plan.id);
+        }
+        final chargeRaw = result["charge"];
+        if (chargeRaw is Map) {
+          final saved = SupabaseService.chargesFromRows([Map<String, dynamic>.from(chargeRaw)]);
+          if (saved.isNotEmpty) ref.read(chargesProvider.notifier).add(saved.first);
+        }
+        final receipt = result["receiptText"] as String?;
+        final membership = plan.kind == PlanKind.membership;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(staffPurchaseSnack(
+              bankProcessing: false,
+              planName: plan.name,
+              clientName: widget.info.name,
+              receipt: receipt,
+            )),
+          ));
+          widget.onBack();
+        }
+        final noticeBody = staffClientNoticeBody(
+          bankProcessing: false,
+          membership: membership,
+          planName: plan.name,
+          receipt: receipt,
+        );
+        SupabaseService.sendPushNotification(
+          profileId: widget.info.id,
+          title: staffClientNoticeTitle(bankProcessing: false),
+          body: noticeBody,
+          sms: true,
+          data: notificationFields("payment-received", {"client_id": widget.info.id, "plan_id": plan.id}),
+        ).catchError((_) {});
+        SupabaseService.sendEmail(
+          profileId: widget.info.id,
+          subject: staffClientEmailSubject(bankProcessing: false, planName: plan.name),
+          text: "Hi ${widget.info.name},\n\n$noticeBody\n\n— ONE Fitness",
+        ).catchError((_) {});
         return;
       }
       // Taken in person on this device rather than by sending the client a
