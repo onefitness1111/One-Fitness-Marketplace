@@ -77,18 +77,17 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
   String get _date => foodLogDate(widget.day);
   String get _dayType => widget.dayType;
 
-  SlotBudget _slotBudget(String slot) {
-    final n = ref.read(clientRecordProvider).nutrition;
-    if (n == null) return const SlotBudget();
-    final targets = _dayType == "training" ? n.trainingTargets : n.restTargets;
-    final budgets = _dayType == "training"
-        ? n.mealBudgets.training
-        : n.mealBudgets.rest;
-    return SlotBudget.forSlot(
-      slotCalories: int.tryParse(budgets[slot] ?? ""),
-      proteinPct: targets.protein,
-      carbsPct: targets.carbs,
-      fatsPct: targets.fats,
+  /// Caps for a restaurant search on this row. Snacks and smoothies share
+  /// one allotment, then that number is tightened to what is left today
+  /// on the training or rest targets this page is showing.
+  RestaurantRequest _restaurantRequest(String slot) {
+    final record = ref.read(clientRecordProvider);
+    return restaurantRequestForPlan(
+      plan: record.nutrition,
+      dayType: _dayType,
+      slot: slot,
+      logged: record.foodLog.totalsFor(_date),
+      combineSnacksAndSmoothies: true,
     );
   }
 
@@ -163,11 +162,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     final budgets = _dayType == "training"
         ? n.mealBudgets.training
         : n.mealBudgets.rest;
-    int read(String key) => int.tryParse(budgets[key] ?? "") ?? 0;
-    final total = slot == "snacks"
-        ? read("snacks") + read("smoothies")
-        : read(slot);
-    return total > 0 ? total : null;
+    return allotmentCalories(budgets, slot, combineSnacksAndSmoothies: true);
   }
 
   @override
@@ -329,12 +324,18 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         savedMeals: saved,
         estimateIngredient: widget.estimateIngredient,
         onSnap: () => _snap(ctx),
-        onRestaurant: () => showRestaurantSheet(
-          ctx,
-          slot: slot,
-          label: label,
-          budget: _slotBudget(slot),
-        ),
+        onRestaurant: () {
+          final request = _restaurantRequest(slot);
+          return showRestaurantSheet(
+            ctx,
+            slot: slot,
+            label: slot == "snacks" ? "Snacks & Smoothies" : label,
+            budget: request.budget,
+            proteinTarget: request.proteinTarget,
+            nothingLeft: request.nothingLeft,
+            nothingLeftMessage: restaurantRoomMessage(widget.day),
+          );
+        },
       ),
     );
     if (item != null) await _add(slot, item);

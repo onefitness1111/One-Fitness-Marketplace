@@ -154,12 +154,28 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     await _saveChoices(category, [...current, fitted]);
   }
 
+  /// Same day type as the targets on this page. The meal is logged on
+  /// today's date, so the cap uses food already logged today.
+  RestaurantRequest _restaurantRequest(String category) {
+    final record = ref.read(clientRecordProvider);
+    return restaurantRequestForPlan(
+      plan: record.nutrition,
+      dayType: _dayType,
+      slot: category,
+      logged: record.foodLog.totalsFor(foodLogDate(DateTime.now())),
+    );
+  }
+
   Future<void> _restaurant(String category, String label) async {
+    final request = _restaurantRequest(category);
     final item = await showRestaurantSheet(
       context,
       slot: category,
       label: label,
-      budget: _slotBudget(category),
+      budget: request.budget,
+      proteinTarget: request.proteinTarget,
+      nothingLeft: request.nothingLeft,
+      nothingLeftMessage: restaurantRoomMessage(DateTime.now()),
     );
     if (item == null) return;
     final id = ref.read(clientInfoProvider).id;
@@ -664,10 +680,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             budget: int.tryParse(budgets[c.$1] ?? ""),
             onChoose: () => _pickMeal(c.$1, c.$2),
             onAddMeal: () => _addOwnMeal(c.$1, c.$2),
-            onRestaurant:
-                c.$1 == "breakfast" || c.$1 == "lunch" || c.$1 == "dinner"
-                ? () => _restaurant(c.$1, c.$2)
-                : null,
+            onRestaurant: () => _restaurant(c.$1, c.$2),
             onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
             onRemoveUploaded: (meal) => _removePlanMeal(c.$1, meal),
             onEditMeal: (meal) => _editMeal(c.$1, meal),
