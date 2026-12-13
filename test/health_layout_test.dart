@@ -130,27 +130,59 @@ void main() {
       ),
     );
     expect(find.text("Strength"), findsOneWidget);
-    expect(find.byIcon(Icons.drag_handle), findsWidgets);
+    expect(find.byIcon(Icons.drag_handle), findsNothing);
+    expect(
+      find.text(
+        "Press and hold a tile to drag it. Triple tap a tile to hide it. Drop one on another to share a row.",
+      ),
+      findsOneWidget,
+    );
     expect(
       container.read(clientRecordProvider).healthDisplay.layoutIsDefault,
       isTrue,
     );
   });
 
-  testWidgets("press and hold hides a stat, and Add a widget brings one back", (
+  testWidgets("single and double tap do not hide a stat", (tester) async {
+    final container = await _pumpClient(tester);
+    await tester.ensureVisible(find.text("STEPS"));
+    await tester.tap(find.text("STEPS"));
+    await tester.pump();
+    expect(
+      container.read(clientRecordProvider).healthDisplay.hiddenWidgets,
+      isEmpty,
+    );
+    await tester.tap(find.text("STEPS"));
+    await tester.pump();
+    expect(find.byKey(const Key("health-widget-steps")), findsOneWidget);
+    expect(find.text("Show Steps"), findsNothing);
+    expect(
+      container.read(clientRecordProvider).healthDisplay.hiddenWidgets,
+      isEmpty,
+    );
+  });
+
+  testWidgets("triple tap hides a stat, and Add a widget brings one back", (
     tester,
   ) async {
     final container = await _pumpClient(tester);
     await tester.ensureVisible(find.text("STEPS"));
-    await tester.longPress(find.text("STEPS"));
-    await tester.pump();
+    await _tapTimes(tester, find.text("STEPS"), 3);
     expect(container.read(clientRecordProvider).healthDisplay.hiddenWidgets, [
       "steps",
     ]);
     expect(find.byKey(const Key("health-widget-steps")), findsNothing);
     expect(find.text("Show Steps"), findsOneWidget);
     expect(find.text("HIDDEN WIDGETS"), findsOneWidget);
+    _expectHiddenListAtBottom(tester, const [
+      "Connected devices",
+      "Share health stats with my coach",
+    ], const [
+      "health-widget-heartRate",
+      "health-widget-workouts",
+    ]);
 
+    await tester.ensureVisible(find.byKey(const Key("health-show-steps")));
     await tester.tap(find.byKey(const Key("health-show-steps")));
     await tester.pump();
     expect(find.byKey(const Key("health-widget-steps")), findsOneWidget);
@@ -350,6 +382,9 @@ Future<ProviderContainer> _pumpClient(
             platform: HealthPlatform.ios,
             resolveAccount: false,
             accountId: "client-1",
+            loadShare: (_) async => false,
+            loadConnected: (_) async => false,
+            saveConnected: (_, _) async {},
             read: () async => reading ?? _reading(),
             save: (reading, share) async =>
                 persistOutcome(requestedShare: share),
@@ -358,7 +393,7 @@ Future<ProviderContainer> _pumpClient(
       ),
     ),
   );
-  await tester.pump();
+    await tester.pump();
   await tester.tap(find.text("Connect a device"));
   await tester.pumpAndSettle();
   await tester.tap(find.text("Continue with Apple Health"));
@@ -394,6 +429,35 @@ HealthReading _reading({bool hrv = true}) {
     sourceId: "apple_health",
     sourceLabel: "Apple Health",
   );
+}
+
+Future<void> _tapTimes(WidgetTester tester, Finder finder, int times) async {
+  await tester.ensureVisible(finder);
+  for (var i = 0; i < times; i++) {
+    await tester.tap(finder);
+    await tester.pump(const Duration(milliseconds: 30));
+  }
+}
+
+/// The Hidden widgets heading sits under every named label and tile.
+void _expectHiddenListAtBottom(
+  WidgetTester tester,
+  List<String> labels,
+  List<String> keys,
+) {
+  final top = tester.getTopLeft(find.text("HIDDEN WIDGETS")).dy;
+  for (final label in labels) {
+    expect(
+      top,
+      greaterThan(tester.getBottomLeft(find.text(label)).dy),
+      reason: label,
+    );
+  }
+  for (final key in keys) {
+    final finder = find.byKey(Key(key));
+    expect(finder, findsOneWidget, reason: key);
+    expect(top, greaterThan(tester.getBottomLeft(finder).dy), reason: key);
+  }
 }
 
 Future<void> _loadFont() async {

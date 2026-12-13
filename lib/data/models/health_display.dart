@@ -3,10 +3,9 @@ import "widget_board.dart";
 /// How the client arranges Log Progress > Overview.
 ///
 /// Each wearable stat, the health flags, the trends, and the synced
-/// workouts is its own block. The order and the ones they have pressed
-/// and held to hide live on `client_records.data.healthDisplay`. A missing
-/// object is today's order with nothing hidden. The coach's view does not
-/// read this.
+/// workouts is its own block. The order and the ones they have hidden
+/// live on `client_records.data.healthDisplay`. A missing object is
+/// today's order with nothing hidden. The coach's view does not read this.
 class HealthDisplay {
   const HealthDisplay({
     this.widgetOrder = HealthWidgets.defaultOrder,
@@ -22,7 +21,7 @@ class HealthDisplay {
   /// where it was.
   final List<String> widgetOrder;
 
-  /// Blocks the client pressed and held.
+  /// Blocks the client has hidden.
   final List<String> hiddenWidgets;
 
   /// Shared rows, each `[left, right]`.

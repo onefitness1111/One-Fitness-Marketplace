@@ -1,3 +1,4 @@
+import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 
@@ -6,10 +7,11 @@ import "../../data/models/widget_board.dart";
 
 /// The client's movable blocks.
 ///
-/// The handle starts a drag. Dropping on the gap between blocks moves one.
-/// Dropping on another block shares the row. A press that stays on the
-/// block hides it. A shared row
-/// has a Full width control that splits it again.
+/// A press and hold anywhere on a block picks it up; a swipe still scrolls
+/// the page. Dropping on the gap between blocks moves one. Dropping on
+/// another block shares the row. Three taps within about half a second
+/// hide the block. A shared row has a Full width control that splits it
+/// again.
 class ClientWidgetBoard extends StatelessWidget {
   const ClientWidgetBoard({
     super.key,
@@ -182,7 +184,7 @@ class _Unit extends StatelessWidget {
   }
 }
 
-class _Block extends StatelessWidget {
+class _Block extends StatefulWidget {
   const _Block({
     required this.id,
     required this.compact,
@@ -214,15 +216,160 @@ class _Block extends StatelessWidget {
   final int gapIndex;
 
   @override
+  State<_Block> createState() => _BlockState();
+}
+
+class _BlockState extends State<_Block> {
+  /// First tap to third tap. A slower series starts over.
+  static const _tripleTapWindow = Duration(milliseconds: 500);
+
+  final GlobalKey _bodyKey = GlobalKey();
+  Size _size = Size.zero;
+  DateTime? _firstTapAt;
+  int _taps = 0;
+  int? _pointer;
+  Offset? _down;
+  bool _moved = false;
+
+  /// Set once a press becomes a drag, so the finger lifting does not
+  /// also count as a tap.
+  bool _ignoreUp = false;
+
+  void _rememberSize() {
+    final box = _bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    if (!mounted || box == null || !box.hasSize) return;
+    final next = box.size;
+    if (next == _size) return;
+    setState(() => _size = next);
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _pointer = event.pointer;
+    _down = event.position;
+    _moved = false;
+    _ignoreUp = false;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
+    final origin = _down;
+    if (origin == null) return;
+    if ((event.position - origin).distance > kTouchSlop) _moved = true;
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    if (event.pointer != _pointer) return;
+    final countIt = !_moved && !_ignoreUp;
+    _pointer = null;
+    _down = null;
+    _moved = false;
+    _ignoreUp = false;
+    if (countIt) _registerTap();
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
+    _down = null;
+    _moved = false;
+    _ignoreUp = false;
+  }
+
+  void _registerTap() {
+    final now = DateTime.now();
+    final started = _firstTapAt;
+    if (started == null || now.difference(started) > _tripleTapWindow) {
+      _firstTapAt = now;
+      _taps = 1;
+      return;
+    }
+    _taps += 1;
+    if (_taps < 3) return;
+    _firstTapAt = null;
+    _taps = 0;
+    HapticFeedback.lightImpact();
+    widget.onHide(widget.id);
+  }
+
+  void _onDragStarted() {
+    _ignoreUp = true;
+    HapticFeedback.lightImpact();
+  }
+
+  Widget _body() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.paired)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: widget.fullWidthKey,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.mute,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(0, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => widget.onFullWidth(widget.id),
+              child: const Text(
+                "Full width",
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        widget.itemBuilder(widget.id, compact: widget.compact),
+      ],
+    );
+  }
+
+  Widget _feedback() {
+    final width = _size.width > 0
+        ? _size.width
+        : MediaQuery.sizeOf(context).width;
+    return Material(
+      color: Colors.transparent,
+      child: SizedBox(
+        width: width,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.gold, width: 1.5),
+          ),
+          child: _body(),
+        ),
+      ),
+    );
+  }
+
+  Widget _leftBehind() {
+    final height = _size.height > 0 ? _size.height : null;
+    return SizedBox(
+      width: _size.width > 0 ? _size.width : null,
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.card.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.line),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _rememberSize());
     return DragTarget<String>(
-      onWillAcceptWithDetails: (details) => details.data != id,
+      onWillAcceptWithDetails: (details) => details.data != widget.id,
       onAcceptWithDetails: (details) {
         final dragged = details.data;
-        if (canShare(dragged) && canShare(id)) {
-          onDrop(dragged, id);
+        if (widget.canShare(dragged) && widget.canShare(widget.id)) {
+          widget.onDrop(dragged, widget.id);
         } else {
-          onMove(dragged, gapIndex);
+          widget.onMove(dragged, widget.gapIndex);
         }
       },
       builder: (context, candidate, _) {
@@ -233,10 +380,13 @@ class _Block extends StatelessWidget {
             break;
           }
         }
-        final pairing = dragged != null && canShare(dragged) && canShare(id);
+        final pairing =
+            dragged != null &&
+            widget.canShare(dragged) &&
+            widget.canShare(widget.id);
         final moving = dragged != null && !pairing;
         return AnimatedContainer(
-          key: itemKey,
+          key: widget.itemKey,
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.only(bottom: 4),
           decoration: BoxDecoration(
@@ -250,71 +400,26 @@ class _Block extends StatelessWidget {
               width: pairing || moving ? 1.5 : 0,
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (paired)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    key: fullWidthKey,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.mute,
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(0, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => onFullWidth(id),
-                    child: const Text(
-                      "Full width",
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.center,
-                child: Draggable<String>(
-                  data: id,
-                  dragAnchorStrategy: pointerDragAnchorStrategy,
-                  onDragStarted: () => HapticFeedback.mediumImpact(),
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: Icon(
-                      Icons.drag_handle,
-                      color: AppColors.gold,
-                      size: 28,
-                    ),
-                  ),
-                  childWhenDragging: Icon(
-                    Icons.drag_handle,
-                    size: 20,
-                    color: AppColors.line,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Icon(
-                      Icons.drag_handle,
-                      key: dragKey,
-                      size: 20,
-                      color: AppColors.mute,
-                      semanticLabel: "Drag to move",
-                    ),
-                  ),
-                ),
-              ),
-              GestureDetector(
-                onLongPress: () {
-                  HapticFeedback.mediumImpact();
-                  onHide(id);
-                },
-                behavior: HitTestBehavior.translucent,
-                child: itemBuilder(id, compact: compact),
-              ),
-            ],
+          child: LongPressDraggable<String>(
+            key: widget.dragKey,
+            data: widget.id,
+            delay: kLongPressTimeout,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            hapticFeedbackOnStart: false,
+            onDragStarted: _onDragStarted,
+            feedback: _feedback(),
+            childWhenDragging: _leftBehind(),
+            // Raw pointer events, so a button, link, or food entry inside
+            // the block still receives its own tap.
+            child: Listener(
+              key: _bodyKey,
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: _body(),
+            ),
           ),
         );
       },

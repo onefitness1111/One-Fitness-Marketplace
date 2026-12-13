@@ -1,3 +1,4 @@
+import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -10,6 +11,7 @@ import "package:onefitness/data/models/nutrition_display.dart";
 import "package:onefitness/data/models/nutrition_plan.dart";
 import "package:onefitness/data/providers/client_providers.dart";
 import "package:onefitness/data/providers/trainer_providers.dart";
+import "package:onefitness/features/client/hidden_widgets.dart";
 import "package:onefitness/features/client/plans/nutrition_tab.dart";
 import "package:onefitness/features/trainer/clients/client_food_log_view.dart";
 
@@ -235,7 +237,7 @@ void main() {
     expect(find.textContaining("Nutritional Assessment"), findsOneWidget);
   });
 
-  testWidgets("dragging a block saves the new order on the client record", (
+  testWidgets("a long press then a drag saves the new order on the client record", (
     tester,
   ) async {
     final container = await _pump(tester, size: const Size(400, 3200));
@@ -243,17 +245,12 @@ void main() {
     final guidelinesBefore = _top(tester, "nutrition-widget-guidelines");
     expect(before, lessThan(guidelinesBefore));
 
-    final handle = find.byKey(const Key("nutrition-drag-budget"));
-    await tester.ensureVisible(handle);
-    final start = tester.getCenter(handle);
-    final gesture = await tester.startGesture(start);
-    await tester.pump(const Duration(milliseconds: 50));
-    await gesture.moveTo(start + const Offset(0, 220));
-    await tester.pump(const Duration(milliseconds: 200));
-    await gesture.moveTo(start + const Offset(0, 420));
-    await tester.pump(const Duration(milliseconds: 200));
-    await gesture.up();
-    await tester.pumpAndSettle();
+    final tile = find.byKey(const Key("nutrition-widget-budget"));
+    await tester.ensureVisible(tile);
+    final start = tester.getCenter(tile);
+    final guidelines = find.byKey(const Key("nutrition-widget-guidelines"));
+    final gapY = tester.getBottomLeft(guidelines).dy + 6;
+    await _holdAndDrag(tester, start, Offset(start.dx, gapY));
 
     final display = container.read(clientRecordProvider).nutritionDisplay;
     expect(display.widgetOrder, isNot(NutritionLogWidgets.defaultOrder));
@@ -272,13 +269,41 @@ void main() {
     );
   });
 
-  testWidgets("press and hold hides a block and the page can show it again", (
+  testWidgets("single and double tap do not hide a block", (tester) async {
+    final container = await _pump(tester);
+    final budget = find.textContaining("CALORIE BUDGET");
+    await tester.ensureVisible(budget);
+    await tester.tap(budget);
+    await tester.pump();
+    expect(
+      container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
+      isEmpty,
+    );
+    await tester.tap(budget);
+    await tester.pump();
+    expect(
+      container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
+      isEmpty,
+    );
+    expect(find.textContaining("CALORIE BUDGET"), findsOneWidget);
+    expect(find.text("Show Calorie budget"), findsNothing);
+
+    await tester.ensureVisible(find.text("Tap to read ⌄"));
+    await tester.tap(find.text("Tap to read ⌄"));
+    await tester.pump();
+    expect(find.text("Tap to read ⌄"), findsNothing);
+    expect(
+      container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
+      isEmpty,
+    );
+  });
+
+  testWidgets("triple tap hides a block and the page can show it again", (
     tester,
   ) async {
     final container = await _pump(tester);
-    await tester.ensureVisible(find.textContaining("CALORIE BUDGET"));
-    await tester.longPress(find.textContaining("CALORIE BUDGET"));
-    await tester.pump();
+    await _tapTimes(tester, find.textContaining("CALORIE BUDGET"), 3);
+    _expectHiddenListAtBottom(tester);
 
     final hidden = container.read(clientRecordProvider).nutritionDisplay;
     expect(hidden.hiddenWidgets, ["budget"]);
@@ -288,6 +313,7 @@ void main() {
     expect(find.text("Show Calorie budget"), findsOneWidget);
     expect(hidden.toJson()["logLayout"], isA<Map>());
 
+    await tester.ensureVisible(find.byKey(const Key("nutrition-show-budget")));
     await tester.tap(find.byKey(const Key("nutrition-show-budget")));
     await tester.pump();
 
@@ -394,15 +420,13 @@ void main() {
   });
 
   testWidgets(
-    "press and hold hides the dial, and the targets row keeps its numbers",
+    "triple tap hides the dial, and the targets row keeps its numbers",
     (tester) async {
       final container = await _pump(tester, size: const Size(400, 3200));
       expect(find.text("Hide calories"), findsNothing);
       expect(find.text("Hide macros"), findsNothing);
 
-      await tester.ensureVisible(find.byKey(const Key("calorie-ring-center")));
-      await tester.longPress(find.byKey(const Key("calorie-ring-center")));
-      await tester.pump();
+      await _tapTimes(tester, find.byKey(const Key("calorie-ring-center")), 3);
 
       expect(
         container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
@@ -460,12 +484,7 @@ void main() {
       final onto = tester.getCenter(
         find.byKey(const Key("nutrition-widget-targets")),
       );
-      final gesture = await tester.startGesture(from);
-      await tester.pump(const Duration(milliseconds: 50));
-      await gesture.moveTo(onto);
-      await tester.pump(const Duration(milliseconds: 200));
-      await gesture.up();
-      await tester.pumpAndSettle();
+      await _holdAndDrag(tester, from, onto);
 
       final display = container.read(clientRecordProvider).nutritionDisplay;
       expect(display.rowPairs, [
@@ -484,12 +503,7 @@ void main() {
       final ring = tester.getCenter(
         find.byKey(const Key("nutrition-widget-ring")),
       );
-      final again = await tester.startGesture(meals);
-      await tester.pump(const Duration(milliseconds: 50));
-      await again.moveTo(ring);
-      await tester.pump(const Duration(milliseconds: 200));
-      await again.up();
-      await tester.pumpAndSettle();
+      await _holdAndDrag(tester, meals, ring);
       final after = container.read(clientRecordProvider).nutritionDisplay;
       expect(
         after.rowPairs.any((pair) => pair.contains("meals") && pair.contains("ring")),
@@ -635,3 +649,35 @@ Future<ProviderContainer> _pump(
 
 double _top(WidgetTester tester, String key) =>
     tester.getTopLeft(find.byKey(Key(key))).dy;
+
+Future<void> _holdAndDrag(WidgetTester tester, Offset from, Offset to) async {
+  final gesture = await tester.startGesture(from);
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 80));
+  await gesture.moveTo(to);
+  await tester.pump(const Duration(milliseconds: 200));
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapTimes(WidgetTester tester, Finder finder, int times) async {
+  await tester.ensureVisible(finder);
+  for (var i = 0; i < times; i++) {
+    await tester.tap(finder);
+    await tester.pump(const Duration(milliseconds: 30));
+  }
+}
+
+void _expectHiddenListAtBottom(WidgetTester tester) {
+  final top = tester.getTopLeft(find.text("HIDDEN WIDGETS")).dy;
+  expect(top, greaterThan(tester.getBottomLeft(find.text("SOURCES")).dy));
+  expect(
+    top,
+    greaterThan(
+      tester.getBottomLeft(find.byKey(const Key("nutrition-widget-meals"))).dy,
+    ),
+  );
+  expect(
+    top,
+    greaterThan(tester.getBottomLeft(find.text(WidgetLayoutHint.text)).dy),
+  );
+}
