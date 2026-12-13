@@ -1,7 +1,11 @@
 // Looks up a restaurant by the name it has on Google Maps, then suggests
-// items from that meal (breakfast, lunch, or dinner) that fit the slot's
-// calorie and macro budget.
-// Not deployed until this function is deployed.
+// items for that meal (breakfast, lunch, dinner, snacks, or smoothies)
+// that fit the calorie and macro budget the phone sends.
+// Snack slots ask for snack-sized items, sides, and smoothies.
+// Dishes over the caps are dropped. The rest are ordered by how close
+// they land to the meal's protein target. Lower protein stays in the list.
+// Not deployed until this function is deployed. Snacks stay unavailable
+// on the phone until that happens.
 //
 // Needs the secret GOOGLE_MAPS_API_KEY (Places API, Text Search). Menu
 // numbers also use the existing ANTHROPIC_API_KEY. Neither key is written
@@ -20,36 +24,14 @@ import {
   safeError,
   scrub,
 } from "../_shared/estimateAuth.ts";
+import {
+  keepSuggestions,
+  slotAllowed,
+  suggestionSystem,
+  suggestionUser,
+} from "./menu.mjs";
 
 type Place = { id: string; name: string; address: string };
-
-const SLOTS = new Set(["breakfast", "lunch", "dinner"]);
-
-function budgetLine(body: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const cal = Number(body.calories);
-  const protein = Number(body.protein);
-  const carbs = Number(body.carbs);
-  const fats = Number(body.fats);
-  if (Number.isFinite(cal) && cal > 0) parts.push(`at or under ${Math.round(cal)} calories`);
-  if (Number.isFinite(protein) && protein > 0) parts.push(`at or under ${protein} g protein`);
-  if (Number.isFinite(carbs) && carbs > 0) parts.push(`at or under ${carbs} g carbs`);
-  if (Number.isFinite(fats) && fats > 0) parts.push(`at or under ${fats} g fat`);
-  return parts.length ? parts.join(", ") : "a normal single serving";
-}
-
-function fits(item: { calories: number; protein: number; carbs: number; fats: number }, body: Record<string, unknown>) {
-  const cal = Number(body.calories);
-  const protein = Number(body.protein);
-  const carbs = Number(body.carbs);
-  const fats = Number(body.fats);
-  if (item.calories <= 0) return false;
-  if (Number.isFinite(cal) && cal > 0 && item.calories > cal) return false;
-  if (Number.isFinite(protein) && protein > 0 && item.protein > protein + 0.5) return false;
-  if (Number.isFinite(carbs) && carbs > 0 && item.carbs > carbs + 0.5) return false;
-  if (Number.isFinite(fats) && fats > 0 && item.fats > fats + 0.5) return false;
-  return true;
-}
 
 async function searchPlaces(query: string): Promise<Place[]> {
   const key = (Deno.env.get("GOOGLE_MAPS_API_KEY") ?? "").trim();
@@ -86,20 +68,12 @@ async function suggestItems(place: Place, slot: string, body: Record<string, unk
   const text = await askModel({
     model: "claude-opus-5",
     max_tokens: 900,
-    system:
-      "You suggest dishes from a restaurant's menu for one meal. Reply with JSON only: " +
-      "{\"items\":[{\"name\":\"\",\"calories\":0,\"protein\":0,\"carbs\":0,\"fats\":0}]}. " +
-      "Use items that restaurant is known to serve at that meal. " +
-      "calories is a whole number for one typical serving. protein, carbs, and fats are grams. " +
-      "Stay at or under the limits you are given. Give 4 to 6 items. No other words.",
-    messages: [{
-      role: "user",
-      content: `Restaurant: ${place.name}${place.address ? `, ${place.address}` : ""}\nMeal: ${slot}\nEach item must be ${budgetLine(body)}.`,
-    }],
+    system: suggestionSystem(),
+    messages: [{ role: "user", content: suggestionUser(place, slot, body) }],
   });
   const parsed = parseModelJson(text);
   const raw = Array.isArray(parsed.items) ? parsed.items : [];
-  return raw.map((item) => {
+  const cleaned = raw.map((item) => {
     const row = item as Record<string, unknown>;
     return {
       name: scrub(row.name, 70),
@@ -109,7 +83,8 @@ async function suggestItems(place: Place, slot: string, body: Record<string, unk
       fats: clamp(row.fats, 200),
       label: "Estimate",
     };
-  }).filter((item) => item.name && fits(item, body)).slice(0, 6);
+  });
+  return keepSuggestions(cleaned, body);
 }
 
 serve(async (req) => {
@@ -118,7 +93,7 @@ serve(async (req) => {
     await requireClientOrOwner(req);
     const body = await req.json() as Record<string, unknown>;
     const slot = String(body.slot ?? "");
-    if (!SLOTS.has(slot)) throw new Error("Choose breakfast, lunch, or dinner.");
+    if (!slotAllowed(slot)) throw new Error("Choose breakfast, lunch, dinner, or snacks.");
 
     const named = scrub(body.placeName, 80);
     if (named) {

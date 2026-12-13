@@ -41,6 +41,127 @@ class SlotBudget {
   }
 }
 
+/// Planned calories for one meal slot.
+///
+/// The Snacks & Smoothies row on the food log adds those two boxes
+/// together, because that is the number shown on the row. Other callers
+/// leave [combineSnacksAndSmoothies] off and read one box.
+int? allotmentCalories(
+  Map<String, String> budgets,
+  String slot, {
+  bool combineSnacksAndSmoothies = false,
+}) {
+  int read(String key) => int.tryParse(budgets[key] ?? "") ?? 0;
+  final total = combineSnacksAndSmoothies && slot == "snacks" ? read("snacks") + read("smoothies") : read(slot);
+  return total > 0 ? total : null;
+}
+
+/// What a restaurant search is allowed to suggest.
+///
+/// [budget] is the cap that gets sent: the smaller of this meal's planned
+/// allotment and what is still left in the day after food already logged.
+/// Each macro is tightened on its own, the same way calories are.
+/// [proteinTarget] is the meal's own protein grams. The list is ordered
+/// toward it. Dishes under that number stay on the list.
+/// [nothingLeft] means the day's calorie target is already used up.
+class RestaurantRequest {
+  const RestaurantRequest({required this.budget, this.proteinTarget, this.nothingLeft = false});
+
+  final SlotBudget budget;
+  final double? proteinTarget;
+  final bool nothingLeft;
+}
+
+/// Caps for one restaurant search.
+///
+/// [mealCalories] is this meal's planned allotment. Null when that meal
+/// has no allotment. [dayCalories] and the macro percents are the training
+/// or rest targets the nutrition page is showing. [logged] is everything
+/// already on that day.
+///
+/// With no day target, the meal allotment is used as it stands. With no
+/// meal allotment, what's left of the day is the cap. With neither, the
+/// budget is empty and the search is not limited.
+RestaurantRequest restaurantRequest({
+  int? mealCalories,
+  String? proteinPct,
+  String? carbsPct,
+  String? fatsPct,
+  int? dayCalories,
+  required MacroSnapshot logged,
+}) {
+  final meal = SlotBudget.forSlot(
+    slotCalories: mealCalories,
+    proteinPct: proteinPct,
+    carbsPct: carbsPct,
+    fatsPct: fatsPct,
+  );
+  final day = SlotBudget.forSlot(
+    slotCalories: dayCalories,
+    proteinPct: proteinPct,
+    carbsPct: carbsPct,
+    fatsPct: fatsPct,
+  );
+  if (day.calories == null) {
+    return RestaurantRequest(budget: meal, proteinTarget: meal.protein);
+  }
+
+  final remainingCal = day.calories! - logged.calories;
+  if (remainingCal <= 0) {
+    return RestaurantRequest(budget: const SlotBudget(), proteinTarget: meal.protein, nothingLeft: true);
+  }
+
+  double? left(double? cap, double used) {
+    if (cap == null) return null;
+    final value = cap - used;
+    return value > 0 ? value : 0;
+  }
+
+  double? tighter(double? mealCap, double? remaining) {
+    if (mealCap == null && remaining == null) return null;
+    if (mealCap == null) return remaining;
+    if (remaining == null) return mealCap;
+    return mealCap < remaining ? mealCap : remaining;
+  }
+
+  final calories = meal.calories == null ? remainingCal : (meal.calories! < remainingCal ? meal.calories! : remainingCal);
+
+  return RestaurantRequest(
+    budget: SlotBudget(
+      calories: calories,
+      protein: tighter(meal.protein, left(day.protein, logged.protein)),
+      carbs: tighter(meal.carbs, left(day.carbs, logged.carbs)),
+      fats: tighter(meal.fats, left(day.fats, logged.fats)),
+    ),
+    proteinTarget: meal.protein,
+  );
+}
+
+/// The nutrition page's training or rest targets, for one restaurant search.
+///
+/// [dayType] "training" uses the training targets and meal boxes. Anything
+/// else uses rest, which is how the nutrition page reads the toggle.
+RestaurantRequest restaurantRequestForPlan({
+  required NutritionPlan? plan,
+  required String dayType,
+  required String slot,
+  required MacroSnapshot logged,
+  bool combineSnacksAndSmoothies = false,
+}) {
+  if (plan == null) return const RestaurantRequest(budget: SlotBudget());
+  final training = dayType == "training";
+  final targets = training ? plan.trainingTargets : plan.restTargets;
+  final budgets = training ? plan.mealBudgets.training : plan.mealBudgets.rest;
+  return restaurantRequest(
+    mealCalories: allotmentCalories(budgets, slot, combineSnacksAndSmoothies: combineSnacksAndSmoothies),
+    proteinPct: targets.protein,
+    carbsPct: targets.carbs,
+    fatsPct: targets.fats,
+    dayCalories: int.tryParse(targets.calories ?? ""),
+    logged: logged,
+  );
+}
+
 /// A meal's portions after one proportional scale and practical rounding.
 class ResizedPortions {
   const ResizedPortions({required this.scale, required this.ingredients, required this.macros});

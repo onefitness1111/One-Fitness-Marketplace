@@ -8,27 +8,165 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/food_log.dart";
 import "../../../core/utils/ai_visibility.dart";
 
-/// Search a restaurant by its Google Maps name and pick a suggestion that
-/// fits this meal. The numbers are labeled Estimate.
+/// Shown when the day's calorie target is already logged. [today] is the
+/// day the suggestion would be logged on.
+String restaurantRoomMessage(DateTime day) {
+  final now = DateTime.now();
+  final isToday =
+      day.year == now.year && day.month == now.month && day.day == now.day;
+  final which = isToday ? "today's calories" : "this day's calories";
+  return "You've used $which. There's no room left for a restaurant suggestion.";
+}
+
+/// Shown when a menu came back with nothing inside the caps.
+const restaurantEmptyMenuMessage =
+    "Nothing from that menu fit this meal's budget.";
+
+/// Same rule as fits() in supabase/functions/recommend-restaurant/menu.mjs.
+/// Over the calorie cap, or over a macro by more than half a gram, is out.
+/// A cap of 0 means none of that macro is left. Low protein is kept.
+bool restaurantItemFits(FoodLogItem item, SlotBudget budget) {
+  if (item.calories <= 0) return false;
+  final calories = budget.calories;
+  if (calories != null && calories >= 0 && item.calories > calories) {
+    return false;
+  }
+  bool over(double? cap, double value) =>
+      cap != null && cap >= 0 && value > cap + 0.5;
+  if (over(budget.protein, item.protein)) return false;
+  if (over(budget.carbs, item.carbs)) return false;
+  if (over(budget.fats, item.fats)) return false;
+  return true;
+}
+
+/// Body fields for the restaurant function. A macro cap of 0 is sent on
+/// purpose: it means none of that macro is left. [proteinTarget] is only
+/// for ordering and is omitted when the meal has no protein allotment.
+@visibleForTesting
+Map<String, dynamic> restaurantBudgetBody({
+  required String slot,
+  required SlotBudget budget,
+  double? proteinTarget,
+}) => {
+  "slot": slot,
+  if (budget.calories != null) "calories": budget.calories,
+  if (budget.protein != null) "protein": budget.protein,
+  if (budget.carbs != null) "carbs": budget.carbs,
+  if (budget.fats != null) "fats": budget.fats,
+  if (proteinTarget != null && proteinTarget > 0)
+    "proteinTarget": proteinTarget,
+};
+
+/// Closest to [proteinTarget] first. The same distance prefers the higher
+/// protein, then the original order. A missing target leaves the order
+/// alone. Low-protein dishes stay in the list.
+List<FoodLogItem> sortRestaurantItems(
+  List<FoodLogItem> items,
+  double? proteinTarget,
+) {
+  if (proteinTarget == null || proteinTarget <= 0) {
+    return List<FoodLogItem>.from(items);
+  }
+  final target = proteinTarget;
+  final indexed = <MapEntry<int, FoodLogItem>>[
+    for (var i = 0; i < items.length; i++) MapEntry(i, items[i]),
+  ];
+  indexed.sort((a, b) {
+    final distance = (a.value.protein - target).abs().compareTo(
+      (b.value.protein - target).abs(),
+    );
+    if (distance != 0) return distance;
+    final protein = b.value.protein.compareTo(a.value.protein);
+    if (protein != 0) return protein;
+    return a.key.compareTo(b.key);
+  });
+  return [for (final row in indexed) row.value];
+}
+
+/// Search a restaurant by its map name and pick a suggestion that fits
+/// this meal. The numbers are labeled Estimate.
+///
+/// [budget] is the cap to send: the smaller of the meal's allotment and
+/// what is left in the day. [proteinTarget] is the meal's own protein
+/// grams, used only to order the list.
+///
+/// When [nothingLeft] is set, the sheet explains that the day's calories
+/// are already used and does not search.
 Future<FoodLogItem?> showRestaurantSheet(
   BuildContext context, {
   required String slot,
   required String label,
   required SlotBudget budget,
+  double? proteinTarget,
+  bool nothingLeft = false,
+  String? nothingLeftMessage,
 }) {
   return showModalBottomSheet<FoodLogItem>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(
         height: MediaQuery.sizeOf(ctx).height * 0.78,
-        child: _RestaurantBody(slot: slot, label: label, budget: budget),
+        child: _RestaurantBody(
+          slot: slot,
+          label: label,
+          budget: budget,
+          proteinTarget: proteinTarget,
+          nothingLeft: nothingLeft,
+          nothingLeftMessage: nothingLeftMessage,
+        ),
       ),
     ),
   );
+}
+
+/// The sheet, with sample dishes already on screen. Widget tests use this
+/// so a screenshot does not call the restaurant search.
+@visibleForTesting
+class RestaurantSheetPreview extends StatelessWidget {
+  const RestaurantSheetPreview({
+    super.key,
+    required this.slot,
+    required this.label,
+    required this.budget,
+    this.proteinTarget,
+    this.nothingLeft = false,
+    this.nothingLeftMessage,
+    this.placeName,
+    this.placeAddress = "",
+    this.items = const [],
+  });
+
+  final String slot;
+  final String label;
+  final SlotBudget budget;
+  final double? proteinTarget;
+  final bool nothingLeft;
+  final String? nothingLeftMessage;
+  final String? placeName;
+  final String placeAddress;
+  final List<FoodLogItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return _RestaurantBody(
+      slot: slot,
+      label: label,
+      budget: budget,
+      proteinTarget: proteinTarget,
+      nothingLeft: nothingLeft,
+      nothingLeftMessage: nothingLeftMessage,
+      previewPlace: placeName == null
+          ? null
+          : _Place(id: "preview", name: placeName!, address: placeAddress),
+      previewItems: items,
+    );
+  }
 }
 
 class _Place {
@@ -39,10 +177,25 @@ class _Place {
 }
 
 class _RestaurantBody extends StatefulWidget {
-  const _RestaurantBody({required this.slot, required this.label, required this.budget});
+  const _RestaurantBody({
+    required this.slot,
+    required this.label,
+    required this.budget,
+    this.proteinTarget,
+    this.nothingLeft = false,
+    this.nothingLeftMessage,
+    this.previewPlace,
+    this.previewItems = const [],
+  });
+
   final String slot;
   final String label;
   final SlotBudget budget;
+  final double? proteinTarget;
+  final bool nothingLeft;
+  final String? nothingLeftMessage;
+  final _Place? previewPlace;
+  final List<FoodLogItem> previewItems;
 
   @override
   State<_RestaurantBody> createState() => _RestaurantBodyState();
@@ -57,25 +210,56 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   List<FoodLogItem> _items = const [];
 
   @override
+  void initState() {
+    super.initState();
+    final place = widget.previewPlace;
+    if (place != null) {
+      _picked = place;
+      _items = List<FoodLogItem>.from(widget.previewItems);
+    }
+  }
+
+  @override
   void dispose() {
     _query.dispose();
     super.dispose();
   }
 
-  Map<String, dynamic> get _budgetBody => {
-        "slot": widget.slot,
-        if (widget.budget.calories != null) "calories": widget.budget.calories,
-        if (widget.budget.protein != null) "protein": widget.budget.protein,
-        if (widget.budget.carbs != null) "carbs": widget.budget.carbs,
-        if (widget.budget.fats != null) "fats": widget.budget.fats,
-      };
+  double? get _sortTarget {
+    final target = widget.proteinTarget;
+    if (target != null && target > 0) return target;
+    final cap = widget.budget.protein;
+    if (cap != null && cap > 0) return cap;
+    return null;
+  }
+
+  List<FoodLogItem> get _shown => sortRestaurantItems(_items, _sortTarget);
+
+  Map<String, dynamic> get _budgetBody => restaurantBudgetBody(
+    slot: widget.slot,
+    budget: widget.budget,
+    proteinTarget: widget.proteinTarget,
+  );
 
   String _safe(Object e) {
     final text = e.toString().replaceFirst("Exception: ", "");
     return clientSafeText(text, fallback: "That didn't work. Try again.");
   }
 
+  void _remember(List<_Place> places, List<FoodLogItem> items) {
+    final picked = places.length == 1 ? places.first : _picked;
+    _places = places;
+    _picked = picked;
+    _items = items;
+    if (places.isEmpty) {
+      _error = "No restaurant matched that name.";
+    } else if (picked != null && items.isEmpty) {
+      _error = restaurantEmptyMenuMessage;
+    }
+  }
+
   Future<void> _search() async {
+    if (widget.nothingLeft) return;
     final name = _query.text.trim();
     if (name.length < 2) {
       setState(() => _error = "Type the restaurant's name.");
@@ -88,17 +272,17 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
       _items = const [];
     });
     try {
-      final res = await SupabaseService.recommendRestaurant({"query": name, ..._budgetBody});
-      if (res["ok"] != true) throw Exception(res["error"] ?? "Couldn't search right now.");
+      final res = await SupabaseService.recommendRestaurant({
+        "query": name,
+        ..._budgetBody,
+      });
+      if (res["ok"] != true) {
+        throw Exception(res["error"] ?? "Couldn't search right now.");
+      }
       final places = _placesFrom(res["places"]);
       final items = _itemsFrom(res["items"]);
       if (!mounted) return;
-      setState(() {
-        _places = places;
-        _picked = places.length == 1 ? places.first : null;
-        _items = items;
-        if (places.isEmpty) _error = "No restaurant matched that name.";
-      });
+      setState(() => _remember(places, items));
     } catch (e) {
       if (mounted) setState(() => _error = _safe(e));
     } finally {
@@ -107,6 +291,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   }
 
   Future<void> _choose(_Place place) async {
+    if (widget.nothingLeft) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -120,12 +305,12 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
         "address": place.address,
         ..._budgetBody,
       });
-      if (res["ok"] != true) throw Exception(res["error"] ?? "Couldn't find menu items.");
-      if (!mounted) return;
-      setState(() => _items = _itemsFrom(res["items"]));
-      if (_items.isEmpty && mounted) {
-        setState(() => _error = "Nothing from that menu fit this meal's budget.");
+      if (res["ok"] != true) {
+        throw Exception(res["error"] ?? "Couldn't find menu items.");
       }
+      if (!mounted) return;
+      final items = _itemsFrom(res["items"]);
+      setState(() => _remember([place], items));
     } catch (e) {
       if (mounted) setState(() => _error = _safe(e));
     } finally {
@@ -149,24 +334,58 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   List<FoodLogItem> _itemsFrom(dynamic raw) {
     if (raw is! List) return const [];
     return [
-      for (final row in raw)
-        if (row is Map)
-          FoodLogItem(
-            id: "rest-${row["name"]}-${row["calories"]}",
-            name: row["name"]?.toString() ?? "",
-            qty: 1,
-            unit: "serving",
-            calories: (row["calories"] as num?)?.round() ?? 0,
-            protein: (row["protein"] as num?)?.toDouble() ?? 0,
-            carbs: (row["carbs"] as num?)?.toDouble() ?? 0,
-            fats: (row["fats"] as num?)?.toDouble() ?? 0,
-          ),
-    ].where((item) => item.name.isNotEmpty).toList();
+          for (final row in raw)
+            if (row is Map)
+              FoodLogItem(
+                id: "rest-${row["name"]}-${row["calories"]}",
+                name: row["name"]?.toString() ?? "",
+                qty: 1,
+                unit: "serving",
+                calories: (row["calories"] as num?)?.round() ?? 0,
+                protein: (row["protein"] as num?)?.toDouble() ?? 0,
+                carbs: (row["carbs"] as num?)?.toDouble() ?? 0,
+                fats: (row["fats"] as num?)?.toDouble() ?? 0,
+              ),
+        ]
+        .where(
+          (item) =>
+              item.name.isNotEmpty && restaurantItemFits(item, widget.budget),
+        )
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.nothingLeft) {
+      final message =
+          widget.nothingLeftMessage ?? restaurantRoomMessage(DateTime.now());
+      return Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SectionLabel("Restaurant · ${widget.label}"),
+            Text(
+              "No room left",
+              style: TextStyle(
+                color: AppColors.gold,
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              key: const Key("restaurant-nothing-left"),
+              style: TextStyle(fontSize: 13, color: AppColors.txt, height: 1.4),
+            ),
+          ],
+        ),
+      );
+    }
+
     final budget = widget.budget.calories;
+    final shown = _shown;
     return Padding(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -191,52 +410,100 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
                 ),
               ),
               const SizedBox(width: 8),
-              BtnGold(onPressed: _busy ? null : _search, child: const Text("Search")),
+              BtnGold(
+                onPressed: _busy ? null : _search,
+                child: const Text("Search"),
+              ),
             ],
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: AppColors.danger, fontSize: 12.5)),
+            Text(
+              _error!,
+              style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+            ),
           ],
-          if (_busy) const Padding(padding: EdgeInsets.only(top: 16), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.only(top: 16),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
           const SizedBox(height: 8),
           Expanded(
             child: ListView(
               children: [
                 if (_picked == null)
-                  ..._places.map((place) => AppCard(
-                        onTap: _busy ? null : () => _choose(place),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(place.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            if (place.address.isNotEmpty)
-                              Text(place.address, style: TextStyle(fontSize: 12, color: AppColors.mute)),
-                          ],
-                        ),
-                      )),
-                if (_picked != null) ...[
-                  Text(_picked!.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                  if (_picked!.address.isNotEmpty)
-                    Text(_picked!.address, style: TextStyle(fontSize: 12, color: AppColors.mute)),
-                  const SizedBox(height: 8),
-                  Text("Estimate", style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  ..._items.map((item) => AppCard(
-                        onTap: () => Navigator.of(context).pop(item.copyWith(
-                          id: "rest-${DateTime.now().microsecondsSinceEpoch}",
-                        )),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ..._places.map(
+                    (place) => AppCard(
+                      onTap: _busy ? null : () => _choose(place),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            place.name,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          if (place.address.isNotEmpty)
                             Text(
-                              "${item.calories} kcal · P ${fmtQty(item.protein)} · C ${fmtQty(item.carbs)} · F ${fmtQty(item.fats)}",
-                              style: TextStyle(fontSize: 12, color: AppColors.mute),
+                              place.address,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.mute,
+                              ),
                             ),
-                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_picked != null) ...[
+                  Text(
+                    _picked!.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  if (_picked!.address.isNotEmpty)
+                    Text(
+                      _picked!.address,
+                      style: TextStyle(fontSize: 12, color: AppColors.mute),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    "Estimate",
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.gold,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...shown.map(
+                    (item) => AppCard(
+                      key: Key("restaurant-item-${item.name}"),
+                      onTap: () => Navigator.of(context).pop(
+                        item.copyWith(
+                          id: "rest-${DateTime.now().microsecondsSinceEpoch}",
                         ),
-                      )),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            "${item.calories} kcal · P ${fmtQty(item.protein)} · C ${fmtQty(item.carbs)} · F ${fmtQty(item.fats)}",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.mute,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
