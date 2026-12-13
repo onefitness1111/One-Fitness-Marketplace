@@ -5,6 +5,7 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 import "../../../core/platform/web_fallback.dart";
@@ -1159,29 +1160,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
               child: Text("Add to ${widget.mealLabel}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.txt)),
             ),
-            _FadingChipRow(
-              id: "food-mode-chips",
-              children: [
-                for (var i = 0; i < _tabs.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(_tabs[i]),
-                        selected: _tab == i,
-                        onSelected: (_) => _select(i),
-                        selectedColor: AppColors.txt,
-                        backgroundColor: AppColors.bg,
-                        checkmarkColor: AppColors.bg,
-                        color: WidgetStateProperty.resolveWith((states) {
-                          if (states.contains(WidgetState.selected)) return AppColors.txt;
-                          return AppColors.bg;
-                        }),
-                        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _tab == i ? AppColors.bg : AppColors.txt),
-                        side: BorderSide(color: _tab == i ? AppColors.txt : AppColors.line),
-                      ),
-                  ),
-              ],
-            ),
+            _FoodModeTabs(selected: _tab, onSelected: _select),
             const SizedBox(height: 8),
             Expanded(child: _body()),
           ],
@@ -1541,14 +1520,222 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
   }
 }
 
-/// One horizontal line of chips. A fade on the right edge means more
-/// chips are past the screen, and it goes away once the row is scrolled
-/// to the end.
+/// The five ways to log a food. Labels stay whole. The row uses a slightly
+/// smaller font and tighter gaps so every tab fits on a normal phone. On a
+/// very narrow phone, or when text is enlarged, the row scrolls and a fade
+/// plus arrow shows that another tab is past the edge.
+class _FoodModeTabs extends StatefulWidget {
+  const _FoodModeTabs({required this.selected, required this.onSelected});
+
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<_FoodModeTabs> createState() => _FoodModeTabsState();
+}
+
+class _FoodModeTabsState extends State<_FoodModeTabs> {
+  static const _labels = _AddFoodSheetState._tabs;
+  static const _baseFont = 12.0;
+  static const _minFont = 10.0;
+  static const _outer = 8.0;
+
+  final _baseKey = GlobalKey();
+  final _minKey = GlobalKey();
+  double? _widthAtBase;
+  double? _widthAtMin;
+  double? _rowHeight;
+  TextScaler? _scaler;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _readSize());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scaler = MediaQuery.textScalerOf(context);
+    if (_scaler == scaler) return;
+    _scaler = scaler;
+    _widthAtBase = null;
+    _widthAtMin = null;
+    _rowHeight = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _readSize());
+  }
+
+  void _readSize() {
+    if (!mounted) return;
+    final base = _baseKey.currentContext?.findRenderObject() as RenderBox?;
+    final minBox = _minKey.currentContext?.findRenderObject() as RenderBox?;
+    if (base == null || !base.hasSize || minBox == null || !minBox.hasSize) {
+      return;
+    }
+    final widthAtBase = base.size.width;
+    final widthAtMin = minBox.size.width;
+    final height = math.max(base.size.height, minBox.size.height);
+    if (_widthAtBase != null &&
+        (_widthAtBase! - widthAtBase).abs() < 0.5 &&
+        _widthAtMin != null &&
+        (_widthAtMin! - widthAtMin).abs() < 0.5) {
+      return;
+    }
+    setState(() {
+      _widthAtBase = widthAtBase;
+      _widthAtMin = widthAtMin;
+      _rowHeight = height;
+    });
+  }
+
+  /// Width of the chip row at [font], from the two measured sizes.
+  /// Padding stays put; only the letters change size, and that change is linear.
+  double _widthFor(double font) {
+    final span = _baseFont - _minFont;
+    final t = span == 0 ? 1.0 : (font - _minFont) / span;
+    return _widthAtMin! + (_widthAtBase! - _widthAtMin!) * t;
+  }
+
+  /// Largest font in [_minFont, _baseFont] whose row fits in [available].
+  double _fontFor(double available) {
+    if (_widthFor(_baseFont) <= available) return _baseFont;
+    if (_widthFor(_minFont) > available) return _minFont;
+    var lo = _minFont;
+    var hi = _baseFont;
+    for (var i = 0; i < 10; i++) {
+      final mid = (lo + hi) / 2;
+      if (_widthFor(mid) <= available) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  List<Widget> _chips(double fontSize) {
+    return [
+      for (var i = 0; i < _labels.length; i++)
+        Padding(
+          // One child per tab, so a selected index lines up with that tab.
+          padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
+          child: ChoiceChip(
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
+            label: Text(_labels[i], maxLines: 1, softWrap: false),
+            selected: widget.selected == i,
+            onSelected: (_) => widget.onSelected(i),
+            selectedColor: AppColors.txt,
+            backgroundColor: AppColors.bg,
+            checkmarkColor: AppColors.bg,
+            color: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return AppColors.txt;
+              return AppColors.bg;
+            }),
+            labelStyle: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w700,
+              color: widget.selected == i ? AppColors.bg : AppColors.txt,
+            ),
+            side: BorderSide(
+              color: widget.selected == i ? AppColors.txt : AppColors.line,
+            ),
+          ),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final measured = _widthAtBase != null && _widthAtMin != null;
+        final available = math.max(0.0, constraints.maxWidth - _outer * 2);
+        final font = measured ? _fontFor(available) : _baseFont;
+        final fits = measured && _widthFor(font) <= available + 0.5;
+        final height = math.max(40.0, _rowHeight ?? 40);
+        return SizedBox(
+          width: constraints.maxWidth,
+          height: height,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              if (!measured) ...[
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: Offstage(
+                    child: Row(
+                      key: _baseKey,
+                      mainAxisSize: MainAxisSize.min,
+                      children: _chips(_baseFont),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: Offstage(
+                    child: Row(
+                      key: _minKey,
+                      mainAxisSize: MainAxisSize.min,
+                      children: _chips(_minFont),
+                    ),
+                  ),
+                ),
+              ] else if (fits)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _outer),
+                  child: SizedBox(
+                    key: const Key("food-mode-chips"),
+                    width: available,
+                    height: height,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _chips(font),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                _FadingChipRow(
+                  id: "food-mode-chips",
+                  selectedIndex: widget.selected,
+                  height: height,
+                  padding: const EdgeInsets.symmetric(horizontal: _outer),
+                  children: _chips(_minFont),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One horizontal line of chips. A fade on the right edge, with a small
+/// arrow, means more chips are past the screen. Both go away once the row
+/// is scrolled to the end. A fade on the left shows once the row has left
+/// the start. [selectedIndex] is scrolled into view when it changes.
 class _FadingChipRow extends StatefulWidget {
-  const _FadingChipRow({required this.id, required this.children});
+  const _FadingChipRow({
+    required this.id,
+    required this.children,
+    this.selectedIndex,
+    this.height = 40,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12),
+  });
 
   final String id;
   final List<Widget> children;
+  final int? selectedIndex;
+  final double height;
+  final EdgeInsetsGeometry padding;
 
   @override
   State<_FadingChipRow> createState() => _FadingChipRowState();
@@ -1556,13 +1743,28 @@ class _FadingChipRow extends StatefulWidget {
 
 class _FadingChipRowState extends State<_FadingChipRow> {
   final _controller = ScrollController();
+  final _chipKeys = <GlobalKey>[];
   var _more = false;
+  var _fromStart = false;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_sync);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sync();
+      final index = widget.selectedIndex;
+      if (index != null && index > 0) _reveal(index);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _FadingChipRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final index = widget.selectedIndex;
+    if (index != null && index != oldWidget.selectedIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(index));
+    }
   }
 
   @override
@@ -1576,39 +1778,133 @@ class _FadingChipRowState extends State<_FadingChipRow> {
     if (!mounted || !_controller.hasClients) return;
     final position = _controller.position;
     final more = position.maxScrollExtent - position.pixels > 2;
-    if (more != _more) setState(() => _more = more);
+    final fromStart = position.pixels > 2;
+    if (more == _more && fromStart == _fromStart) return;
+    setState(() {
+      _more = more;
+      _fromStart = fromStart;
+    });
+  }
+
+  void _toEnd() {
+    if (!_controller.hasClients) return;
+    final target = _controller.position.maxScrollExtent;
+    if ((_controller.offset - target).abs() < 1) return;
+    _controller.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _reveal(int index) {
+    if (!mounted || !_controller.hasClients) return;
+    if (index < 0 || index >= widget.children.length) return;
+    if (index == widget.children.length - 1) {
+      _toEnd();
+      return;
+    }
+    final ctx = index < _chipKeys.length
+        ? _chipKeys[index].currentContext
+        : null;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    while (_chipKeys.length < widget.children.length) {
+      _chipKeys.add(GlobalKey());
+    }
+    final children = widget.selectedIndex == null
+        ? widget.children
+        : [
+            for (var i = 0; i < widget.children.length; i++)
+              KeyedSubtree(key: _chipKeys[i], child: widget.children[i]),
+          ];
     return SizedBox(
-      height: 40,
+      height: widget.height,
       child: Stack(
         children: [
           SingleChildScrollView(
             key: Key(widget.id),
             controller: _controller,
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(children: widget.children),
+            padding: widget.padding,
+            child: Row(children: children),
           ),
+          if (_fromStart)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: Key("${widget.id}-fade-left"),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerRight,
+                      end: Alignment.centerLeft,
+                      colors: [
+                        AppColors.card.withValues(alpha: 0),
+                        AppColors.card,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_more)
             Positioned(
               right: 0,
               top: 0,
               bottom: 0,
-              width: 36,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  key: Key("${widget.id}-fade"),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [AppColors.card.withValues(alpha: 0), AppColors.card],
+              width: 44,
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        key: Key("${widget.id}-fade"),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              AppColors.card.withValues(alpha: 0),
+                              AppColors.card,
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  Semantics(
+                    button: true,
+                    label: "More tabs",
+                    child: GestureDetector(
+                      key: Key("${widget.id}-arrow"),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toEnd,
+                      child: SizedBox(
+                        width: 32,
+                        height: widget.height,
+                        child: Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                          color: AppColors.gold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
