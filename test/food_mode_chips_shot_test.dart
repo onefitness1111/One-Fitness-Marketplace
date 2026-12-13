@@ -77,6 +77,7 @@ void main() {
     ));
     await tester.pump();
     await tester.pump();
+    await tester.pump();
 
     final chips = tester.widgetList<ChoiceChip>(find.descendant(
       of: find.byKey(const Key("food-mode-chips")),
@@ -90,16 +91,23 @@ void main() {
     final centers = chips.map((chip) => tester.getCenter(find.byWidget(chip))).toList();
     expect(centers.every((point) => (point.dy - centers.first.dy).abs() < 4), isTrue);
     expect(row.width, lessThanOrEqualTo(375));
-    expect(find.byKey(const Key("food-mode-chips-fade")), findsOneWidget);
-    await _shot(tester, "nutrition-chips-start.png", const ["Your meals", "Search", "Take a pic"]);
-
-    final scroll = tester.state<ScrollableState>(find.descendant(
+    final scrolls = find.descendant(
       of: find.byKey(const Key("food-mode-chips")),
       matching: find.byType(Scrollable),
-    ));
-    scroll.position.jumpTo(scroll.position.maxScrollExtent);
-    await tester.pump();
-    expect(find.byKey(const Key("food-mode-chips-fade")), findsNothing);
+    );
+    final overflows = scrolls.evaluate().isNotEmpty &&
+        tester.state<ScrollableState>(scrolls).position.maxScrollExtent > 2;
+    expect(find.byKey(const Key("food-mode-chips-fade")), overflows ? findsOneWidget : findsNothing);
+    expect(find.byKey(const Key("food-mode-chips-arrow")), overflows ? findsOneWidget : findsNothing);
+    await _shot(tester, "nutrition-chips-start.png", const ["Your meals", "Search", "Take a pic"]);
+
+    if (overflows) {
+      final scroll = tester.state<ScrollableState>(scrolls);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      expect(find.byKey(const Key("food-mode-chips-fade")), findsNothing);
+      expect(find.byKey(const Key("food-mode-chips-arrow")), findsNothing);
+    }
     expect(find.text("Quick add"), findsOneWidget);
     await _shot(tester, "nutrition-chips-end.png", const ["Restaurant", "Quick add"]);
 

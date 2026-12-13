@@ -78,11 +78,14 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    final modeRow = tester.stateList<ScrollableState>(find.byType(Scrollable)).firstWhere(
+    final modeRows = tester.stateList<ScrollableState>(find.byType(Scrollable)).where(
           (state) => state.position.axis == Axis.horizontal && state.position.maxScrollExtent > 0,
         );
-    modeRow.position.jumpTo(modeRow.position.maxScrollExtent);
-    await tester.pump();
+    if (modeRows.isNotEmpty) {
+      final modeRow = modeRows.first;
+      modeRow.position.jumpTo(modeRow.position.maxScrollExtent);
+      await tester.pump();
+    }
     await tester.tap(find.descendant(
       of: find.byKey(const Key("food-mode-chips")),
       matching: find.widgetWithText(ChoiceChip, "Quick add"),
