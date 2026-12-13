@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
@@ -1027,14 +1028,27 @@ class _GuidelinesCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "My guidelines",
-            style: TextStyle(
-              color: AppColors.mute,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  "My guidelines",
+                  style: TextStyle(
+                    color: AppColors.mute,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ),
+              AnimatedRotation(
+                key: const Key("nutrition-guidelines-chevron"),
+                turns: open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: Icon(LucideIcons.chevronDown, size: 18, color: AppColors.gold),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           if (!open)
