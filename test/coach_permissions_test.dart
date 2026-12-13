@@ -371,7 +371,7 @@ void main() {
                   warning: "Balance \$25.00.",
                   bookAnywayEnabled: true,
                   canCharge: false,
-                  onCharge: () async => null,
+                  onCharge: () async => const BookingChargeOutcome.booked(),
                 ),
               ),
               child: const Text("open"),

@@ -68,6 +68,7 @@ import "../../data/models/squad.dart";
 import "../../data/models/squad_chat_message.dart";
 import "../../data/models/trainer.dart";
 import "../../data/models/trainer_note.dart";
+import "../payments/balance_booking_charge.dart";
 import "../payments/balance_breakdown.dart";
 import "../payments/outstanding_balance.dart";
 import "../../data/models/waitlist_entry.dart";
@@ -4642,8 +4643,10 @@ class SupabaseService {
   }
 
   /// Charges each unpaid fee on the card already saved for this client.
-  /// Uses the existing charge-client function. Returns null when every
-  /// charge succeeds. The message never includes a card number or address.
+  /// The booking dialog does not use this: a balance from an adjustment
+  /// has no unpaid fee row, so this would charge nothing. Collect Payments
+  /// still settles fee rows here. Returns null when every charge succeeds.
+  /// The message never includes a card number or address.
   static Future<String?> chargeOutstandingOnFile(String clientId) async {
     final fees = await loadUnpaidFeeCharges(clientId);
     if (fees.isEmpty) {
@@ -4664,6 +4667,18 @@ class SupabaseService {
       }
     }
     return null;
+  }
+
+  /// Owner only. Charges the balance this client already owes, once.
+  /// Does not create a fee and does not charge unpaid fee rows on top.
+  /// A bank debit that is still processing books the session. A decline
+  /// does not. The message has no card number, bank digits, phone, or email.
+  static Future<BookingChargeOutcome> chargeBalanceForBooking(String clientId) async {
+    try {
+      return interpretBalanceCollection(await collectClientBalance(clientId));
+    } catch (e) {
+      return interpretBalanceCollectionFailure(e);
+    }
   }
 
   /// Owner only. Clears the negative balance and marks the unpaid fees waived.

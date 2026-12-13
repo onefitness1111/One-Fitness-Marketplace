@@ -1,21 +1,26 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+
 import "../../../data/providers/coach_permissions_provider.dart";
+import "../../../core/payments/balance_booking_charge.dart";
 import "../../../core/payments/outstanding_balance.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 
+export "../../../core/payments/balance_booking_charge.dart";
+
 /// True when staff may continue adding this client.
 ///
-/// A negative balance always shows the outstanding-balance dialog. Charging
-/// the card on file has to succeed before the session is booked. Booking
-/// anyway is the one grace booking, and only while that grace is still open
-/// for a coach. The owner can always book anyway.
+/// A negative balance always shows the outstanding-balance dialog. The owner
+/// can charge the balance already owed, on the saved card or bank, and the
+/// session is booked only when that charge is accepted or still processing
+/// at the bank. Booking anyway is the one grace booking, and only while that
+/// grace is still open for a coach. The owner can always book anyway.
 Future<bool> confirmStaffBalanceAdd(
   BuildContext context, {
   required String clientId,
   required bool isOwner,
-  Future<String?> Function(String clientId)? chargeBalance,
+  Future<BookingChargeOutcome> Function(String clientId)? chargeBalance,
 }) async {
   final check = await SupabaseService.checkBookingBalance(
     clientId,
@@ -25,11 +30,21 @@ Future<bool> confirmStaffBalanceAdd(
   );
   if (!check.owes) return true;
   if (!context.mounted) return false;
-  // Charging the card is the owner's "Charge fees" switch for this coach.
-  var canCharge = true;
+  // The charge-fees switch is read here. Collecting a balance is owner-only,
+  // so a coach does not get the charge button even when that switch is on.
+  var chargeFeesAllowed = false;
   try {
-    canCharge = ProviderScope.containerOf(context, listen: false).read(coachCanProvider(CoachPermission.chargeFees));
-  } catch (_) {}
+    chargeFeesAllowed = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(coachCanProvider(CoachPermission.chargeFees));
+  } catch (_) {
+    chargeFeesAllowed = isOwner;
+  }
+  final canCharge = staffMayCollectBalanceOnBooking(
+    isOwner: isOwner,
+    chargeFeesAllowed: chargeFeesAllowed,
+  );
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => StaffBalanceDialog(
@@ -37,7 +52,8 @@ Future<bool> confirmStaffBalanceAdd(
       bookAnywayEnabled: check.allowed,
       canCharge: canCharge,
       blockedNote: check.allowed ? null : kCoachGraceUsedNote,
-      onCharge: () => (chargeBalance ?? SupabaseService.chargeOutstandingOnFile)(clientId),
+      onCharge: () =>
+          (chargeBalance ?? SupabaseService.chargeBalanceForBooking)(clientId),
     ),
   );
   return go == true;
@@ -55,13 +71,14 @@ class StaffBalanceDialog extends StatefulWidget {
     this.canCharge = true,
   });
 
-  /// False for a coach without "Charge fees": the charge button is not shown.
+  /// False for a coach. Collecting the balance is owner-only, so the charge
+  /// button is not shown and the copy does not mention a card or a bank.
   final bool canCharge;
 
   final String warning;
   final bool bookAnywayEnabled;
   final String? blockedNote;
-  final Future<String?> Function() onCharge;
+  final Future<BookingChargeOutcome> Function() onCharge;
 
   @override
   State<StaffBalanceDialog> createState() => _StaffBalanceDialogState();
@@ -77,20 +94,25 @@ class _StaffBalanceDialogState extends State<StaffBalanceDialog> {
       _busy = true;
       _error = null;
     });
-    String? error;
+    BookingChargeOutcome outcome;
     try {
-      error = await widget.onCharge();
-    } catch (_) {
-      error = "The card on file was declined. Nothing was booked.";
+      outcome = await widget.onCharge();
+    } catch (e) {
+      outcome = interpretBalanceCollectionFailure(e);
     }
     if (!mounted) return;
-    if (error == null) {
+    if (outcome.book) {
+      final note = outcome.notice;
+      if (note != null && note.isNotEmpty) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(note)));
+      }
       Navigator.pop(context, true);
       return;
     }
     setState(() {
       _busy = false;
-      _error = error;
+      _error = outcome.error ?? failedBookingMessage;
     });
   }
 
@@ -104,8 +126,10 @@ class _StaffBalanceDialogState extends State<StaffBalanceDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            "${widget.warning} You can add them to one session while this is unpaid. "
-            "The charge uses the card on file.",
+            staffBalanceDialogBody(
+              warning: widget.warning,
+              canCharge: widget.canCharge,
+            ),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 14, height: 1.4),
           ),
