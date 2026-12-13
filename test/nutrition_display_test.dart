@@ -151,6 +151,7 @@ void main() {
       expect(find.text("Show Calorie dial"), findsOneWidget);
       expect(find.text("Show Protein, carbs, and fats"), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key("nutrition-show-ring")));
       await tester.tap(find.byKey(const Key("nutrition-show-ring")));
       await tester.pump();
       expect(find.byKey(const Key("calorie-ring-center")), findsOneWidget);

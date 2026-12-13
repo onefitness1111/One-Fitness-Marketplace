@@ -3,9 +3,8 @@ import "widget_board.dart";
 /// What the client wants to see on their own Nutrition page.
 ///
 /// The Log food page is arranged here: the order of the blocks, which of
-/// them the client has pressed and held to hide, and which two share a
-/// row. All of that lives in the same `nutritionDisplay` object the server
-/// already accepts.
+/// them the client has hidden, and which two share a row. All of that
+/// lives in the same `nutritionDisplay` object the server already accepts.
 ///
 /// [hideCalories] and [hideMacros] are the older switches. The page no
 /// longer shows those switches. [adoptingLegacyHides] turns a saved `true`
@@ -30,7 +29,7 @@ class NutritionDisplay {
   /// where it was.
   final List<String> widgetOrder;
 
-  /// Blocks the client pressed and held.
+  /// Blocks the client has hidden.
   final List<String> hiddenWidgets;
 
   /// Shared rows, each `[left, right]`. A block that cannot share a row

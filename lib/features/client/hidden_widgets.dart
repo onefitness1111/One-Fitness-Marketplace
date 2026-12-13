@@ -11,7 +11,7 @@ class WidgetLayoutHint extends StatelessWidget {
   const WidgetLayoutHint({super.key});
 
   static const text =
-      "Press and hold to hide. Drag to move. Drop one on another to share a row.";
+      "Press and hold a tile to drag it. Triple tap a tile to hide it. Drop one on another to share a row.";
 
   @override
   Widget build(BuildContext context) {
@@ -25,8 +25,8 @@ class WidgetLayoutHint extends StatelessWidget {
   }
 }
 
-/// The blocks a client has pressed and held to hide, each with a way to
-/// put it back. Shown on the page when some blocks are still up, and inside
+/// The blocks a client has hidden, each with a way to put it back. Shown
+/// at the bottom of the page when some blocks are still up, and inside
 /// the sheet opened by [HiddenWidgetsPrompt].
 class HiddenWidgetsList extends StatelessWidget {
   const HiddenWidgetsList({

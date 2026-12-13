@@ -572,13 +572,6 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
             ),
           ),
           const WidgetLayoutHint(),
-          if (hidden.isNotEmpty && !showEmpty)
-            HiddenWidgetsList(
-              ids: hidden,
-              labelOf: HealthWidgets.labelOf,
-              showKeyFor: (id) => Key("health-show-$id"),
-              onShow: (id) => _persistLayout(display.showing(id)),
-            ),
           if (showEmpty)
             HiddenWidgetsPrompt(
               buttonKey: const Key("health-add-widget"),
@@ -687,6 +680,13 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                   color: AppColors.mute,
                 ),
               ),
+            ),
+          if (hidden.isNotEmpty && !showEmpty)
+            HiddenWidgetsList(
+              ids: hidden,
+              labelOf: HealthWidgets.labelOf,
+              showKeyFor: (id) => Key("health-show-$id"),
+              onShow: (id) => _persistLayout(display.showing(id)),
             ),
         ],
       ),

@@ -30,7 +30,7 @@ import "restaurant_sheet.dart";
 
 /// Client nutrition page. One day and one training/rest toggle drive the
 /// targets, the reference calorie budget, and the food log. On Log food
-/// the client can drag those blocks into a new order, or press and hold a
+/// the client can press and hold a block to drag it, or triple tap a
 /// block to hide it. Meals and the grocery list stay on their own tabs.
 class NutritionTab extends ConsumerStatefulWidget {
   const NutritionTab({super.key, this.estimateIngredient});
@@ -524,7 +524,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
         children: [
           dayHeader,
           const WidgetLayoutHint(),
-          if (!logEmpty) const _ShowHiddenControls(),
           if (logEmpty)
             HiddenWidgetsPrompt(
               buttonKey: const Key("nutrition-add-widget"),
@@ -536,6 +535,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             text:
                 "Complete your Nutritional Assessment (under Forms) so your coach can build your nutrition program. It'll show up here. You can still log food above.",
           ),
+          if (!logEmpty) const _ShowHiddenControls(),
         ],
       );
     }
@@ -566,7 +566,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             onChanged: (value) => setState(() => _dayType = value),
           ),
           const WidgetLayoutHint(),
-          if (!showEmpty) const _ShowHiddenControls(),
           const SizedBox(height: 12),
           if (_panel == 0) ...[
             if (showEmpty)
@@ -594,16 +593,18 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
                 onCopy: () => _copyGrocery(grocery),
               ),
           ],
-          // Bottom of this page on purpose. Guideline 1.4.1 wants the
-          // citations easy to find: the first two sources and the short
-          // disclaimer are always visible, and the rest open in place.
-          // Shown whenever there is a program — the targets are themselves
-          // a health recommendation, with or without written guidelines.
+          // Guideline 1.4.1 wants the citations easy to find: the first two
+          // sources and the short disclaimer are always visible, and the
+          // rest open in place. Shown whenever there is a program — the
+          // targets are themselves a health recommendation, with or without
+          // written guidelines. The hidden-widgets list follows them so a
+          // client looking for a hidden block finds it at the bottom.
           const SourceCitations(
             sources: kNutritionSources,
             disclaimer: kNutritionDisclaimer,
             initiallyVisible: 2,
           ),
+          if (!showEmpty) const _ShowHiddenControls(),
         ],
       ),
     );
