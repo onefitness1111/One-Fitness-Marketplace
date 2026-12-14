@@ -75,6 +75,12 @@ verify_jwt = true
 [functions.notify-moderation]
 verify_jwt = true
 
+# Owner emails the gym about a membership freeze, or an early unfreeze.
+# Signed-in owner only. Not deployed until the owner deploys it.
+# Apply the gym membership notices migration first.
+[functions.send-gym-membership-notice]
+verify_jwt = true
+
 # WHOOP OAuth start. Signed-in clients only.
 [functions.wearable-connect-start]
 verify_jwt = true

@@ -19,6 +19,7 @@ import "../../../data/models/live_session.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "automation_emails_screen.dart";
+import "gym_membership_mail_settings.dart";
 import "manage_coupons_screen.dart";
 import "../dashboard/sms_opt_in_ask_card.dart";
 import "../dashboard/update_announcement_card.dart";
@@ -280,6 +281,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SectionLabel("Extras"),
+                  GymMembershipMailSettings(),
                   UpdateAnnouncementCard(),
                   SmsOptInAskCard(),
                 ],

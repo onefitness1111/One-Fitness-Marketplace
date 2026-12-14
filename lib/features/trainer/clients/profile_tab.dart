@@ -42,6 +42,8 @@ import "purchase_for_client_section.dart";
 import "../../../core/utils/phone_guard.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../core/utils/freeze_utils.dart";
+import "../../../core/utils/gym_membership_notice.dart";
+import "gym_membership_notice_screen.dart";
 
 /// Mirrors Profile.jsx (viewed from the coach side, via TrainerView). Trimmed
 /// vs. the web: Edit Profile is a simplified name/email/phone/city form here
@@ -84,6 +86,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     if (oldWidget.clientId != widget.clientId) {
       _stripeAskedFor = null;
       _stripeRenewalCents = null;
+      _gymNotices = const [];
+      _gymDraft = null;
+      _loadGymNotices();
     }
   }
 
@@ -131,6 +136,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       final phone = await SupabaseService.loadEmergencyPhone(widget.clientId);
       if (mounted) setState(() => _emergencyPhone = phone);
     });
+    _loadGymNotices();
   }
 
   bool _editing = false;
@@ -147,6 +153,32 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   final _freezeEnd = TextEditingController();
   final _freezeReason = TextEditingController();
   String? _freezeErr;
+  List<GymMembershipNotice> _gymNotices = const [];
+  GymMembershipNoticeDraft? _gymDraft;
+
+  Future<void> _loadGymNotices() async {
+    if (ref.read(trainerAuthProvider) != "owner") return;
+    try {
+      final rows = await SupabaseService.loadGymMembershipNotices(widget.clientId);
+      if (mounted) setState(() => _gymNotices = rows);
+    } catch (_) {}
+  }
+
+  /// Opens the review after a successful owner freeze, or after the owner
+  /// ends a freeze before its scheduled end date. A freeze that simply
+  /// reaches that date does not come here. Skip sends nothing.
+  Future<void> _openGymNotice(GymMembershipNoticeDraft draft) async {
+    if (!mounted || ref.read(trainerAuthProvider) != "owner") return;
+    var gym = "";
+    var cc = "";
+    try {
+      final mail = await SupabaseService.loadGymMembershipMail();
+      gym = mail.gymEmail;
+      cc = mail.ccEmail;
+    } catch (_) {}
+    if (!mounted || ref.read(trainerAuthProvider) != "owner") return;
+    setState(() => _gymDraft = draft.withRecipients(gym, cc));
+  }
 
   @override
   void dispose() {
@@ -205,6 +237,29 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   Widget build(BuildContext context, [WidgetRef? _]) => _build(context, ref);
 
   Widget _build(BuildContext context, WidgetRef ref) {
+    final draft = _gymDraft;
+    if (draft != null && ref.watch(trainerAuthProvider) == "owner") {
+      return LocalBackScope(
+        isOpen: true,
+        onBack: () => setState(() => _gymDraft = null),
+        child: GymMembershipNoticeScreen(
+          draft: draft,
+          onClose: () => setState(() => _gymDraft = null),
+          onSend: (subject, body) async {
+            await SupabaseService.sendGymMembershipNotice(
+              clientId: draft.clientId,
+              kind: draft.kind,
+              startOn: draft.startOn,
+              endOn: draft.endOn,
+              resumeOn: draft.resumeOn,
+              subject: subject,
+              text: body,
+            );
+            await _loadGymNotices();
+          },
+        ),
+      );
+    }
     final roster = ref.watch(trainerRosterProvider);
     final matches = roster.where((c) => c.id == widget.clientId);
     if (matches.isEmpty) return const SizedBox.shrink();
@@ -557,6 +612,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                 ),
                               ),
                             ),
+                          if (ref.watch(trainerAuthProvider) == "owner")
+                            for (final notice in _gymNotices)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: EnrichFitNotifiedText(notice: notice),
+                              ),
                           if ((plan == null ? null : heldSessionsLeft(info, plan, bookings)) case final held?)
                             Padding(
                               padding: const EdgeInsets.only(top: 3),
@@ -1212,6 +1273,19 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
           SnackBar(content: Text(unfreezeResultMessage(res, plans ?? info.plans))),
         );
       }
+      final endOn = calendarDay(info.membershipFreezeEndsAt);
+      final today = isoTodayPacific();
+      if (unfreezeIsEarly(resumeOn: today, endOn: endOn)) {
+        final storedStart = calendarDay(info.membershipPausedAt);
+        final startOn = storedStart.isEmpty ? today : storedStart;
+        await _openGymNotice(gymEarlyUnfreezeDraft(
+          clientId: info.id,
+          clientName: info.name,
+          startOn: startOn,
+          endOn: endOn,
+          resumeOn: today,
+        ));
+      }
     } catch (e) {
       if (mounted)
         setState(
@@ -1386,6 +1460,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         );
       }
       if (mounted) setState(() => _freezing = false);
+      await _openGymNotice(gymFreezeDraft(
+        clientId: info.id,
+        clientName: info.name,
+        startOn: start,
+        endOn: end,
+      ));
     } catch (e) {
       if (mounted)
         setState(
