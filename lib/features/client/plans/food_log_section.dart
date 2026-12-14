@@ -400,7 +400,11 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     );
     Map<String, dynamic> res;
     try {
-      res = await SupabaseService.estimatePlate(base64Encode(bytes), totalGrams: submission.grams);
+      res = await SupabaseService.estimatePlate(
+        base64Encode(bytes),
+        totalGrams: submission.grams,
+        note: submission.note,
+      );
     } catch (e) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       if (context.mounted) {
@@ -436,6 +440,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
           plate: plate,
           weightLabel: submission.amountLabel,
           portionUnit: submission.unit,
+          note: submission.note,
         ),
       ),
     );
@@ -2238,11 +2243,20 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
 
 /// The estimate a client checks after a plate photo, including a hot-bar photo.
 class PlateEstimateConfirm extends StatefulWidget {
-  const PlateEstimateConfirm({super.key, required this.plate, this.weightLabel, this.portionUnit = plateWeightDefaultUnit});
+  const PlateEstimateConfirm({
+    super.key,
+    required this.plate,
+    this.weightLabel,
+    this.portionUnit = plateWeightDefaultUnit,
+    this.note,
+  });
 
   final SettledPlateEstimate plate;
   final String? weightLabel;
   final String portionUnit;
+
+  /// The note typed under the photo. Saved on the logged line. Blank stays off.
+  final String? note;
 
   @override
   State<PlateEstimateConfirm> createState() => _PlateEstimateConfirmState();
@@ -2324,6 +2338,7 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
                     carbs: double.tryParse(_c.text.trim()) ?? 0,
                     fats: double.tryParse(_f.text.trim()) ?? 0,
                     lines: foodLogLinesFromPlateFoods(widget.plate.foods, widget.portionUnit),
+                    note: plateNoteText(widget.note ?? ""),
                   ),
                 );
               },

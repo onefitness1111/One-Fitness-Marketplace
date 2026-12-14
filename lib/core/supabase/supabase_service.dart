@@ -4224,8 +4224,12 @@ class SupabaseService {
   /// [totalGrams] is an optional sticker weight for the whole plate. Until
   /// the function that reads it is deployed, the field is ignored. Callers
   /// fit the returned numbers to that weight on the phone in that case.
-  static Future<Map<String, dynamic>> estimatePlate(String jpegBase64, {double? totalGrams}) =>
-      _invokeFunction("estimate-plate", plateEstimatePayload(jpegBase64, totalGrams: totalGrams));
+  ///
+  /// [note] is an optional comment about food the photo does not show.
+  /// A blank note is left off the request. Until the function that reads
+  /// it is deployed, the field is ignored.
+  static Future<Map<String, dynamic>> estimatePlate(String jpegBase64, {double? totalGrams, String? note}) =>
+      _invokeFunction("estimate-plate", plateEstimatePayload(jpegBase64, totalGrams: totalGrams, note: note));
 
   /// Protein, carbs, and fat for a food name at a calorie count the client
   /// already typed. No photo. Same function as [estimatePlate]. The phone

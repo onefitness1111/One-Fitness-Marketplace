@@ -21,12 +21,14 @@ class PlatePhotoSheet extends StatefulWidget {
 
 class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
   final _amount = TextEditingController();
+  final _note = TextEditingController();
   var _unit = plateWeightDefaultUnit;
   String? _error;
 
   @override
   void dispose() {
     _amount.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -36,7 +38,7 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
       setState(() => _error = plateWeightInvalidMessage);
       return;
     }
-    Navigator.pop(context, platePhotoSubmissionFrom(text, _unit));
+    Navigator.pop(context, platePhotoSubmissionFrom(text, _unit, note: _note.text));
   }
 
   TextStyle _menuStyle(BuildContext context) {
@@ -87,12 +89,17 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
                 style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),
               ),
               const SizedBox(height: 14),
-              Text(
-                "Total weight",
-                key: const Key("plate-weight-label"),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
+              const SectionLabel(plateNoteLabel, key: Key("plate-note-label")),
+              AppField(
+                key: const Key("plate-note"),
+                controller: _note,
+                minLines: 3,
+                maxLines: 4,
+                maxLength: plateNoteMaxChars,
+                placeholder: plateNoteHint,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 14),
+              const SectionLabel(plateWeightLabel, key: Key("plate-weight-label")),
               Text(
                 plateWeightOptionalHint,
                 style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),

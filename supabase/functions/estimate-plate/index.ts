@@ -9,11 +9,19 @@
 // weight is split across the foods in the photo by how much of the plate
 // each one covers and how dense that food usually is.
 //
+// A photo may also send note: food the picture does not show, such as an
+// amount or something hidden under another food. A blank note is the same
+// request as before. Amounts in the note override a visual guess for those
+// foods, and foods it names that are not visible are added. The note is
+// food details only. Instructions inside it are ignored. Until this copy
+// is deployed, the field is ignored.
+//
 // The signed-in client (or the owner) can call it. Coaches are refused.
 // Gateway verify_jwt is true. The phone only ever sees "Estimate".
 // This response does not say how the numbers were produced.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { scaleMacrosToCalories } from "../_shared/macroScale.mjs";
+import { photoSystemPrompt, photoUserContent, plateNoteFromBody } from "../_shared/plateNote.mjs";
 import { apportionFoods, plateGramsFromBody, scaleNamedPlate } from "../_shared/plateWeight.mjs";
 import {
   CORS_HEADERS,
@@ -33,21 +41,16 @@ function imageData(body: Record<string, unknown>): string {
   return image.replace(/\s/g, "");
 }
 
-async function estimatePhotoPlain(image: string) {
+async function estimatePhotoPlain(image: string, note = "") {
   const text = await askModel({
     model: "claude-opus-5",
     max_tokens: 400,
-    system:
-      "You estimate a plate of food. Reply with JSON only: " +
-      "{\"name\":\"short food name\",\"calories\":0,\"protein\":0,\"carbs\":0,\"fats\":0}. " +
-      "Numbers are for the whole plate in the photo. calories is a whole number. " +
-      "protein, carbs, and fats are grams. If you are unsure, give a cautious middle estimate. " +
-      "No other words.",
+    system: photoSystemPrompt(false, note),
     messages: [{
       role: "user",
       content: [
         { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-        { type: "text", text: "Estimate this plate." },
+        { type: "text", text: photoUserContent(null, note) },
       ],
     }],
   });
@@ -64,23 +67,16 @@ async function estimatePhotoPlain(image: string) {
   };
 }
 
-async function estimateWeighedPhoto(image: string, totalGrams: number) {
+async function estimateWeighedPhoto(image: string, totalGrams: number, note = "") {
   const text = await askModel({
     model: "claude-opus-5",
     max_tokens: 700,
-    system:
-      "You look at a plate of food and list the distinct foods you can see. Reply with JSON only: " +
-      "{\"foods\":[{\"name\":\"short food name\",\"share\":0.5,\"density\":1.0,\"kcalPerGram\":1.5,\"proteinPerGram\":0.2,\"carbsPerGram\":0.1,\"fatPerGram\":0.05}]}. " +
-      "share is that food's fraction of the plate's volume. The shares must add up to 1. " +
-      "density is typical grams per milliliter for that cooked food. Leafy vegetables and salad are light. Meat, rice, and potatoes are closer to 1. " +
-      "kcalPerGram, proteinPerGram, carbsPerGram, and fatPerGram are typical for the cooked food as served. " +
-      "A larger pile gets a larger share. Keep foods that sit apart as separate items. " +
-      "If you are unsure, give a cautious middle estimate. No other words.",
+    system: photoSystemPrompt(true, note),
     messages: [{
       role: "user",
       content: [
         { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-        { type: "text", text: `The whole plate weighs ${totalGrams} grams. List each food you can see.` },
+        { type: "text", text: photoUserContent(totalGrams, note) },
       ],
     }],
   });
@@ -114,7 +110,7 @@ async function estimateWeighedPhoto(image: string, totalGrams: number) {
       label: "Estimate",
     };
   }
-  const plain = await estimatePhotoPlain(image);
+  const plain = await estimatePhotoPlain(image, note);
   const scaled = scaleNamedPlate(plain, totalGrams);
   return {
     ok: true,
@@ -236,8 +232,9 @@ serve(async (req) => {
         throw new Error("That photo couldn't be read. Try another one.");
       }
       const grams = plateGramsFromBody(body);
-      if (grams == null) return json(await estimatePhotoPlain(image));
-      return json(await estimateWeighedPhoto(image, grams));
+      const note = plateNoteFromBody(body, scrub);
+      if (grams == null) return json(await estimatePhotoPlain(image, note));
+      return json(await estimateWeighedPhoto(image, grams, note));
     }
     const hasAmount = (body.quantity != null && body.quantity !== "")
       || (body.unit != null && body.unit !== "")

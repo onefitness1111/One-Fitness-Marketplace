@@ -44,6 +44,7 @@ void main() {
         fiber: 2,
         lines: lines,
         loggedAt: loggedAt,
+        note: "  6 oz chicken, rice under the chicken  ",
       );
 
       final again = FoodLogItem.fromJson(item.toJson())!;
@@ -59,6 +60,8 @@ void main() {
       expect(foodLogLoggedAtLabel(again.loggedAt), "7:42 AM");
       expect(again.toJson()["lines"], hasLength(2));
       expect(again.toJson()["loggedAt"], isA<String>());
+      expect(again.note, "6 oz chicken, rice under the chicken");
+      expect(again.toJson()["note"], "6 oz chicken, rice under the chicken");
 
       final old = FoodLogItem.fromJson({
         "id": "log-meal-old",
@@ -72,8 +75,10 @@ void main() {
       })!;
       expect(old.lines, isEmpty);
       expect(old.loggedAt, isNull);
+      expect(old.note, isEmpty);
       expect(old.toJson().containsKey("lines"), isFalse);
       expect(old.toJson().containsKey("loggedAt"), isFalse);
+      expect(old.toJson().containsKey("note"), isFalse);
 
       final day = const FoodLog().add("2026-12-14", "lunch", old);
       final stored = FoodLog.fromJson(
@@ -82,6 +87,20 @@ void main() {
       expect(stored.name, "Turkey wrap");
       expect(stored.lines, isEmpty);
       expect(stored.loggedAt, isNotNull);
+      expect(stored.note, isEmpty);
+
+      final noted = FoodLogItem.fromJson({
+        "id": "snap-1",
+        "name": "Chicken plate",
+        "qty": 1,
+        "unit": "plate",
+        "calories": 540,
+        "note": "  ${"a" * 400}  ",
+      })!;
+      expect(noted.note.length, 300);
+      final kept = const FoodLog().add("2026-12-14", "dinner", noted);
+      expect(kept.lines("2026-12-14", "dinner").single.note, noted.note);
+      expect(kept.recents.single.note, noted.note);
     },
   );
 
