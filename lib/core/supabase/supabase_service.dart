@@ -230,11 +230,14 @@ class SupabaseService {
     bool confirmedOver18 = false,
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    await client.from("profiles").update({
-      "accepted_terms_at": now,
-      "accepted_terms_version": version,
-      if (confirmedOver18) "over_18_confirmed_at": now,
-    }).eq("id", userId);
+    await client
+        .from("profiles")
+        .update({
+          "accepted_terms_at": now,
+          "accepted_terms_version": version,
+          if (confirmedOver18) "over_18_confirmed_at": now,
+        })
+        .eq("id", userId);
   }
 
   /// Whether this user still needs to accept the current Terms — true for
@@ -269,26 +272,21 @@ class SupabaseService {
       data: {"requested_role": "client", "name": name, "phone": phone ?? ""},
     );
     final userId = res.user?.id;
-    if (userId == null)
-      throw Exception("Sign-up failed — no account was created.");
+    if (userId == null) throw Exception("Sign-up failed — no account was created.");
     // A referring coach — best-effort, case-insensitive lookup against
     // `trainers.coach_code`. A typo or unknown code just means no referral
     // link; it never blocks account creation.
     String? referringTrainerId;
     final trimmedCode = coachCode?.trim() ?? "";
     if (trimmedCode.isNotEmpty) {
-      final match = await client
-          .from("trainers")
-          .select("profile_id")
-          .ilike("coach_code", trimmedCode)
-          .maybeSingle();
+      final match = await client.from("trainers").select("profile_id").ilike("coach_code", trimmedCode).maybeSingle();
       referringTrainerId = match?["profile_id"] as String?;
     }
     if (firstName != null || lastName != null) {
-      await client.from("profiles").update({
-        if (firstName != null) "first_name": firstName,
-        if (lastName != null) "last_name": lastName,
-      }).eq("id", userId);
+      await client
+          .from("profiles")
+          .update({if (firstName != null) "first_name": firstName, if (lastName != null) "last_name": lastName})
+          .eq("id", userId);
     }
     // Upsert, not insert: trg_ensure_client_row already created this row
     // the moment the profile appeared, so a plain insert collides on
@@ -302,8 +300,7 @@ class SupabaseService {
       if (birthday != null) "birthday": birthday,
       // The referring coach is recorded for the one-time Coach Code
       // alert. It does not assign the client to that coach.
-      if (referringTrainerId != null)
-        "referred_by_trainer_id": referringTrainerId,
+      if (referringTrainerId != null) "referred_by_trainer_id": referringTrainerId,
     }, onConflict: "profile_id");
     // Same shape for the same reason — a retry after a failure part-way
     // through must not trip over its own earlier half-success.
@@ -317,10 +314,8 @@ class SupabaseService {
   /// Clears the referring coach's one-time "Coach Code" Needs Attention
   /// alert for this client — called when the coach opens the client's
   /// profile from that alert.
-  static Future<void> markCoachCodeAlertSeen(String clientId) => client
-      .from("clients")
-      .update({"coach_code_alert_seen": true})
-      .eq("profile_id", clientId);
+  static Future<void> markCoachCodeAlertSeen(String clientId) =>
+      client.from("clients").update({"coach_code_alert_seen": true}).eq("profile_id", clientId);
 
   /// { code, expiresAt, generatedAt, usedAt } or null — the current staff
   /// approval code a prospective coach needs to self-signup.
@@ -377,8 +372,7 @@ class SupabaseService {
       data: {"requested_role": "client", "name": name, "phone": phone ?? ""},
     );
     final userId = res.user?.id;
-    if (userId == null)
-      throw Exception("Sign-up failed — no account was created.");
+    if (userId == null) throw Exception("Sign-up failed — no account was created.");
     try {
       await client.rpc("grant_coach_with_code", params: {"entered_code": approvalCode});
     } catch (e) {
@@ -401,19 +395,13 @@ class SupabaseService {
         // this in from their profile later.
         if (availability != null && availability.isNotEmpty)
           "availability": availability.map(_availabilityToJson).toList(),
-        if (disciplines != null && disciplines.isNotEmpty)
-          "disciplines": disciplines,
+        if (disciplines != null && disciplines.isNotEmpty) "disciplines": disciplines,
         // Picked at signup from the gym's own catalogue — the booking flow
         // only offers a coach for the types they hold.
-        if (sessionTypes != null && sessionTypes.isNotEmpty)
-          "session_types": sessionTypes,
+        if (sessionTypes != null && sessionTypes.isNotEmpty) "session_types": sessionTypes,
         if (locationName != null || locationAddress != null)
           "locations": [
-            {
-              "id": "loc-main",
-              "name": locationName ?? "",
-              "address": locationAddress ?? "",
-            },
+            {"id": "loc-main", "name": locationName ?? "", "address": locationAddress ?? ""},
           ],
         if (bio != null && bio.isNotEmpty) "bio": bio,
         if (beforeAfters != null && beforeAfters.isNotEmpty)
@@ -425,10 +413,7 @@ class SupabaseService {
       if (raw.contains("coach_name_taken") || raw.contains("trainers_coach_name_key")) {
         throw Exception("Another coach already uses that coach name. Pick a different one.");
       }
-      if (e.code == "23505")
-        throw Exception(
-          "That coach code is already taken — pick a different one.",
-        );
+      if (e.code == "23505") throw Exception("That coach code is already taken — pick a different one.");
       rethrow;
     }
     final profilePatch = <String, dynamic>{
@@ -483,18 +468,14 @@ class SupabaseService {
     // the only way to guarantee the owner's real session is untouched.
     final signUpRes = await http.post(
       Uri.parse("${SupabaseConfig.url}/auth/v1/signup"),
-      headers: {
-        "apikey": SupabaseConfig.publishableKey,
-        "Content-Type": "application/json",
-      },
+      headers: {"apikey": SupabaseConfig.publishableKey, "Content-Type": "application/json"},
       body: jsonEncode({
         "email": email,
         "password": password,
         "data": {"requested_role": "client", "name": name, "phone": phone ?? ""},
       }),
     );
-    final signUpBody =
-        jsonDecode(signUpRes.body) as Map<String, dynamic>? ?? {};
+    final signUpBody = jsonDecode(signUpRes.body) as Map<String, dynamic>? ?? {};
     if (signUpRes.statusCode >= 400) {
       throw Exception(
         (signUpBody["msg"] as String?) ??
@@ -503,11 +484,8 @@ class SupabaseService {
             "Sign-up failed (${signUpRes.statusCode}).",
       );
     }
-    final userId =
-        (signUpBody["user"] as Map<String, dynamic>?)?["id"] as String? ??
-        signUpBody["id"] as String?;
-    if (userId == null)
-      throw Exception("Sign-up failed — no account was created.");
+    final userId = (signUpBody["user"] as Map<String, dynamic>?)?["id"] as String? ?? signUpBody["id"] as String?;
+    if (userId == null) throw Exception("Sign-up failed — no account was created.");
     // The new login is a client until the owner promotes it. Pay fields on
     // the trainers row are accepted because this call runs as the owner.
     await client.rpc("owner_promote_coach", params: {"p_user": userId});
@@ -515,12 +493,9 @@ class SupabaseService {
       await client.from("trainers").insert({
         "profile_id": userId,
         "reviewed_by_owner": true, // owner-added coaches skip approval review
-        if (disciplines != null && disciplines.isNotEmpty)
-          "disciplines": disciplines,
-        if (sessionTypes != null && sessionTypes.isNotEmpty)
-          "session_types": sessionTypes,
-        if (locations != null && locations.isNotEmpty)
-          "locations": locations.map(_trainerLocationToJson).toList(),
+        if (disciplines != null && disciplines.isNotEmpty) "disciplines": disciplines,
+        if (sessionTypes != null && sessionTypes.isNotEmpty) "session_types": sessionTypes,
+        if (locations != null && locations.isNotEmpty) "locations": locations.map(_trainerLocationToJson).toList(),
         if (bio != null && bio.isNotEmpty) "bio": bio,
         if (beforeAfters != null && beforeAfters.isNotEmpty)
           "before_afters": beforeAfters.map(_beforeAfterToJson).toList(),
@@ -534,8 +509,7 @@ class SupabaseService {
         if (coachCode != null && coachCode.isNotEmpty) "coach_code": coachCode,
         if (payoutMode != null) "payout_mode": payoutMode,
         if (payoutRateCents != null) "payout_rate_cents": payoutRateCents,
-        if (referralCommissionPercent != null)
-          "referral_commission_percent": referralCommissionPercent,
+        if (referralCommissionPercent != null) "referral_commission_percent": referralCommissionPercent,
         if (unavailability != null && unavailability.isNotEmpty)
           "unavailability": unavailability.map(_unavailabilityToJson).toList(),
       });
@@ -544,17 +518,11 @@ class SupabaseService {
       if (raw.contains("coach_name_taken") || raw.contains("trainers_coach_name_key")) {
         throw Exception("Another coach already uses that coach name. Pick a different one.");
       }
-      if (e.code == "23505")
-        throw Exception(
-          "That coach code is already taken — pick a different one.",
-        );
+      if (e.code == "23505") throw Exception("That coach code is already taken — pick a different one.");
       rethrow;
     }
     if (photo != null) {
-      await client
-          .from("profiles")
-          .update({"photo_url": photo})
-          .eq("id", userId);
+      await client.from("profiles").update({"photo_url": photo}).eq("id", userId);
     }
     return userId;
   }
@@ -613,15 +581,11 @@ class SupabaseService {
   /// [columns] is a PostgREST select list. [profileId] limits it to one row.
   /// The body is decoded off the UI isolate. Used for record blobs, which
   /// are the largest payload in a sign-in.
-  static Future<List<Map<String, dynamic>>> fetchRecordRowsOffMain(
-    String columns, {
-    String? profileId,
-  }) async {
+  static Future<List<Map<String, dynamic>>> fetchRecordRowsOffMain(String columns, {String? profileId}) async {
     final decoded = await _getJson(
-      Uri.parse("${SupabaseConfig.url}/rest/v1/client_records").replace(queryParameters: {
-        "select": columns,
-        if (profileId != null) "profile_id": "eq.$profileId",
-      }),
+      Uri.parse(
+        "${SupabaseConfig.url}/rest/v1/client_records",
+      ).replace(queryParameters: {"select": columns, if (profileId != null) "profile_id": "eq.$profileId"}),
     );
     return _maps(decoded);
   }
@@ -694,14 +658,10 @@ class SupabaseService {
   ///
   /// A missing row is left untouched. The RPC only returns a person to
   /// themselves or the owner, so this never fills in anyone else.
-  static void mergeProfileContacts(
-    List<Map<String, dynamic>> profiles,
-    List<dynamic> contactRows,
-  ) {
+  static void mergeProfileContacts(List<Map<String, dynamic>> profiles, List<dynamic> contactRows) {
     final byId = <String, Map<String, dynamic>>{
       for (final raw in contactRows)
-        if (raw is Map && raw["id"] is String)
-          raw["id"] as String: Map<String, dynamic>.from(raw),
+        if (raw is Map && raw["id"] is String) raw["id"] as String: Map<String, dynamic>.from(raw),
     };
     for (final p in profiles) {
       final extra = byId[p["id"]];
@@ -715,7 +675,12 @@ class SupabaseService {
   /// the signed-in person or the owner. Throws when that row does not come
   /// back, so the caller can say the contact did not load.
   static Future<ProfileContact> loadProfileContact(String profileId) async {
-    final rows = await client.rpc("profile_contact_for", params: {"p_ids": [profileId]});
+    final rows = await client.rpc(
+      "profile_contact_for",
+      params: {
+        "p_ids": [profileId],
+      },
+    );
     final contact = profileContactFromRows(rows, profileId);
     if (contact == null) {
       throw Exception("profile_contact_for returned no row for $profileId");
@@ -740,8 +705,7 @@ class SupabaseService {
     final rows = await _rpcList("client_billing_for", {"p_ids": ids});
     final byId = <String, Map<String, dynamic>>{
       for (final raw in rows)
-        if (raw is Map && raw["profile_id"] is String)
-          raw["profile_id"] as String: raw.cast<String, dynamic>(),
+        if (raw is Map && raw["profile_id"] is String) raw["profile_id"] as String: raw.cast<String, dynamic>(),
     };
     for (final c in clients) {
       final extra = byId[c["profile_id"]];
@@ -756,8 +720,7 @@ class SupabaseService {
     final rows = await _rpcList("trainer_pay_for", {"p_ids": ids});
     final byId = <String, Map<String, dynamic>>{
       for (final raw in rows)
-        if (raw is Map && raw["profile_id"] is String)
-          raw["profile_id"] as String: raw.cast<String, dynamic>(),
+        if (raw is Map && raw["profile_id"] is String) raw["profile_id"] as String: raw.cast<String, dynamic>(),
     };
     for (final t in trainers) {
       final extra = byId[t["profile_id"]];
@@ -783,11 +746,7 @@ class SupabaseService {
       }
     }
     if (profile == null || profile["role"] != "client") return null;
-    final c = await client
-        .from("clients")
-        .select(_clientColumns)
-        .eq("profile_id", id)
-        .maybeSingle();
+    final c = await client.from("clients").select(_clientColumns).eq("profile_id", id).maybeSingle();
     final clientRow = Map<String, dynamic>.from(c ?? const {});
     if (c != null) await _attachBilling([clientRow]);
     return _clientInfoFromRow(profile, clientRow);
@@ -797,15 +756,9 @@ class SupabaseService {
     return rosterFromDirectory(await directoryWithContacts());
   }
 
-  static Future<List<Map<String, dynamic>>> fetchClientRows(
-    List<String> ids, {
-    bool includeBilling = true,
-  }) async {
+  static Future<List<Map<String, dynamic>>> fetchClientRows(List<String> ids, {bool includeBilling = true}) async {
     if (ids.isEmpty) return [];
-    final clients = await client
-        .from("clients")
-        .select(_clientColumns)
-        .inFilter("profile_id", ids);
+    final clients = await client.from("clients").select(_clientColumns).inFilter("profile_id", ids);
     final clientRows = [for (final c in clients as List) Map<String, dynamic>.from(c as Map)];
     // Billing is a second RPC. The home screen paints from the client row
     // itself; the balance banner fills in when billing returns.
@@ -813,19 +766,16 @@ class SupabaseService {
     return clientRows;
   }
 
-  static List<ClientInfo> rosterFromParts(
-    List<Map<String, dynamic>> directory,
-    List<Map<String, dynamic>> clientRows,
-  ) {
+  static List<ClientInfo> rosterFromParts(List<Map<String, dynamic>> directory, List<Map<String, dynamic>> clientRows) {
     final profileRows = [
       for (final p in directory)
         if (p["role"] == "client") Map<String, dynamic>.from(p),
     ];
-    final byId = {for (final c in clientRows) if (c["profile_id"] is String) c["profile_id"] as String: c};
-    return _safeMap(
-      profileRows,
-      (p) => _clientInfoFromRow(p, byId[p["id"]] ?? const {}),
-    );
+    final byId = {
+      for (final c in clientRows)
+        if (c["profile_id"] is String) c["profile_id"] as String: c,
+    };
+    return _safeMap(profileRows, (p) => _clientInfoFromRow(p, byId[p["id"]] ?? const {}));
   }
 
   static Future<List<ClientInfo>> rosterFromDirectory(List<Map<String, dynamic>> directory) async {
@@ -845,22 +795,19 @@ class SupabaseService {
   /// [includePay] is false at sign-in; pay loads when a pay screen opens.
   static Future<List<Map<String, dynamic>>> fetchTrainerRows(List<String> ids, {String? columns}) async {
     if (ids.isEmpty) return [];
-    final trainers = await client
-        .from("trainers")
-        .select(columns ?? _trainerColumns)
-        .inFilter("profile_id", ids);
+    final trainers = await client.from("trainers").select(columns ?? _trainerColumns).inFilter("profile_id", ids);
     return [for (final t in trainers as List) Map<String, dynamic>.from(t as Map)];
   }
 
-  static List<Trainer> trainersFromParts(
-    List<Map<String, dynamic>> directory,
-    List<Map<String, dynamic>> trainerRows,
-  ) {
+  static List<Trainer> trainersFromParts(List<Map<String, dynamic>> directory, List<Map<String, dynamic>> trainerRows) {
     final profileRows = [
       for (final p in directory)
         if (p["role"] == "coach") Map<String, dynamic>.from(p),
     ];
-    final byId = {for (final t in trainerRows) if (t["profile_id"] is String) t["profile_id"] as String: t};
+    final byId = {
+      for (final t in trainerRows)
+        if (t["profile_id"] is String) t["profile_id"] as String: t,
+    };
     final withRow = profileRows.where((p) => byId.containsKey(p["id"]));
     return _safeMap(withRow, (p) => _trainerFromRow(p, byId[p["id"]]!));
   }
@@ -915,8 +862,7 @@ class SupabaseService {
   }) async {
     final sw = Stopwatch()..start();
     try {
-      final raw = await (call ??
-          () => client.rpc("dashboard_bootstrap", params: {"p_from": from, "p_to": to}))();
+      final raw = await (call ?? () => client.rpc("dashboard_bootstrap", params: {"p_from": from, "p_to": to}))();
       LaunchQueryLog.note("dashboard_bootstrap ${sw.elapsedMilliseconds}ms");
       if (raw is Map) return Map<String, dynamic>.from(raw);
       if (raw is String && raw.isNotEmpty) {
@@ -946,21 +892,20 @@ class SupabaseService {
     required Map<String, dynamic>? settings,
     required List<Map<String, dynamic>>? payRows,
     required bool isClient,
-  }) =>
-      {
-        "v": 1,
-        "isClient": isClient,
-        "directory": directory,
-        "clientRows": clientRows,
-        "trainerRows": trainerRows,
-        "bookingRows": bookingRows,
-        "recordRows": recordRows,
-        "ownRecord": ownRecord,
-        "planRows": planRows,
-        "waiverRows": waiverRows,
-        "settings": settings,
-        "payRows": payRows,
-      };
+  }) => {
+    "v": 1,
+    "isClient": isClient,
+    "directory": directory,
+    "clientRows": clientRows,
+    "trainerRows": trainerRows,
+    "bookingRows": bookingRows,
+    "recordRows": recordRows,
+    "ownRecord": ownRecord,
+    "planRows": planRows,
+    "waiverRows": waiverRows,
+    "settings": settings,
+    "payRows": payRows,
+  };
 
   static CachedFirstScreen? decodeFirstScreen(Map<String, dynamic> json) {
     try {
@@ -970,17 +915,12 @@ class SupabaseService {
       final payRows = _rowList(json["payRows"]);
       if (payRows.isNotEmpty) {
         final byId = {for (final row in payRows) row["profile_id"]?.toString(): row};
-        trainers = [
-          for (final t in trainers)
-            byId[t.id] == null ? t : _trainerWithPay(t, byId[t.id]!),
-        ];
+        trainers = [for (final t in trainers) byId[t.id] == null ? t : _trainerWithPay(t, byId[t.id]!)];
       }
       final profile = sessionProfileIn(directory);
       final ownId = profile?["id"]?.toString() ?? "";
       final records = isClient
-          ? (ownId.isEmpty
-              ? <String, ClientRecord>{}
-              : {ownId: recordFromData(ownId, _mapList(json["ownRecord"]))})
+          ? (ownId.isEmpty ? <String, ClientRecord>{} : {ownId: recordFromData(ownId, _mapList(json["ownRecord"]))})
           : recordsFromDashboardRows(_rowList(json["recordRows"]));
       var roster = rosterFromParts(directory, _rowList(json["clientRows"]));
       if (isClient) roster = roster.where((c) => c.id == ownId).toList();
@@ -1012,8 +952,7 @@ class SupabaseService {
     final rows = await _rpcList("trainer_pay_for", {"p_ids": ids});
     final byId = <String, Map<String, dynamic>>{
       for (final raw in rows)
-        if (raw is Map && raw["profile_id"] is String)
-          raw["profile_id"] as String: raw.cast<String, dynamic>(),
+        if (raw is Map && raw["profile_id"] is String) raw["profile_id"] as String: raw.cast<String, dynamic>(),
     };
     if (trainers.isNotEmpty && byId.isEmpty) {
       throw Exception("Pay rates have not loaded yet.");
@@ -1025,33 +964,33 @@ class SupabaseService {
   }
 
   static Trainer _trainerWithPay(Trainer t, Map<String, dynamic> pay) => Trainer(
-        id: t.id,
-        name: t.name,
-        title: t.title,
-        photo: t.photo,
-        phone: t.phone,
-        email: t.email,
-        locationName: t.locationName,
-        locationAddress: t.locationAddress,
-        locations: t.locations,
-        bio: t.bio,
-        beforeAfters: t.beforeAfters,
-        availability: t.availability,
-        commissionRate: (pay["commission_rate"] as num?) ?? t.commissionRate,
-        disciplines: t.disciplines,
-        sessionTypes: t.sessionTypes,
-        reviewedByOwner: t.reviewedByOwner,
-        signupAt: t.signupAt,
-        payoutMode: pay["payout_mode"] as String? ?? t.payoutMode,
-        payoutRateCents: _asInt(pay["payout_rate_cents"]) ?? t.payoutRateCents,
-        referralCommissionPercent: (pay["referral_commission_percent"] as num?) ?? t.referralCommissionPercent,
-        coachCode: t.coachCode,
-        unavailability: t.unavailability,
-        coachName: t.coachName,
-        secondaryCoachName: t.secondaryCoachName,
-        firstName: t.firstName,
-        lastName: t.lastName,
-      );
+    id: t.id,
+    name: t.name,
+    title: t.title,
+    photo: t.photo,
+    phone: t.phone,
+    email: t.email,
+    locationName: t.locationName,
+    locationAddress: t.locationAddress,
+    locations: t.locations,
+    bio: t.bio,
+    beforeAfters: t.beforeAfters,
+    availability: t.availability,
+    commissionRate: (pay["commission_rate"] as num?) ?? t.commissionRate,
+    disciplines: t.disciplines,
+    sessionTypes: t.sessionTypes,
+    reviewedByOwner: t.reviewedByOwner,
+    signupAt: t.signupAt,
+    payoutMode: pay["payout_mode"] as String? ?? t.payoutMode,
+    payoutRateCents: _asInt(pay["payout_rate_cents"]) ?? t.payoutRateCents,
+    referralCommissionPercent: (pay["referral_commission_percent"] as num?) ?? t.referralCommissionPercent,
+    coachCode: t.coachCode,
+    unavailability: t.unavailability,
+    coachName: t.coachName,
+    secondaryCoachName: t.secondaryCoachName,
+    firstName: t.firstName,
+    lastName: t.lastName,
+  );
 
   static Future<List<Map<String, dynamic>>> fetchBookingRows({String? from, String? to}) async {
     var query = client.from("bookings").select(bookingSelectColumns);
@@ -1071,16 +1010,12 @@ class SupabaseService {
   static List<Booking> bookingsFromRows(List<Map<String, dynamic>> rows) =>
       _safeMap(rows, _bookingFromRow).where((b) => b.status != "cancelled").toList();
 
-  static Future<List<Booking>> loadBookings() async =>
-      bookingsFromRows(await fetchBookingRows());
+  static Future<List<Booking>> loadBookings() async => bookingsFromRows(await fetchBookingRows());
 
   /// A coach's own sessions for their reports, filtered by the server: only
   /// sessions where they are the coach. The owner gets every session.
   static Future<List<Booking>> loadCoachReportBookings() async {
-    final rows = await client.rpc("coach_report_bookings", params: {
-      "p_from": "2000-01-01",
-      "p_to": "2100-12-31",
-    });
+    final rows = await client.rpc("coach_report_bookings", params: {"p_from": "2000-01-01", "p_to": "2100-12-31"});
     final list = rows is List ? rows : const [];
     return bookingsFromRows([
       for (final r in list)
@@ -1116,11 +1051,7 @@ class SupabaseService {
     required String permission,
     required bool allowed,
   }) async {
-    await client.rpc("set_coach_permission", params: {
-      "p_coach": coachId,
-      "p_perm": permission,
-      "p_allowed": allowed,
-    });
+    await client.rpc("set_coach_permission", params: {"p_coach": coachId, "p_perm": permission, "p_allowed": allowed});
   }
 
   /// Maps a realtime `bookings` row. Null when the row is unusable.
@@ -1133,11 +1064,7 @@ class SupabaseService {
   }
 
   static Future<ClientRecord> loadClientRecord(String id) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", id)
-        .maybeSingle();
+    final row = await client.from("client_records").select("data").eq("profile_id", id).maybeSingle();
     final data = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
     return _clientRecordFromJson(id, data);
   }
@@ -1204,42 +1131,28 @@ class SupabaseService {
   }
 
   static Future<Map<String, dynamic>> fetchOwnRecordData(String id) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", id)
-        .maybeSingle();
+    final row = await client.from("client_records").select("data").eq("profile_id", id).maybeSingle();
     final data = row?["data"];
     if (data is Map) return data.cast<String, dynamic>();
     return const {};
   }
 
-  static ClientRecord recordFromData(String id, Map<String, dynamic> data) =>
-      _clientRecordFromJson(id, data);
+  static ClientRecord recordFromData(String id, Map<String, dynamic> data) => _clientRecordFromJson(id, data);
 
-  static Future<Map<String, ClientRecord>> loadClientRecords(
-    List<String> ids,
-  ) async {
+  static Future<Map<String, ClientRecord>> loadClientRecords(List<String> ids) async {
     const chunkSize = 100;
     final chunks = [
       for (var i = 0; i < ids.length; i += chunkSize)
         ids.sublist(i, i + chunkSize > ids.length ? ids.length : i + chunkSize),
     ];
-    final results = await Future.wait(chunks.map(
-      (chunk) => client
-          .from("client_records")
-          .select("profile_id, data")
-          .inFilter("profile_id", chunk),
-    ));
+    final results = await Future.wait(
+      chunks.map((chunk) => client.from("client_records").select("profile_id, data").inFilter("profile_id", chunk)),
+    );
     final dataById = <String, Map<String, dynamic>>{
       for (final rows in results)
-        for (final r in rows)
-          r["profile_id"] as String:
-              (r["data"] as Map?)?.cast<String, dynamic>() ?? const {},
+        for (final r in rows) r["profile_id"] as String: (r["data"] as Map?)?.cast<String, dynamic>() ?? const {},
     };
-    return {
-      for (final id in ids) id: _clientRecordFromJson(id, dataById[id] ?? const {}),
-    };
+    return {for (final id in ids) id: _clientRecordFromJson(id, dataById[id] ?? const {})};
   }
 
   /// Owner-edited membership plans (jsonb-blob-per-row, same convention as
@@ -1251,11 +1164,7 @@ class SupabaseService {
   }
 
   static List<MembershipPlan> plansFromRows(List<Map<String, dynamic>> rows) {
-    final plans = _safeMap(
-      rows,
-      (r) =>
-          _membershipPlanFromJson((r["data"] as Map).cast<String, dynamic>()),
-    );
+    final plans = _safeMap(rows, (r) => _membershipPlanFromJson((r["data"] as Map).cast<String, dynamic>()));
     // Sorted here rather than in the query: order lives inside the jsonb
     // blob (see MembershipPlan.sortOrder), and without this the rows come
     // back in whatever order Postgres hands them over, which is why the
@@ -1273,8 +1182,7 @@ class SupabaseService {
     return plans;
   }
 
-  static Future<List<MembershipPlan>> loadMembershipPlans() async =>
-      plansFromRows(await fetchPlanRows());
+  static Future<List<MembershipPlan>> loadMembershipPlans() async => plansFromRows(await fetchPlanRows());
 
   /// Ghost plans the signed-in client already holds.
   ///
@@ -1300,14 +1208,8 @@ class SupabaseService {
   /// other fields this app doesn't model, and a blind write would erase them.
   static Future<void> saveMembershipPlanOrder(List<String> idsInOrder) async {
     if (idsInOrder.isEmpty) return;
-    final rows = await client
-        .from("membership_plans")
-        .select("id, data")
-        .inFilter("id", idsInOrder);
-    final byId = {
-      for (final r in rows)
-        r["id"] as String: ((r["data"] as Map?) ?? const {}).cast<String, dynamic>(),
-    };
+    final rows = await client.from("membership_plans").select("id, data").inFilter("id", idsInOrder);
+    final byId = {for (final r in rows) r["id"] as String: ((r["data"] as Map?) ?? const {}).cast<String, dynamic>()};
     final payload = [
       for (var i = 0; i < idsInOrder.length; i++)
         if (byId.containsKey(idsInOrder[i]))
@@ -1332,28 +1234,19 @@ class SupabaseService {
     return _safeMap(rows, _earnedBadgeFromRow);
   }
 
-  static List<EarnedBadge> badgesFromRows(List<Map<String, dynamic>> rows) =>
-      _safeMap(rows, _earnedBadgeFromRow);
+  static List<EarnedBadge> badgesFromRows(List<Map<String, dynamic>> rows) => _safeMap(rows, _earnedBadgeFromRow);
 
   /// Re-fetches just one client's rows after a points/badge mutation — used
   /// instead of trusting a locally-reconstructed row, since the server
   /// computes the real id/expiry/cap-checked amount (see grant-points'
   /// insert) that a client-guessed value can't replicate.
-  static Future<List<PointsLedgerEntry>> loadPointsLedgerFor(
-    String clientId,
-  ) async {
-    final rows = await client
-        .from("points_ledger")
-        .select(pointsSelectColumns)
-        .eq("client_id", clientId);
+  static Future<List<PointsLedgerEntry>> loadPointsLedgerFor(String clientId) async {
+    final rows = await client.from("points_ledger").select(pointsSelectColumns).eq("client_id", clientId);
     return _safeMap(rows, _pointsLedgerFromRow);
   }
 
   static Future<List<EarnedBadge>> loadMeritBadgesFor(String clientId) async {
-    final rows = await client
-        .from("merit_badges")
-        .select(badgeSelectColumns)
-        .eq("client_id", clientId);
+    final rows = await client.from("merit_badges").select(badgeSelectColumns).eq("client_id", clientId);
     return _safeMap(rows, _earnedBadgeFromRow);
   }
 
@@ -1366,16 +1259,15 @@ class SupabaseService {
     return _safeMap(rows, _blockedTimeFromRow);
   }
 
-  static BlockedTime _blockedTimeFromRow(Map<String, dynamic> row) =>
-      BlockedTime(
-        id: row["id"].toString(),
-        trainerId: row["trainer_id"] as String,
-        date: row["date"] as String,
-        allDay: row["full_day"] as bool? ?? true,
-        startMin: _asInt(row["start_min"]),
-        endMin: _asInt(row["end_min"]),
-        reason: row["reason"] as String?,
-      );
+  static BlockedTime _blockedTimeFromRow(Map<String, dynamic> row) => BlockedTime(
+    id: row["id"].toString(),
+    trainerId: row["trainer_id"] as String,
+    date: row["date"] as String,
+    allDay: row["full_day"] as bool? ?? true,
+    startMin: _asInt(row["start_min"]),
+    endMin: _asInt(row["end_min"]),
+    reason: row["reason"] as String?,
+  );
 
   /// Real timestamp columns come back as full ISO-with-time
   /// (`2026-08-04T11:14:33.05+00:00`); every date-comparison util and every
@@ -1384,36 +1276,33 @@ class SupabaseService {
   /// truncating here (once, at the boundary) keeps every downstream site
   /// unchanged instead of reformatting at each of the several places these
   /// fields are displayed.
-  static String? _dateOnly(String? iso) =>
-      (iso != null && iso.length >= 10) ? iso.substring(0, 10) : iso;
+  static String? _dateOnly(String? iso) => (iso != null && iso.length >= 10) ? iso.substring(0, 10) : iso;
 
-  static PointsLedgerEntry _pointsLedgerFromRow(Map<String, dynamic> row) =>
-      PointsLedgerEntry(
-        id: row["id"].toString(),
-        clientId: row["client_id"] as String,
-        amount: _asInt(row["amount"]) ?? 0,
-        type: row["type"] as String? ?? "",
-        source: row["source"] as String? ?? "",
-        createdAt: _dateOnly(row["created_at"] as String?) ?? "",
-        expiresAt: _dateOnly(row["expires_at"] as String?),
-        grantedByUserId: row["granted_by_user_id"] as String?,
-        reason: row["reason"] as String?,
-        voidedByLedgerId: row["voided_by_ledger_id"]?.toString(),
-      );
+  static PointsLedgerEntry _pointsLedgerFromRow(Map<String, dynamic> row) => PointsLedgerEntry(
+    id: row["id"].toString(),
+    clientId: row["client_id"] as String,
+    amount: _asInt(row["amount"]) ?? 0,
+    type: row["type"] as String? ?? "",
+    source: row["source"] as String? ?? "",
+    createdAt: _dateOnly(row["created_at"] as String?) ?? "",
+    expiresAt: _dateOnly(row["expires_at"] as String?),
+    grantedByUserId: row["granted_by_user_id"] as String?,
+    reason: row["reason"] as String?,
+    voidedByLedgerId: row["voided_by_ledger_id"]?.toString(),
+  );
 
-  static EarnedBadge _earnedBadgeFromRow(Map<String, dynamic> row) =>
-      EarnedBadge(
-        id: row["id"].toString(),
-        clientId: row["client_id"] as String,
-        badgeKey: row["badge_key"] as String,
-        earnedAt: _dateOnly(row["earned_at"] as String?) ?? "",
-        earnedMethod: row["earned_method"] as String? ?? "automatic",
-        grantedByUserId: row["granted_by_user_id"] as String?,
-        note: row["note"] as String?,
-        revokedAt: _dateOnly(row["revoked_at"] as String?),
-        revokedByUserId: row["revoked_by_user_id"] as String?,
-        celebratedAt: row["celebrated_at"] as String?,
-      );
+  static EarnedBadge _earnedBadgeFromRow(Map<String, dynamic> row) => EarnedBadge(
+    id: row["id"].toString(),
+    clientId: row["client_id"] as String,
+    badgeKey: row["badge_key"] as String,
+    earnedAt: _dateOnly(row["earned_at"] as String?) ?? "",
+    earnedMethod: row["earned_method"] as String? ?? "automatic",
+    grantedByUserId: row["granted_by_user_id"] as String?,
+    note: row["note"] as String?,
+    revokedAt: _dateOnly(row["revoked_at"] as String?),
+    revokedByUserId: row["revoked_by_user_id"] as String?,
+    celebratedAt: row["celebrated_at"] as String?,
+  );
 
   // ── Coach Merit Badge System ────────────────────────────────────────
   // Separate from the client-facing merit_badges table above — coach
@@ -1425,17 +1314,16 @@ class SupabaseService {
     return _safeMap(rows, _coachMeritBadgeFromRow);
   }
 
-  static CoachMeritBadge _coachMeritBadgeFromRow(Map<String, dynamic> row) =>
-      CoachMeritBadge(
-        id: row["id"].toString(),
-        trainerId: row["trainer_id"] as String,
-        badgeKey: row["badge_key"] as String,
-        periodMonth: row["period_month"] as String,
-        earnedAt: row["earned_at"] as String,
-        rewardCents: _asInt(row["reward_cents"]) ?? 0,
-        payoutStatus: row["payout_status"] as String? ?? "pending",
-        note: row["note"] as String?,
-      );
+  static CoachMeritBadge _coachMeritBadgeFromRow(Map<String, dynamic> row) => CoachMeritBadge(
+    id: row["id"].toString(),
+    trainerId: row["trainer_id"] as String,
+    badgeKey: row["badge_key"] as String,
+    periodMonth: row["period_month"] as String,
+    earnedAt: row["earned_at"] as String,
+    rewardCents: _asInt(row["reward_cents"]) ?? 0,
+    payoutStatus: row["payout_status"] as String? ?? "pending",
+    note: row["note"] as String?,
+  );
 
   /// Owner-triggered — no cron, matches this app's opportunistic-
   /// reconciliation doctrine (see award-merit-badge's own doc comment).
@@ -1471,15 +1359,14 @@ class SupabaseService {
     return _safeMap(rows, _coachPrEventFromRow);
   }
 
-  static CoachPrEvent _coachPrEventFromRow(Map<String, dynamic> row) =>
-      CoachPrEvent(
-        id: row["id"].toString(),
-        clientId: row["client_id"] as String,
-        trainerId: row["trainer_id"] as String,
-        exerciseName: row["exercise_name"] as String,
-        earnedAt: row["earned_at"] as String,
-        note: row["note"] as String?,
-      );
+  static CoachPrEvent _coachPrEventFromRow(Map<String, dynamic> row) => CoachPrEvent(
+    id: row["id"].toString(),
+    clientId: row["client_id"] as String,
+    trainerId: row["trainer_id"] as String,
+    exerciseName: row["exercise_name"] as String,
+    earnedAt: row["earned_at"] as String,
+    note: row["note"] as String?,
+  );
 
   static Future<CoachPrEvent> insertCoachPrEvent({
     required String clientId,
@@ -1526,8 +1413,7 @@ class SupabaseService {
   }) async {
     final priorWinCounts = <String, int>{};
     for (final b in existingCoachBadges) {
-      if (b.badgeKey == "coach_of_month")
-        priorWinCounts[b.trainerId] = (priorWinCounts[b.trainerId] ?? 0) + 1;
+      if (b.badgeKey == "coach_of_month") priorWinCounts[b.trainerId] = (priorWinCounts[b.trainerId] ?? 0) + 1;
     }
 
     final composites = <CoachCompositeScore>[];
@@ -1544,9 +1430,7 @@ class SupabaseService {
         habitConsecutiveWeeks: habitConsecutiveWeeks,
         semiPrivateCap: semiPrivateCap,
       );
-      composites.add(
-        coachCompositeScore(coach, roster, bookings, badges, monthRange),
-      );
+      composites.add(coachCompositeScore(coach, roster, bookings, badges, monthRange));
       for (final b in badges) {
         if (!b.qualifies) continue;
         await insertCoachMeritBadge(
@@ -1558,10 +1442,7 @@ class SupabaseService {
       }
     }
 
-    final winner = pickCoachOfTheMonth(
-      composites,
-      priorWinCounts: priorWinCounts,
-    );
+    final winner = pickCoachOfTheMonth(composites, priorWinCounts: priorWinCounts);
     if (winner != null) {
       await insertCoachMeritBadge(
         trainerId: winner.trainer.id,
@@ -1574,10 +1455,7 @@ class SupabaseService {
 
   static Future<List<Product>> loadProducts() async {
     final rows = await client.from("products").select(jsonBlobColumns);
-    return _safeMap(
-      rows,
-      (r) => _productFromJson((r["data"] as Map).cast<String, dynamic>()),
-    );
+    return _safeMap(rows, (r) => _productFromJson((r["data"] as Map).cast<String, dynamic>()));
   }
 
   static Product _productFromJson(Map<String, dynamic> j) => Product(
@@ -1590,10 +1468,7 @@ class SupabaseService {
     photos: ((j["photos"] as List?) ?? const []).whereType<String>().toList(),
     sizes: ((j["sizes"] as List?) ?? const [])
         .whereType<Map>()
-        .map((m) => ProductSize(
-              label: m["label"] as String? ?? "",
-              inventory: _asInt(m["inventory"]) ?? 0,
-            ))
+        .map((m) => ProductSize(label: m["label"] as String? ?? "", inventory: _asInt(m["inventory"]) ?? 0))
         .where((sz) => sz.label.isNotEmpty)
         .toList(),
   );
@@ -1603,13 +1478,10 @@ class SupabaseService {
     return [for (final r in rows as List) Map<String, dynamic>.from(r as Map)];
   }
 
-  static List<WaiverDoc> waiversFromRows(List<Map<String, dynamic>> rows) => _safeMap(
-        rows,
-        (r) => _waiverDocFromJson((r["data"] as Map).cast<String, dynamic>()),
-      );
+  static List<WaiverDoc> waiversFromRows(List<Map<String, dynamic>> rows) =>
+      _safeMap(rows, (r) => _waiverDocFromJson((r["data"] as Map).cast<String, dynamic>()));
 
-  static Future<List<WaiverDoc>> loadWaiverDocs() async =>
-      waiversFromRows(await fetchWaiverRows());
+  static Future<List<WaiverDoc>> loadWaiverDocs() async => waiversFromRows(await fetchWaiverRows());
 
   static WaiverDoc _waiverDocFromJson(Map<String, dynamic> j) => WaiverDoc(
     id: j["id"] as String,
@@ -1639,9 +1511,7 @@ class SupabaseService {
         out.add(_savedProgramFromJson(data));
       } catch (e) {
         // ignore: avoid_print
-        print(
-          "[SupabaseService] skipped malformed programs_library row: $e — $row",
-        );
+        print("[SupabaseService] skipped malformed programs_library row: $e — $row");
       }
     }
     return out;
@@ -1649,8 +1519,7 @@ class SupabaseService {
 
   /// Reads one stored client record, including programs saved before the
   /// current screens existed.
-  static ClientRecord parseStoredRecord(String id, Map<String, dynamic> json) =>
-      _clientRecordFromJson(id, json);
+  static ClientRecord parseStoredRecord(String id, Map<String, dynamic> json) => _clientRecordFromJson(id, json);
 
   static ({List<SavedProgram> programs, List<ProgramDay> days}) _storedPrograms(Map<String, dynamic> j) {
     var days = _safeMap(
@@ -1664,15 +1533,10 @@ class SupabaseService {
     // The web app's older field. Live rows currently hold an empty list
     // here; a record that still has days only in this list still opens.
     if (days.isEmpty && programs.every((p) => p.programDays.isEmpty) && j["program"] is List) {
-      days = _safeMap(
-        (j["program"] as List).whereType<Map>(),
-        (m) => _programDayFromJson(m.cast<String, dynamic>()),
-      );
+      days = _safeMap((j["program"] as List).whereType<Map>(), (m) => _programDayFromJson(m.cast<String, dynamic>()));
     }
     if (programs.isEmpty && days.isNotEmpty) {
-      programs = [
-        SavedProgram(id: "stored-program", name: "Your program", status: "active", programDays: days),
-      ];
+      programs = [SavedProgram(id: "stored-program", name: "Your program", status: "active", programDays: days)];
     }
     return (programs: programs, days: days);
   }
@@ -1683,52 +1547,42 @@ class SupabaseService {
       (m) => _workoutLogFromJson(m.cast<String, dynamic>()),
     );
     if (logs.isEmpty && j["logs"] is List) {
-      logs = _safeMap(
-        (j["logs"] as List).whereType<Map>(),
-        (m) => _workoutLogFromJson(m.cast<String, dynamic>()),
-      );
+      logs = _safeMap((j["logs"] as List).whereType<Map>(), (m) => _workoutLogFromJson(m.cast<String, dynamic>()));
     }
     return logs;
   }
 
-  static SavedProgram _savedProgramFromJson(Map<String, dynamic> j) =>
-      SavedProgram(
-        id: j["id"]?.toString() ?? "",
-        name: j["name"] as String? ?? "",
-        status: j["status"] as String? ?? "active",
-        source: j["source"] as String?,
-        // `createdBy` holds the coach's display *name*, not a user id — a
-        // naming quirk carried over verbatim from SaveProgramDialog.jsx's
-        // own entry shape (confirmed against a real row).
-        coachName: j["createdBy"] as String?,
-        programDays: _safeMap(
-          ((j["programDays"] as List?) ?? const []).whereType<Map>(),
-          _programDayFromJson,
-        ),
-        createdAt: j["createdAt"] as String?,
-        modifiedAt: j["modifiedAt"] as String?,
-        assignedClientId: j["assignedClientId"] as String?,
-        assignedClientName: j["assignedClientName"] as String?,
-        programNote: j["programNote"] as String?,
-        suggestedNote: j["suggestedNote"] as String?,
-        stepsNote: j["stepsNote"] as String?,
-        goalPhrase: j["goalPhrase"] as String?,
-        suggestionsHidden: j["suggestionsHidden"] == true,
-        extra: _unknownProgramFields(j),
-        repGoalWarning: j["repGoalWarning"] as String?,
-        sourceLibraryId: j["sourceLibraryId"] as String?,
-        sourceTemplateId: j["sourceTemplateId"] as String?,
-      );
+  static SavedProgram _savedProgramFromJson(Map<String, dynamic> j) => SavedProgram(
+    id: j["id"]?.toString() ?? "",
+    name: j["name"] as String? ?? "",
+    status: j["status"] as String? ?? "active",
+    source: j["source"] as String?,
+    // `createdBy` holds the coach's display *name*, not a user id — a
+    // naming quirk carried over verbatim from SaveProgramDialog.jsx's
+    // own entry shape (confirmed against a real row).
+    coachName: j["createdBy"] as String?,
+    programDays: _safeMap(((j["programDays"] as List?) ?? const []).whereType<Map>(), _programDayFromJson),
+    createdAt: j["createdAt"] as String?,
+    modifiedAt: j["modifiedAt"] as String?,
+    assignedClientId: j["assignedClientId"] as String?,
+    assignedClientName: j["assignedClientName"] as String?,
+    programNote: j["programNote"] as String?,
+    suggestedNote: j["suggestedNote"] as String?,
+    stepsNote: j["stepsNote"] as String?,
+    goalPhrase: j["goalPhrase"] as String?,
+    suggestionsHidden: j["suggestionsHidden"] == true,
+    extra: _unknownProgramFields(j),
+    repGoalWarning: j["repGoalWarning"] as String?,
+    sourceLibraryId: j["sourceLibraryId"] as String?,
+    sourceTemplateId: j["sourceTemplateId"] as String?,
+  );
 
   static ProgramDay _programDayFromJson(Map<String, dynamic> j) {
     final boxing = readBoxingDay(j["boxing"]);
     return ProgramDay(
       id: j["id"]?.toString() ?? "",
       title: j["title"] as String? ?? "",
-      exercises: _safeMap(
-        ((j["exercises"] as List?) ?? const []).whereType<Map>(),
-        _exercisePrescriptionFromJson,
-      ),
+      exercises: _safeMap(((j["exercises"] as List?) ?? const []).whereType<Map>(), _exercisePrescriptionFromJson),
       // Anything that isn't explicitly "suggested" is a committed day, which
       // is how every program written before suggested days existed reads back.
       suggested: j["kind"] == "suggested",
@@ -1746,9 +1600,7 @@ class SupabaseService {
     );
   }
 
-  static ExercisePrescription _exercisePrescriptionFromJson(
-    Map<String, dynamic> j,
-  ) => ExercisePrescription(
+  static ExercisePrescription _exercisePrescriptionFromJson(Map<String, dynamic> j) => ExercisePrescription(
     id: j["id"]?.toString() ?? "",
     name: j["name"] as String? ?? "",
     exerciseId: j["exerciseId"]?.toString(),
@@ -1779,44 +1631,39 @@ class SupabaseService {
     rationaleByCoach: j["rationaleByCoach"] == true,
     laterality: j["laterality"] as String? ?? "bilateral",
     supersetId: j["supersetId"] as String?,
-    clientNoteText: j["clientFlag"] is Map
-        ? (j["clientFlag"] as Map)["note"] as String?
-        : null,
-    clientNoteAt: j["clientFlag"] is Map
-        ? (j["clientFlag"] as Map)["at"] as String?
-        : null,
+    clientNoteText: j["clientFlag"] is Map ? (j["clientFlag"] as Map)["note"] as String? : null,
+    clientNoteAt: j["clientFlag"] is Map ? (j["clientFlag"] as Map)["at"] as String? : null,
     rounds: _asInt(j["rounds"]),
     boxingDrill: j["boxingDrill"] == true,
     swappedIn: j["swappedIn"] == true,
   );
 
-  static WorkoutLogEntry _workoutLogFromJson(Map<String, dynamic> j) =>
-      WorkoutLogEntry(
-        id: j["id"]?.toString() ?? "",
-        date: j["date"] as String? ?? "",
-        programId: j["programId"] as String? ?? "",
-        programName: j["programName"] as String? ?? "",
-        dayId: j["dayId"] as String? ?? "",
-        dayTitle: j["dayTitle"] as String? ?? "",
-        exercises: _safeMap(
-          ((j["exercises"] as List?) ?? const []).whereType<Map>(),
-          (m) => _loggedExerciseFromJson(m.cast<String, dynamic>()),
-        ),
-        loggedAt: j["loggedAt"] as String?,
-        loggedBy: j["loggedBy"] as String? ?? "client",
-        loggedByName: j["loggedByName"] as String?,
-        coachComment: j["coachComment"] as String?,
-        coachCommentAt: j["coachCommentAt"] as String?,
-        durationMin: _asInt(j["durationMin"]),
-        swaps: _safeMap(
-          ((j["swaps"] as List?) ?? const []).whereType<Map>(),
-          (m) => LoggedSwap(
-            fromName: m["from"]?.toString() ?? "",
-            toName: m["to"]?.toString() ?? "",
-            muscle: m["muscle"]?.toString() ?? "",
-          ),
-        ),
-      );
+  static WorkoutLogEntry _workoutLogFromJson(Map<String, dynamic> j) => WorkoutLogEntry(
+    id: j["id"]?.toString() ?? "",
+    date: j["date"] as String? ?? "",
+    programId: j["programId"] as String? ?? "",
+    programName: j["programName"] as String? ?? "",
+    dayId: j["dayId"] as String? ?? "",
+    dayTitle: j["dayTitle"] as String? ?? "",
+    exercises: _safeMap(
+      ((j["exercises"] as List?) ?? const []).whereType<Map>(),
+      (m) => _loggedExerciseFromJson(m.cast<String, dynamic>()),
+    ),
+    loggedAt: j["loggedAt"] as String?,
+    loggedBy: j["loggedBy"] as String? ?? "client",
+    loggedByName: j["loggedByName"] as String?,
+    coachComment: j["coachComment"] as String?,
+    coachCommentAt: j["coachCommentAt"] as String?,
+    durationMin: _asInt(j["durationMin"]),
+    swaps: _safeMap(
+      ((j["swaps"] as List?) ?? const []).whereType<Map>(),
+      (m) => LoggedSwap(
+        fromName: m["from"]?.toString() ?? "",
+        toName: m["to"]?.toString() ?? "",
+        muscle: m["muscle"]?.toString() ?? "",
+      ),
+    ),
+  );
 
   static LoggedExercise _loggedExerciseFromJson(Map<String, dynamic> j) {
     final rawId = j["exerciseId"]?.toString().trim() ?? "";
@@ -1842,10 +1689,7 @@ class SupabaseService {
 
   static Future<List<MealDef>> loadCustomMeals() async {
     final rows = await client.from("custom_meals").select(jsonBlobColumns);
-    return _safeMap(
-      rows,
-      (r) => _mealDefFromJson((r["data"] as Map).cast<String, dynamic>()),
-    );
+    return _safeMap(rows, (r) => _mealDefFromJson((r["data"] as Map).cast<String, dynamic>()));
   }
 
   static MealDef _mealDefFromJson(Map<String, dynamic> j) => MealDef(
@@ -1856,18 +1700,11 @@ class SupabaseService {
     protein: (j["protein"] as num?)?.toDouble() ?? 0,
     carbs: (j["carbs"] as num?)?.toDouble() ?? 0,
     fats: (j["fats"] as num?)?.toDouble() ?? 0,
-    ingredients: _safeMap(
-      ((j["ingredients"] as List?) ?? const []).whereType<Map>(),
-      _ingredientFromJson,
-    ),
+    ingredients: _safeMap(((j["ingredients"] as List?) ?? const []).whereType<Map>(), _ingredientFromJson),
     instructions: j["instructions"] as String?,
     notes: j["notes"] as String?,
-    dietTags: ((j["dietTags"] as List?) ?? const [])
-        .whereType<String>()
-        .toList(),
-    alsoFor: ((j["alsoFor"] as List?) ?? const [])
-        .whereType<String>()
-        .toList(),
+    dietTags: ((j["dietTags"] as List?) ?? const []).whereType<String>().toList(),
+    alsoFor: ((j["alsoFor"] as List?) ?? const []).whereType<String>().toList(),
     isCustom: j["isCustom"] as bool? ?? true,
     photoDataUrl: j["photoDataUrl"] as String?,
   );
@@ -1882,31 +1719,25 @@ class SupabaseService {
   /// value would.
   static Future<List<ExerciseDef>> loadExercises() async {
     final rows = await client.from("exercises").select(jsonBlobColumns);
-    return _safeMap(
-      rows,
-      (r) => _exerciseDefFromJson((r["data"] as Map).cast<String, dynamic>()),
-    );
+    return _safeMap(rows, (r) => _exerciseDefFromJson((r["data"] as Map).cast<String, dynamic>()));
   }
 
-  static ExerciseDef _exerciseDefFromJson(Map<String, dynamic> j) =>
-      ExerciseDef(
-        id: j["id"] as String,
-        name: j["name"] as String? ?? "",
-        movementPattern: j["movementPattern"] as String? ?? "",
-        primaryMuscle: j["primaryMuscle"] as String? ?? "",
-        equipment: ((j["equipmentIds"] as List?) ?? const [])
-            .whereType<String>()
-            .toList(),
-        setup: j["setup"] as String?,
-        cues: j["cues"] as String?,
-        coachNotes: j["coachNotes"] as String?,
-        videoPath: j["videoPath"] as String?,
-        videoName: j["videoName"] as String?,
-        photoPath: j["photoPath"] as String?,
-        photoName: j["photoName"] as String?,
-        library: j["library"] == "boxing" ? "boxing" : "gym",
-        description: j["description"] as String?,
-      );
+  static ExerciseDef _exerciseDefFromJson(Map<String, dynamic> j) => ExerciseDef(
+    id: j["id"] as String,
+    name: j["name"] as String? ?? "",
+    movementPattern: j["movementPattern"] as String? ?? "",
+    primaryMuscle: j["primaryMuscle"] as String? ?? "",
+    equipment: ((j["equipmentIds"] as List?) ?? const []).whereType<String>().toList(),
+    setup: j["setup"] as String?,
+    cues: j["cues"] as String?,
+    coachNotes: j["coachNotes"] as String?,
+    videoPath: j["videoPath"] as String?,
+    videoName: j["videoName"] as String?,
+    photoPath: j["photoPath"] as String?,
+    photoName: j["photoName"] as String?,
+    library: j["library"] == "boxing" ? "boxing" : "gym",
+    description: j["description"] as String?,
+  );
 
   static Future<List<Challenge>> loadChallenges() async {
     final rows = await client.from("challenges").select();
@@ -1918,8 +1749,7 @@ class SupabaseService {
   /// as `null` (`if (challenge.prize != null)` gates the prize card), so an
   /// empty string has to be normalized to null on the way in or a real
   /// challenge with no prize would render a blank prize card.
-  static String? _emptyToNull(dynamic v) =>
-      (v is String && v.isNotEmpty) ? v : null;
+  static String? _emptyToNull(dynamic v) => (v is String && v.isNotEmpty) ? v : null;
 
   static Challenge _challengeFromRow(Map<String, dynamic> row) => Challenge(
     id: row["id"] as String,
@@ -1930,9 +1760,7 @@ class SupabaseService {
     endDate: row["end_date"] as String? ?? "",
     description: _emptyToNull(row["description"]),
     prize: _emptyToNull(row["prize"]),
-    participantIds: ((row["participants"] as List?) ?? const [])
-        .whereType<String>()
-        .toList(),
+    participantIds: ((row["participants"] as List?) ?? const []).whereType<String>().toList(),
     winnerClientId: row["winner"] as String?,
     winnerMode: row["winner_mode"] as String? ?? "auto",
     rewardPoints: _asInt(row["reward_points"]),
@@ -1960,10 +1788,7 @@ class SupabaseService {
     trainerId: row["trainer_id"] as String?,
   );
 
-  static Future<void> insertChallengeTemplate(
-    ChallengeTemplate t, {
-    required String createdBy,
-  }) async {
+  static Future<void> insertChallengeTemplate(ChallengeTemplate t, {required String createdBy}) async {
     await client.from("challenge_templates").insert({
       "key": t.key,
       "emoji": t.emoji,
@@ -1995,29 +1820,16 @@ class SupabaseService {
     id: row["id"] as String,
     name: row["name"] as String?,
     leadId: row["lead_id"] as String,
-    memberIds: ((row["member_ids"] as List?) ?? const [])
-        .whereType<String>()
-        .toList(),
+    memberIds: ((row["member_ids"] as List?) ?? const []).whereType<String>().toList(),
     memberMeta: ((row["member_meta"] as Map?) ?? const {}).map(
-      (k, v) => MapEntry(
-        k as String,
-        _squadMemberMetaFromJson((v as Map).cast<String, dynamic>()),
-      ),
+      (k, v) => MapEntry(k as String, _squadMemberMetaFromJson((v as Map).cast<String, dynamic>())),
     ),
     maxSize: _asInt(row["max_size"]) ?? kDefaultSquadMax,
     membership: row["membership"] != null
-        ? _squadMembershipFromJson(
-            (row["membership"] as Map).cast<String, dynamic>(),
-          )
+        ? _squadMembershipFromJson((row["membership"] as Map).cast<String, dynamic>())
         : null,
-    pendingInvites: _safeMap(
-      ((row["pending_invites"] as List?) ?? const []).whereType<Map>(),
-      _squadInviteFromJson,
-    ),
-    activity: _safeMap(
-      ((row["activity"] as List?) ?? const []).whereType<Map>(),
-      _squadActivityFromJson,
-    ),
+    pendingInvites: _safeMap(((row["pending_invites"] as List?) ?? const []).whereType<Map>(), _squadInviteFromJson),
+    activity: _safeMap(((row["activity"] as List?) ?? const []).whereType<Map>(), _squadActivityFromJson),
     billingShared: row["billing_shared"] as bool? ?? true,
     chat: _safeMap(
       ((row["chat"] as List?) ?? const []).whereType<Map>(),
@@ -2025,60 +1837,54 @@ class SupabaseService {
     ),
   );
 
-  static SquadMemberMeta _squadMemberMetaFromJson(Map<String, dynamic> j) =>
-      SquadMemberMeta(
-        relationship: j["relationship"] as String? ?? "",
-        status: j["status"] as String? ?? "active",
-        paymentEnabled: j["paymentEnabled"] as bool? ?? false,
-        minBalance: (j["minBalance"] as num?) ?? 0,
-      );
+  static SquadMemberMeta _squadMemberMetaFromJson(Map<String, dynamic> j) => SquadMemberMeta(
+    relationship: j["relationship"] as String? ?? "",
+    status: j["status"] as String? ?? "active",
+    paymentEnabled: j["paymentEnabled"] as bool? ?? false,
+    minBalance: (j["minBalance"] as num?) ?? 0,
+  );
 
-  static SquadInvite _squadInviteFromJson(Map<String, dynamic> j) =>
-      SquadInvite(
-        clientId: j["clientId"] as String,
-        sentAt: j["sentAt"] as String? ?? "",
-        status: j["status"] as String? ?? "pending",
-      );
+  static SquadInvite _squadInviteFromJson(Map<String, dynamic> j) => SquadInvite(
+    clientId: j["clientId"] as String,
+    sentAt: j["sentAt"] as String? ?? "",
+    status: j["status"] as String? ?? "pending",
+  );
 
   /// Real rows nest the human-readable text one level deeper than this
   /// model does — `activity[i].details.description`, not a flat
   /// `activity[i].description` (confirmed against a real row).
-  static SquadActivityEntry _squadActivityFromJson(Map<String, dynamic> j) =>
-      SquadActivityEntry(
-        id: j["id"] as String,
-        type: j["type"] as String? ?? "",
-        at: j["at"] as String? ?? "",
-        actorName: j["actorName"] as String?,
-        description: (j["details"] as Map?)?["description"] as String?,
-      );
+  static SquadActivityEntry _squadActivityFromJson(Map<String, dynamic> j) => SquadActivityEntry(
+    id: j["id"] as String,
+    type: j["type"] as String? ?? "",
+    at: j["at"] as String? ?? "",
+    actorName: j["actorName"] as String?,
+    description: (j["details"] as Map?)?["description"] as String?,
+  );
 
-  static SquadMembership _squadMembershipFromJson(Map<String, dynamic> j) =>
-      SquadMembership(
-        planName: j["planName"] as String? ?? "",
-        kind: j["kind"] as String? ?? "package",
-        sessionsRemaining: _asInt(j["sessionsRemaining"]) ?? 0,
-        sessionsTotal: _asInt(j["sessionsTotal"]) ?? 0,
-        renewalDate: j["renewalDate"] as String?,
-      );
+  static SquadMembership _squadMembershipFromJson(Map<String, dynamic> j) => SquadMembership(
+    planName: j["planName"] as String? ?? "",
+    kind: j["kind"] as String? ?? "package",
+    sessionsRemaining: _asInt(j["sessionsRemaining"]) ?? 0,
+    sessionsTotal: _asInt(j["sessionsTotal"]) ?? 0,
+    renewalDate: j["renewalDate"] as String?,
+  );
 
-  static SquadChatMessage _squadChatMessageFromJson(Map<String, dynamic> j) =>
-      SquadChatMessage(
-        id: j["id"]?.toString() ?? "",
-        from: j["from"] as String? ?? "",
-        at: j["at"] as String? ?? "",
-        text: j["text"] as String?,
-        type: j["type"] as String? ?? "text",
-        shareKind: j["shareKind"] as String?,
-        payload: (j["payload"] as Map?)?.cast<String, dynamic>(),
-      );
+  static SquadChatMessage _squadChatMessageFromJson(Map<String, dynamic> j) => SquadChatMessage(
+    id: j["id"]?.toString() ?? "",
+    from: j["from"] as String? ?? "",
+    at: j["at"] as String? ?? "",
+    text: j["text"] as String?,
+    type: j["type"] as String? ?? "text",
+    shareKind: j["shareKind"] as String?,
+    payload: (j["payload"] as Map?)?.cast<String, dynamic>(),
+  );
 
   static Future<List<Charge>> loadCharges() async {
     final rows = await client.from("charges").select(chargeSelectColumns);
     return _safeMap(rows, _chargeFromRow);
   }
 
-  static List<Charge> chargesFromRows(List<Map<String, dynamic>> rows) =>
-      _safeMap(rows, _chargeFromRow);
+  static List<Charge> chargesFromRows(List<Map<String, dynamic>> rows) => _safeMap(rows, _chargeFromRow);
 
   /// Owner/coach logging a manual charge against a client (Add Charge) —
   /// mirrors insertCharge in supabaseData.js. `amount` charges are dollars
@@ -2143,11 +1949,7 @@ class SupabaseService {
   /// null if no row exists yet, in which case the caller keeps the model's
   /// own defaults (same as every other "real, even if absent" domain here).
   static Future<Map<String, dynamic>?> fetchSettingsJson() async {
-    final row = await client
-        .from("platform_settings")
-        .select("data")
-        .eq("id", "global")
-        .maybeSingle();
+    final row = await client.from("platform_settings").select("data").eq("id", "global").maybeSingle();
     if (row == null) return null;
     final data = row["data"];
     if (data is! Map) return null;
@@ -2157,21 +1959,16 @@ class SupabaseService {
   static PlatformSettings? settingsFromJson(Map<String, dynamic>? json) =>
       json == null ? null : _platformSettingsFromJson(json);
 
-  static Future<PlatformSettings?> loadPlatformSettings() async =>
-      settingsFromJson(await fetchSettingsJson());
+  static Future<PlatformSettings?> loadPlatformSettings() async => settingsFromJson(await fetchSettingsJson());
 
   static PlatformSettings _platformSettingsFromJson(Map<String, dynamic> j) {
     final access = ((j["access"] as Map?) ?? const {}).cast<String, dynamic>();
-    final clients = ((j["clients"] as Map?) ?? const {})
-        .cast<String, dynamic>();
-    final payments = ((j["payments"] as Map?) ?? const {})
-        .cast<String, dynamic>();
-    final workouts = ((j["workouts"] as Map?) ?? const {})
-        .cast<String, dynamic>();
+    final clients = ((j["clients"] as Map?) ?? const {}).cast<String, dynamic>();
+    final payments = ((j["payments"] as Map?) ?? const {}).cast<String, dynamic>();
+    final workouts = ((j["workouts"] as Map?) ?? const {}).cast<String, dynamic>();
     final services = ((j["services"] as Map?) ?? const {}).cast<String, dynamic>();
     final location = ((j["location"] as Map?) ?? const {}).cast<String, dynamic>();
-    final scheduling = ((j["scheduling"] as Map?) ?? const {})
-        .cast<String, dynamic>();
+    final scheduling = ((j["scheduling"] as Map?) ?? const {}).cast<String, dynamic>();
     const defaults = PlatformSettings();
     final renewalOffer = RenewalOfferSettings.fromJson(j["packageRenewal"]);
     // Each saved key stands on its own. A missing key keeps its default:
@@ -2181,25 +1978,17 @@ class SupabaseService {
       if (n == null || n < 0) return fallback;
       return n;
     }
+
     return PlatformSettings(
       lateCancellationHours: savedFeeInt(scheduling["lateCancellationHours"], defaults.lateCancellationHours),
-      blockRescheduleInWindow:
-          scheduling["blockRescheduleInWindow"] as bool? ??
-          defaults.blockRescheduleInWindow,
+      blockRescheduleInWindow: scheduling["blockRescheduleInWindow"] as bool? ?? defaults.blockRescheduleInWindow,
       lateCancellationFeeCents: savedFeeInt(scheduling["lateCancellationFeeCents"], defaults.lateCancellationFeeCents),
       noShowCancelHours: savedFeeInt(scheduling["noShowCancelHours"], defaults.noShowCancelHours),
       noShowFeeCents: savedFeeInt(scheduling["noShowFeeCents"], defaults.noShowFeeCents),
-      maxBookingHorizonDays:
-          _asInt(scheduling["maxBookingHorizonDays"]) ??
-          defaults.maxBookingHorizonDays,
-      minBookingLeadHours:
-          _asInt(scheduling["minBookingLeadHours"]) ??
-          defaults.minBookingLeadHours,
-      bookingCoachScope:
-          scheduling["bookingCoachScope"] as String? ??
-          defaults.bookingCoachScope,
-      semiPrivateCap:
-          _asInt(scheduling["semiPrivateCap"]) ?? defaults.semiPrivateCap,
+      maxBookingHorizonDays: _asInt(scheduling["maxBookingHorizonDays"]) ?? defaults.maxBookingHorizonDays,
+      minBookingLeadHours: _asInt(scheduling["minBookingLeadHours"]) ?? defaults.minBookingLeadHours,
+      bookingCoachScope: scheduling["bookingCoachScope"] as String? ?? defaults.bookingCoachScope,
+      semiPrivateCap: _asInt(scheduling["semiPrivateCap"]) ?? defaults.semiPrivateCap,
       sessionTypeCaps: {
         for (final e in ((scheduling["sessionTypeCaps"] as Map?) ?? const {}).entries)
           if (_asInt(e.value) != null) e.key.toString(): _asInt(e.value)!,
@@ -2213,58 +2002,28 @@ class SupabaseService {
         for (final e in ((scheduling["singleSession"] as Map?) ?? const {}).entries)
           if (e.value is Map) e.key.toString(): (e.value as Map)["allowed"] == true,
       },
-      twoFactorRequirement:
-          access["twoFactorRequirement"] as String? ??
-          defaults.twoFactorRequirement,
-      coachClientScope:
-          access["coachClientScope"] as String? ?? defaults.coachClientScope,
-      coachCanViewRevenue:
-          access["coachCanViewRevenue"] as bool? ??
-          defaults.coachCanViewRevenue,
-      coachCanSeeOtherSchedules:
-          access["coachCanSeeOtherSchedules"] as bool? ??
-          defaults.coachCanSeeOtherSchedules,
-      coachCanEditClientWorkouts:
-          access["coachCanEditClientWorkouts"] as bool? ??
-          defaults.coachCanEditClientWorkouts,
-      messageIdentity:
-          access["messageIdentity"] as String? ?? defaults.messageIdentity,
+      twoFactorRequirement: access["twoFactorRequirement"] as String? ?? defaults.twoFactorRequirement,
+      coachClientScope: access["coachClientScope"] as String? ?? defaults.coachClientScope,
+      coachCanViewRevenue: access["coachCanViewRevenue"] as bool? ?? defaults.coachCanViewRevenue,
+      coachCanSeeOtherSchedules: access["coachCanSeeOtherSchedules"] as bool? ?? defaults.coachCanSeeOtherSchedules,
+      coachCanEditClientWorkouts: access["coachCanEditClientWorkouts"] as bool? ?? defaults.coachCanEditClientWorkouts,
+      messageIdentity: access["messageIdentity"] as String? ?? defaults.messageIdentity,
       requiredProfileFields:
-          ((clients["requiredProfileFields"] as List?)
-              ?.whereType<String>()
-              .toList()) ??
-          defaults.requiredProfileFields,
-      customProfileFields: _customProfileFieldsFromJson(
-        clients["customProfileFields"],
-      ),
-      requireWaiverAtSignup:
-          clients["requireWaiverAtSignup"] as bool? ??
-          defaults.requireWaiverAtSignup,
-      clientsCanMessageAnyCoach:
-          clients["clientsCanMessageAnyCoach"] as bool? ??
-          defaults.clientsCanMessageAnyCoach,
+          ((clients["requiredProfileFields"] as List?)?.whereType<String>().toList()) ?? defaults.requiredProfileFields,
+      customProfileFields: _customProfileFieldsFromJson(clients["customProfileFields"]),
+      requireWaiverAtSignup: clients["requireWaiverAtSignup"] as bool? ?? defaults.requireWaiverAtSignup,
+      clientsCanMessageAnyCoach: clients["clientsCanMessageAnyCoach"] as bool? ?? defaults.clientsCanMessageAnyCoach,
       achOffered: payments["achOffered"] as bool? ?? defaults.achOffered,
       cardFee: _feeProfileFromJson(payments["cardFee"], defaults.cardFee),
       achFee: _feeProfileFromJson(payments["achFee"], defaults.achFee),
-      checkoutDisclosureText:
-          payments["checkoutDisclosureText"] as String? ??
-          defaults.checkoutDisclosureText,
+      checkoutDisclosureText: payments["checkoutDisclosureText"] as String? ?? defaults.checkoutDisclosureText,
       defaultBillingAnchorDay: _asInt(payments["defaultBillingAnchorDay"]),
-      refundFeeOnRefund:
-          payments["refundFeeOnRefund"] as bool? ?? defaults.refundFeeOnRefund,
-      autoCarryOverLastWeight:
-          workouts["autoCarryOverLastWeight"] as bool? ??
-          defaults.autoCarryOverLastWeight,
-      defaultWeightUnit:
-          workouts["defaultWeightUnit"] as String? ??
-          defaults.defaultWeightUnit,
-      clientsCanSwapExercises:
-          workouts["clientsCanSwapExercises"] as bool? ??
-          defaults.clientsCanSwapExercises,
-      businessTimeZone:
-          workouts["businessTimeZone"] as String? ?? defaults.businessTimeZone,
-      businessName:
-          workouts["businessName"] as String? ?? defaults.businessName,
+      refundFeeOnRefund: payments["refundFeeOnRefund"] as bool? ?? defaults.refundFeeOnRefund,
+      autoCarryOverLastWeight: workouts["autoCarryOverLastWeight"] as bool? ?? defaults.autoCarryOverLastWeight,
+      defaultWeightUnit: workouts["defaultWeightUnit"] as String? ?? defaults.defaultWeightUnit,
+      clientsCanSwapExercises: workouts["clientsCanSwapExercises"] as bool? ?? defaults.clientsCanSwapExercises,
+      businessTimeZone: workouts["businessTimeZone"] as String? ?? defaults.businessTimeZone,
+      businessName: workouts["businessName"] as String? ?? defaults.businessName,
       offeredSessionTypes:
           (services["offeredSessionTypes"] as List?)?.whereType<String>().toList() ?? defaults.offeredSessionTypes,
       offeredDisciplines:
@@ -2288,44 +2047,21 @@ class SupabaseService {
             hint: l["hint"] as String? ?? "",
           ),
       ],
-      meritBadgeHabitPercent:
-          _asInt(workouts["meritBadgeHabitPercent"]) ??
-          defaults.meritBadgeHabitPercent,
-      meritBadgeHabitWeeks:
-          _asInt(workouts["meritBadgeHabitWeeks"]) ??
-          defaults.meritBadgeHabitWeeks,
-      badgeFullHouseCents:
-          _asInt(workouts["badgeFullHouseCents"]) ??
-          defaults.badgeFullHouseCents,
-      badgePrFactoryCents:
-          _asInt(workouts["badgePrFactoryCents"]) ??
-          defaults.badgePrFactoryCents,
+      meritBadgeHabitPercent: _asInt(workouts["meritBadgeHabitPercent"]) ?? defaults.meritBadgeHabitPercent,
+      meritBadgeHabitWeeks: _asInt(workouts["meritBadgeHabitWeeks"]) ?? defaults.meritBadgeHabitWeeks,
+      badgeFullHouseCents: _asInt(workouts["badgeFullHouseCents"]) ?? defaults.badgeFullHouseCents,
+      badgePrFactoryCents: _asInt(workouts["badgePrFactoryCents"]) ?? defaults.badgePrFactoryCents,
       beepSounds: {
-        for (final e in ((workouts["beepSounds"] as Map?) ?? const {}).entries)
-          e.key.toString(): e.value.toString(),
+        for (final e in ((workouts["beepSounds"] as Map?) ?? const {}).entries) e.key.toString(): e.value.toString(),
       },
-      badgeCheckInCents:
-          _asInt(workouts["badgeCheckInCents"]) ?? defaults.badgeCheckInCents,
-      badgeComebackCents:
-          _asInt(workouts["badgeComebackCents"]) ?? defaults.badgeComebackCents,
-      badgeHabitCoachCents:
-          _asInt(workouts["badgeHabitCoachCents"]) ??
-          defaults.badgeHabitCoachCents,
-      badgeChallengeCoachCents:
-          _asInt(workouts["badgeChallengeCoachCents"]) ??
-          defaults.badgeChallengeCoachCents,
-      badgeCoachOfMonthCents:
-          _asInt(workouts["badgeCoachOfMonthCents"]) ??
-          defaults.badgeCoachOfMonthCents,
-      badgeSessionsCoachedCents:
-          _asInt(workouts["badgeSessionsCoachedCents"]) ??
-          defaults.badgeSessionsCoachedCents,
-      badgeClientMilestoneCents:
-          _asInt(workouts["badgeClientMilestoneCents"]) ??
-          defaults.badgeClientMilestoneCents,
-      badgeRetentionCents:
-          _asInt(workouts["badgeRetentionCents"]) ??
-          defaults.badgeRetentionCents,
+      badgeCheckInCents: _asInt(workouts["badgeCheckInCents"]) ?? defaults.badgeCheckInCents,
+      badgeComebackCents: _asInt(workouts["badgeComebackCents"]) ?? defaults.badgeComebackCents,
+      badgeHabitCoachCents: _asInt(workouts["badgeHabitCoachCents"]) ?? defaults.badgeHabitCoachCents,
+      badgeChallengeCoachCents: _asInt(workouts["badgeChallengeCoachCents"]) ?? defaults.badgeChallengeCoachCents,
+      badgeCoachOfMonthCents: _asInt(workouts["badgeCoachOfMonthCents"]) ?? defaults.badgeCoachOfMonthCents,
+      badgeSessionsCoachedCents: _asInt(workouts["badgeSessionsCoachedCents"]) ?? defaults.badgeSessionsCoachedCents,
+      badgeClientMilestoneCents: _asInt(workouts["badgeClientMilestoneCents"]) ?? defaults.badgeClientMilestoneCents,
+      badgeRetentionCents: _asInt(workouts["badgeRetentionCents"]) ?? defaults.badgeRetentionCents,
       renewalDiscountEnabled: renewalOffer.enabled,
       renewalDiscountPercent: renewalOffer.percent,
       renewalDiscountSessions: renewalOffer.sessionsLeft,
@@ -2366,11 +2102,8 @@ class SupabaseService {
         .toList();
   }
 
-  static List<Map<String, dynamic>> _customProfileFieldsToJson(
-    List<CustomProfileField> fields,
-  ) => fields
-      .map((f) => {"id": f.id, "label": f.label, "type": f.type})
-      .toList();
+  static List<Map<String, dynamic>> _customProfileFieldsToJson(List<CustomProfileField> fields) =>
+      fields.map((f) => {"id": f.id, "label": f.label, "type": f.type}).toList();
 
   // ── Write ─────────────────────────────────────────────────────────
 
@@ -2388,9 +2121,7 @@ class SupabaseService {
     // "each person needs their own number" — an owner may now share one
     // with a coach, so that would be wrong as often as it was right.
     if (raw.contains("phone_client_coach")) {
-      throw Exception(
-        "A client and a coach can't share a phone number unless both accounts use the same email.",
-      );
+      throw Exception("A client and a coach can't share a phone number unless both accounts use the same email.");
     }
     if (raw.contains("phone_gym_client")) {
       throw Exception("That number belongs to the gym. Please use your own phone.");
@@ -2452,8 +2183,7 @@ class SupabaseService {
       if (state != null) "state": state,
       if (birthday != null) "birthday": birthday,
       if (membershipPlanId != null) "membership_plan_id": membershipPlanId,
-      if (redeemPointsNextRenewal != null)
-        "redeem_points_next_renewal": redeemPointsNextRenewal,
+      if (redeemPointsNextRenewal != null) "redeem_points_next_renewal": redeemPointsNextRenewal,
       if (clearSessionCountOverride)
         "session_count_override": null
       else if (sessionCountOverride != null)
@@ -2463,36 +2193,35 @@ class SupabaseService {
       else if (sessionCountOverrideMonth != null)
         "session_count_override_month": sessionCountOverrideMonth,
     };
-    if (clientFields.isNotEmpty)
-      await client.from("clients").update(clientFields).eq("profile_id", id);
+    if (clientFields.isNotEmpty) await client.from("clients").update(clientFields).eq("profile_id", id);
   }
 
   /// One entry of `clients.plans`.
   static ClientPlanEnrollment enrollmentFromJson(Map p) => ClientPlanEnrollment(
-      planId: p["planId"] as String? ?? "",
-      status: p["status"] as String? ?? "active",
-      startDate: p["startDate"] as String? ?? "",
-      termMonths: _asInt(p["termMonths"]),
-      subscriptionId: p["subscriptionId"] as String?,
-      cancelsAt: p["cancelsAt"] as String?,
-      rolloverSessions: _asInt(p["rolloverSessions"]) ?? 0,
-      rolloverMonth: p["rolloverMonth"] as String?,
-      endsAt: p["endsAt"] as String?,
-      priceCents: _asInt(p["priceCents"]),
-      isCustomPrice: p["isCustomPrice"] == true,
-      maxSessionsOverride: _asInt(p["maxSessionsOverride"]),
-      maxSessionsOverrideMonth: p["maxSessionsOverrideMonth"] as String?,
-      rolloverMaxOverride: _asInt(p["rolloverMaxOverride"]),
-      heldSessions: _asInt(p["heldSessions"]),
-      frozenFrom: p["frozenFrom"] as String?,
-      heldFrom: p["heldFrom"] as String?,
-      heldUntil: p["heldUntil"] as String?,
-      paymentIntentId: p["paymentIntentId"] as String?,
-      bankPaymentStatus: p["bankPaymentStatus"] as String?,
-      paymentMethod: p["paymentMethod"] as String?,
-      renewalDueOn: p["renewalDueOn"] as String?,
-      cashReceiptKey: p["cashReceiptKey"] as String?,
-    );
+    planId: p["planId"] as String? ?? "",
+    status: p["status"] as String? ?? "active",
+    startDate: p["startDate"] as String? ?? "",
+    termMonths: _asInt(p["termMonths"]),
+    subscriptionId: p["subscriptionId"] as String?,
+    cancelsAt: p["cancelsAt"] as String?,
+    rolloverSessions: _asInt(p["rolloverSessions"]) ?? 0,
+    rolloverMonth: p["rolloverMonth"] as String?,
+    endsAt: p["endsAt"] as String?,
+    priceCents: _asInt(p["priceCents"]),
+    isCustomPrice: p["isCustomPrice"] == true,
+    maxSessionsOverride: _asInt(p["maxSessionsOverride"]),
+    maxSessionsOverrideMonth: p["maxSessionsOverrideMonth"] as String?,
+    rolloverMaxOverride: _asInt(p["rolloverMaxOverride"]),
+    heldSessions: _asInt(p["heldSessions"]),
+    frozenFrom: p["frozenFrom"] as String?,
+    heldFrom: p["heldFrom"] as String?,
+    heldUntil: p["heldUntil"] as String?,
+    paymentIntentId: p["paymentIntentId"] as String?,
+    bankPaymentStatus: p["bankPaymentStatus"] as String?,
+    paymentMethod: p["paymentMethod"] as String?,
+    renewalDueOn: p["renewalDueOn"] as String?,
+    cashReceiptKey: p["cashReceiptKey"] as String?,
+  );
 
   /// Every entry of a `clients.plans` value, skipping anything malformed.
   static List<ClientPlanEnrollment> enrollmentsFromJson(Object? raw) =>
@@ -2507,15 +2236,8 @@ class SupabaseService {
   /// `scheduled: true` and nothing is paused until that day. Otherwise the
   /// result carries the client's `plans` with the sessions held for after
   /// the freeze.
-  static Future<Map<String, dynamic>> freezeMembership(
-    String clientId,
-    String startDate,
-    String endDate,
-  ) => _invokeFunction("freeze-membership", {
-    "clientId": clientId,
-    "startDate": startDate,
-    "endDate": endDate,
-  });
+  static Future<Map<String, dynamic>> freezeMembership(String clientId, String startDate, String endDate) =>
+      _invokeFunction("freeze-membership", {"clientId": clientId, "startDate": startDate, "endDate": endDate});
 
   /// Ends a freeze early — mirrors unfreezeMembership in supabaseData.js.
   /// Resumes real Stripe billing immediately rather than waiting for the
@@ -2539,24 +2261,18 @@ class SupabaseService {
     required String clientId,
     required String reason,
     Map<String, dynamic> payload = const {},
-  }) =>
-      _invokeFunction("submit-coach-request", {
-        "kind": kind,
-        "clientId": clientId,
-        "reason": reason,
-        "payload": payload,
-      });
+  }) => _invokeFunction("submit-coach-request", {
+    "kind": kind,
+    "clientId": clientId,
+    "reason": reason,
+    "payload": payload,
+  });
 
   static Future<Map<String, dynamic>> decideCoachRequest({
     required String id,
     required bool approve,
     String note = "",
-  }) =>
-      _invokeFunction("decide-coach-request", {
-        "id": id,
-        "approve": approve,
-        "note": note,
-      });
+  }) => _invokeFunction("decide-coach-request", {"id": id, "approve": approve, "note": note});
 
   static Future<void> applyDueRequests() => _invokeFunction("apply-due-requests", {});
 
@@ -2565,11 +2281,10 @@ class SupabaseService {
     required bool restricted,
     String reason = "",
   }) async {
-    await client.rpc("owner_set_client_restriction", params: {
-      "p_client": clientId,
-      "p_restricted": restricted,
-      "p_reason": reason,
-    });
+    await client.rpc(
+      "owner_set_client_restriction",
+      params: {"p_client": clientId, "p_restricted": restricted, "p_reason": reason},
+    );
   }
 
   static Future<List<Map<String, dynamic>>> loadCoachRequests() async {
@@ -2585,8 +2300,7 @@ class SupabaseService {
   static Future<Map<String, dynamic>> startCoachApplication({
     required String email,
     required List<Map<String, String>> files,
-  }) =>
-      _invokeFunction("start-coach-application", {"email": email, "files": files});
+  }) => _invokeFunction("start-coach-application", {"email": email, "files": files});
 
   static Future<void> finishCoachApplication(Map<String, dynamic> body) =>
       _invokeFunction("finish-coach-application", body);
@@ -2595,12 +2309,7 @@ class SupabaseService {
     required String id,
     required bool approve,
     String note = "",
-  }) =>
-      _invokeFunction("decide-coach-application", {
-        "id": id,
-        "approve": approve,
-        "note": note,
-      });
+  }) => _invokeFunction("decide-coach-application", {"id": id, "approve": approve, "note": note});
 
   /// A short-lived link for a private application file. Only the owner can
   /// open these, the same way progress photos stay private.
@@ -2618,11 +2327,7 @@ class SupabaseService {
     final uri = parsed.hasScheme
         ? parsed
         : Uri.parse("${client.storage.url}${signedUrl.startsWith("/") ? signedUrl : "/$signedUrl"}");
-    final res = await http.put(
-      uri,
-      headers: {"Content-Type": contentType, "x-upsert": "true"},
-      body: bytes,
-    );
+    final res = await http.put(uri, headers: {"Content-Type": contentType, "x-upsert": "true"}, body: bytes);
     if (res.statusCode >= 300) {
       throw Exception("Couldn't upload a file (${res.statusCode}).");
     }
@@ -2633,13 +2338,9 @@ class SupabaseService {
   /// account (a brand-new signup sets the initial password directly, see
   /// signUpClient/signUpCoach).
   static Future<void> sendPasswordReset(String email) =>
-      client.auth.resetPasswordForEmail(
-        email.trim(),
-        redirectTo: passwordResetRedirectFor(onWeb: kIsWeb),
-      );
+      client.auth.resetPasswordForEmail(email.trim(), redirectTo: passwordResetRedirectFor(onWeb: kIsWeb));
 
-  static Future<void> updatePassword(String password) =>
-      client.auth.updateUser(UserAttributes(password: password));
+  static Future<void> updatePassword(String password) => client.auth.updateUser(UserAttributes(password: password));
 
   static Future<void> recoverSessionFromUrl(Uri uri) => client.auth.getSessionFromUrl(uri);
 
@@ -2659,14 +2360,13 @@ class SupabaseService {
 
   /// Staff sends a reset link. The address stays on the server, so a coach
   /// can do this for a client without being shown the email.
-  static Future<void> sendPasswordResetFor(String profileId) =>
-      _invokeFunction("send-password-reset", {
-        "profileId": profileId,
-        // The phone app keeps the mobile link. The website asks for the
-        // portal link. The function ignores anything that is not on its list,
-        // and an older deployed copy ignores this field entirely.
-        if (kIsWeb) "redirectTo": kWebPasswordResetRedirect,
-      });
+  static Future<void> sendPasswordResetFor(String profileId) => _invokeFunction("send-password-reset", {
+    "profileId": profileId,
+    // The phone app keeps the mobile link. The website asks for the
+    // portal link. The function ignores anything that is not on its list,
+    // and an older deployed copy ignores this field entirely.
+    if (kIsWeb) "redirectTo": kWebPasswordResetRedirect,
+  });
 
   /// A fixed notice the client is allowed to trigger (booking, welcome, a
   /// chat alert to their coach). The server writes the wording.
@@ -2752,25 +2452,17 @@ class SupabaseService {
         "locations": locations.map(_trainerLocationToJson).toList()
       else if (locationName != null || locationAddress != null)
         "locations": [
-          {
-            "id": "loc-main",
-            "name": locationName ?? "",
-            "address": locationAddress ?? "",
-          },
+          {"id": "loc-main", "name": locationName ?? "", "address": locationAddress ?? ""},
         ],
       if (bio != null) "bio": bio,
-      if (beforeAfters != null)
-        "before_afters": beforeAfters.map(_beforeAfterToJson).toList(),
-      if (availability != null)
-        "availability": availability.map(_availabilityToJson).toList(),
+      if (beforeAfters != null) "before_afters": beforeAfters.map(_beforeAfterToJson).toList(),
+      if (availability != null) "availability": availability.map(_availabilityToJson).toList(),
       if (commissionRate != null) "commission_rate": commissionRate,
       if (reviewedByOwner != null) "reviewed_by_owner": reviewedByOwner,
       if (payoutMode != null) "payout_mode": payoutMode,
       if (payoutRateCents != null) "payout_rate_cents": payoutRateCents,
-      if (referralCommissionPercent != null)
-        "referral_commission_percent": referralCommissionPercent,
-      if (unavailability != null)
-        "unavailability": unavailability.map(_unavailabilityToJson).toList(),
+      if (referralCommissionPercent != null) "referral_commission_percent": referralCommissionPercent,
+      if (unavailability != null) "unavailability": unavailability.map(_unavailabilityToJson).toList(),
     };
     if (trainerFields.isNotEmpty) {
       try {
@@ -2791,21 +2483,11 @@ class SupabaseService {
   static Future<Map<String, dynamic>> saveCoachUnavailability({
     required String trainerId,
     required TrainerUnavailability entry,
-  }) =>
-      _invokeFunction("save-coach-unavailability", {
-        "trainerId": trainerId,
-        "entry": entry.toJson(),
-      });
+  }) => _invokeFunction("save-coach-unavailability", {"trainerId": trainerId, "entry": entry.toJson()});
 
   /// Removes one block. Sessions already cancelled stay cancelled.
-  static Future<void> removeCoachUnavailability({
-    required String trainerId,
-    required String entryId,
-  }) async {
-    await client.rpc("remove_coach_unavailability", params: {
-      "p_trainer_id": trainerId,
-      "p_entry_id": entryId,
-    });
+  static Future<void> removeCoachUnavailability({required String trainerId, required String entryId}) async {
+    await client.rpc("remove_coach_unavailability", params: {"p_trainer_id": trainerId, "p_entry_id": entryId});
   }
 
   /// Owner-only — Delete/Archive Behavior spec: a deleted coach is "fully
@@ -2852,9 +2534,7 @@ class SupabaseService {
   static Map<String, dynamic> _availabilityToJson(AvailabilityBlock b) => {
     "sessionType": b.sessionType,
     "discipline": b.discipline,
-    "byDay": b.byDay.map(
-      (weekday, slots) => MapEntry(weekday.toString(), slots),
-    ),
+    "byDay": b.byDay.map((weekday, slots) => MapEntry(weekday.toString(), slots)),
     if (b.dates.isNotEmpty) "dates": b.dates,
     if (b.durationMin != 60) "durationMin": b.durationMin,
     if (b.locationName != null) "locationName": b.locationName,
@@ -2866,21 +2546,11 @@ class SupabaseService {
   /// merges the patch on top rather than reconstructing it from this app's
   /// (currently partial) ClientRecord model, to avoid silently dropping
   /// fields this app doesn't model yet (program/logs/tourSeen/...).
-  static Future<void> upsertClientRecordPatch(
-    String profileId,
-    Map<String, dynamic> patch,
-  ) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", profileId)
-        .maybeSingle();
+  static Future<void> upsertClientRecordPatch(String profileId, Map<String, dynamic> patch) async {
+    final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
     final current = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
     final next = {...current, ...patch};
-    await client.from("client_records").upsert({
-      "profile_id": profileId,
-      "data": next,
-    });
+    await client.from("client_records").upsert({"profile_id": profileId, "data": next});
   }
 
   /// Replaces only the keys in [patch], under a row lock, so a nutrition
@@ -2910,7 +2580,10 @@ class SupabaseService {
     if (data is! Map || !data.containsKey("reviewPromptConsidered")) return null;
     final list = data["reviewPromptConsidered"];
     if (list is! List) return const <String>{};
-    return {for (final e in list) if (e.toString().isNotEmpty) e.toString()};
+    return {
+      for (final e in list)
+        if (e.toString().isNotEmpty) e.toString(),
+    };
   }
 
   static Future<void> saveReviewPromptConsidered(String profileId, Set<String> ids) =>
@@ -2934,17 +2607,11 @@ class SupabaseService {
     );
   }
 
-  static Future<List<CoachReviewLine>> coachReviewsPage({
-    required String trainerId,
-    int? stars,
-    int offset = 0,
-  }) async {
-    final rows = await client.rpc("coach_reviews_page", params: {
-      "p_trainer": trainerId,
-      "p_stars": stars,
-      "p_offset": offset,
-      "p_limit": 20,
-    });
+  static Future<List<CoachReviewLine>> coachReviewsPage({required String trainerId, int? stars, int offset = 0}) async {
+    final rows = await client.rpc(
+      "coach_reviews_page",
+      params: {"p_trainer": trainerId, "p_stars": stars, "p_offset": offset, "p_limit": 20},
+    );
     if (rows is! List) return const [];
     return [
       for (final raw in rows)
@@ -2966,12 +2633,15 @@ class SupabaseService {
     final me = currentUser?.id;
     if (me == null) throw StateError("Not signed in");
     final trimmed = (body ?? "").trim();
-    await client.rpc("submit_coach_review", params: {
-      "p_booking_id": bookingId,
-      "p_trainer_id": trainerId,
-      "p_stars": stars,
-      "p_body": trimmed.isEmpty ? null : trimmed,
-    });
+    await client.rpc(
+      "submit_coach_review",
+      params: {
+        "p_booking_id": bookingId,
+        "p_trainer_id": trainerId,
+        "p_stars": stars,
+        "p_body": trimmed.isEmpty ? null : trimmed,
+      },
+    );
   }
 
   static Future<void> deferReview(String bookingId, String trainerId) async {
@@ -3001,15 +2671,9 @@ class SupabaseService {
     );
   }
 
-  static Future<void> patchClientRecord(
-    String profileId,
-    Map<String, dynamic> patch,
-  ) async {
+  static Future<void> patchClientRecord(String profileId, Map<String, dynamic> patch) async {
     try {
-      await client.rpc("patch_client_record", params: {
-        "p_client": profileId,
-        "p_patch": patch,
-      });
+      await client.rpc("patch_client_record", params: {"p_client": profileId, "p_patch": patch});
     } catch (_) {
       await upsertClientRecordPatch(profileId, patch);
     }
@@ -3032,16 +2696,7 @@ class SupabaseService {
   }) => upsertClientRecordPatch(clientId, {
     "habitSettings": {
       "enabled": enabled,
-      "custom": custom
-          .map(
-            (h) => {
-              "id": h.id,
-              "label": h.label,
-              "emoji": h.emoji,
-              "custom": true,
-            },
-          )
-          .toList(),
+      "custom": custom.map((h) => {"id": h.id, "label": h.label, "emoji": h.emoji, "custom": true}).toList(),
     },
   });
 
@@ -3050,27 +2705,14 @@ class SupabaseService {
   /// whichever entry (if any) already exists for [date], and writes the
   /// whole array back — same shape as upsertClientRecordPatch but the
   /// array-level merge means it can't just delegate to that helper.
-  static Future<void> updateClientHabitLog(
-    String clientId,
-    String date,
-    HabitLogEntry entry,
-  ) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", clientId)
-        .maybeSingle();
+  static Future<void> updateClientHabitLog(String clientId, String date, HabitLogEntry entry) async {
+    final row = await client.from("client_records").select("data").eq("profile_id", clientId).maybeSingle();
     final current = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
     final logs = ((current["habitLogs"] as List?) ?? const [])
         .whereType<Map>()
         .where((m) => m["date"]?.toString() != date)
         .toList();
-    logs.add({
-      "date": date,
-      "checked": entry.checked,
-      "energy": entry.energy,
-      "motivation": entry.motivation,
-    });
+    logs.add({"date": date, "checked": entry.checked, "energy": entry.energy, "motivation": entry.motivation});
     await client.from("client_records").upsert({
       "profile_id": clientId,
       "data": {...current, "habitLogs": logs},
@@ -3087,12 +2729,8 @@ class SupabaseService {
     "channel": m.channel,
   };
 
-  static Future<void> updateClientComms(
-    String profileId,
-    List<CommMessage> comms,
-  ) => upsertClientRecordPatch(profileId, {
-    "comms": comms.map(_commMessageToJson).toList(),
-  });
+  static Future<void> updateClientComms(String profileId, List<CommMessage> comms) =>
+      upsertClientRecordPatch(profileId, {"comms": comms.map(_commMessageToJson).toList()});
 
   // ── Chat: the `messages` table ─────────────────────────────────────────
   // Chat used to be a jsonb blob on `client_records`, rewritten wholesale on
@@ -3119,9 +2757,7 @@ class SupabaseService {
   /// Cheap shape check — enough to keep a sentinel like "owner" or
   /// "business" out of a uuid column without pulling in a parser.
   static bool _looksLikeUuid(String? v) =>
-      v != null &&
-      RegExp(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-          .hasMatch(v);
+      v != null && RegExp(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").hasMatch(v);
 
   static Exception _chatError(Object e) {
     final raw = e.toString();
@@ -3174,15 +2810,19 @@ class SupabaseService {
         ? (_looksLikeUuid(threadTrainerId) ? threadTrainerId : senderId)
         : (_looksLikeUuid(trainerId) ? trainerId : null);
     try {
-      final row = await client.from("messages").insert({
-        "client_id": clientId,
-        "trainer_id": resolvedTrainerId,
-        "sender_id": senderId,
-        "who": who,
-        "body": text,
-        if (channel != null) "channel": channel,
-        "read_by_coach": who == "trainer",
-      }).select().single();
+      final row = await client
+          .from("messages")
+          .insert({
+            "client_id": clientId,
+            "trainer_id": resolvedTrainerId,
+            "sender_id": senderId,
+            "who": who,
+            "body": text,
+            if (channel != null) "channel": channel,
+            "read_by_coach": who == "trainer",
+          })
+          .select()
+          .single();
       return _messageFromRow(row);
     } catch (e) {
       throw _chatError(e);
@@ -3193,7 +2833,12 @@ class SupabaseService {
     final id = currentUser?.id;
     if (id == null) return null;
     try {
-      final rows = await client.rpc("profile_contact_for", params: {"p_ids": [id]});
+      final rows = await client.rpc(
+        "profile_contact_for",
+        params: {
+          "p_ids": [id],
+        },
+      );
       return phoneFromContactRows(rows);
     } catch (_) {
       return null;
@@ -3218,9 +2863,10 @@ class SupabaseService {
     final id = currentUser?.id;
     if (id == null) return;
     try {
-      await client.from("profiles").update({
-        "chat_intro_seen_at": DateTime.now().toUtc().toIso8601String(),
-      }).eq("id", id);
+      await client
+          .from("profiles")
+          .update({"chat_intro_seen_at": DateTime.now().toUtc().toIso8601String()})
+          .eq("id", id);
     } catch (_) {}
   }
 
@@ -3246,20 +2892,17 @@ class SupabaseService {
     final text = smsConsentRecord();
     var saved = false;
     try {
-      await client.from("profiles").update({
-        "sms_opted_out": false,
-        "sms_consent_at": now,
-        "sms_consent_text": text,
-      }).eq("id", profileId);
+      await client
+          .from("profiles")
+          .update({"sms_opted_out": false, "sms_consent_at": now, "sms_consent_text": text})
+          .eq("id", profileId);
       saved = true;
     } catch (_) {}
     try {
-      await client.from("clients").update({
-        "sms_opt_in": true,
-        "sms_opt_in_at": now,
-        "sms_consent_text": text,
-        "sms_declined_at": null,
-      }).eq("profile_id", profileId);
+      await client
+          .from("clients")
+          .update({"sms_opt_in": true, "sms_opt_in_at": now, "sms_consent_text": text, "sms_declined_at": null})
+          .eq("profile_id", profileId);
       saved = true;
     } catch (_) {}
     return saved;
@@ -3307,14 +2950,11 @@ class SupabaseService {
       final byId = <String, List<MessageReaction>>{};
       for (final row in (rows as List).cast<Map<String, dynamic>>()) {
         final id = row["message_id"] as String;
-        (byId[id] ??= []).add(MessageReaction(
-          userId: row["user_id"] as String,
-          reaction: (row["reaction"] as String?) ?? "heart",
-        ));
+        (byId[id] ??= []).add(
+          MessageReaction(userId: row["user_id"] as String, reaction: (row["reaction"] as String?) ?? "heart"),
+        );
       }
-      return [
-        for (final m in messages) m.copyWith(reactions: byId[m.id] ?? const []),
-      ];
+      return [for (final m in messages) m.copyWith(reactions: byId[m.id] ?? const [])];
     } catch (_) {
       return messages;
     }
@@ -3362,8 +3002,7 @@ class SupabaseService {
     final withLikes = await _attachReactions(flat);
     final byId = {for (final m in withLikes) m.id: m};
     return {
-      for (final entry in out.entries)
-        entry.key: [for (final m in entry.value) byId[m.id] ?? m],
+      for (final entry in out.entries) entry.key: [for (final m in entry.value) byId[m.id] ?? m],
     };
   }
 
@@ -3395,14 +3034,17 @@ class SupabaseService {
     // Best effort — a failed notification must not lose the report, which
     // is already safely stored above.
     try {
-      await client.functions.invoke("notify-moderation", body: {
-        "kind": "report",
-        "reportedUserId": reportedUserId,
-        "contentType": contentType,
-        "reason": reason,
-        "excerpt": excerpt,
-        "note": note,
-      });
+      await client.functions.invoke(
+        "notify-moderation",
+        body: {
+          "kind": "report",
+          "reportedUserId": reportedUserId,
+          "contentType": contentType,
+          "reason": reason,
+          "excerpt": excerpt,
+          "note": note,
+        },
+      );
     } catch (_) {}
   }
 
@@ -3413,15 +3055,12 @@ class SupabaseService {
     final me = currentUser?.id;
     if (me == null) throw Exception("You're signed out — sign in and try again.");
     if (me == blockedId) throw Exception("You can't block yourself.");
-    await client.from("blocks").upsert(
-      {"blocker_id": me, "blocked_id": blockedId},
-      onConflict: "blocker_id,blocked_id",
-    );
+    await client.from("blocks").upsert({
+      "blocker_id": me,
+      "blocked_id": blockedId,
+    }, onConflict: "blocker_id,blocked_id");
     try {
-      await client.functions.invoke("notify-moderation", body: {
-        "kind": "block",
-        "reportedUserId": blockedId,
-      });
+      await client.functions.invoke("notify-moderation", body: {"kind": "block", "reportedUserId": blockedId});
     } catch (_) {}
   }
 
@@ -3503,22 +3142,14 @@ class SupabaseService {
     "resolveBy": n.resolveBy,
   };
 
-  static Future<void> updateClientTrainerNotes(
-    String profileId,
-    List<TrainerNote> notes,
-  ) => patchClientRecord(profileId, {
-    "trainerNotes": notes.map(_trainerNoteToJson).toList(),
-  });
+  static Future<void> updateClientTrainerNotes(String profileId, List<TrainerNote> notes) =>
+      patchClientRecord(profileId, {"trainerNotes": notes.map(_trainerNoteToJson).toList()});
 
   /// Assigning a program to a client (ProgramBuilder.jsx) writes both here
   /// (this client's own copy) and a separate copy into the shared
   /// programs_library — see upsertProgramLibraryEntry.
-  static Future<void> updateClientSavedPrograms(
-    String profileId,
-    List<SavedProgram> programs,
-  ) => upsertClientRecordPatch(profileId, {
-    "savedPrograms": programs.map(_savedProgramToJson).toList(),
-  });
+  static Future<void> updateClientSavedPrograms(String profileId, List<SavedProgram> programs) =>
+      upsertClientRecordPatch(profileId, {"savedPrograms": programs.map(_savedProgramToJson).toList()});
 
   /// The client's live workout split (client.programDays). Called on every
   /// day and exercise edit, not only on Save.
@@ -3526,16 +3157,8 @@ class SupabaseService {
   /// An empty [days] list is not written over a split that already has days
   /// unless [allowEmpty] is set. Clear (after the coach confirms) and
   /// deleting the program pass that. Close after Save does not.
-  static Future<void> updateClientProgramDays(
-    String profileId,
-    List<ProgramDay> days, {
-    bool allowEmpty = false,
-  }) =>
-      updateClientWorkoutProgram(
-        profileId,
-        programDays: days,
-        allowEmptyDays: allowEmpty,
-      );
+  static Future<void> updateClientProgramDays(String profileId, List<ProgramDay> days, {bool allowEmpty = false}) =>
+      updateClientWorkoutProgram(profileId, programDays: days, allowEmptyDays: allowEmpty);
 
   /// Writes the live split and the client's saved programs in one patch, so
   /// the two cannot land as different programs. See [shouldWriteProgramDays].
@@ -3579,21 +3202,14 @@ class SupabaseService {
   /// trainer_home_screen.dart's Start Session) — see [WorkoutLogEntry.loggedBy].
   /// Same shape as [updateClientProgramDays]: caller passes the full
   /// accumulated list, not just the new entry.
-  static Future<void> updateClientWorkoutLogs(
-    String profileId,
-    List<WorkoutLogEntry> logs,
-  ) => upsertClientRecordPatch(profileId, {
-    "workoutLogs": logs.map(_workoutLogToJson).toList(),
-  });
+  static Future<void> updateClientWorkoutLogs(String profileId, List<WorkoutLogEntry> logs) =>
+      upsertClientRecordPatch(profileId, {"workoutLogs": logs.map(_workoutLogToJson).toList()});
 
   /// Adds or replaces one workout without rewriting the rest of the client's
   /// record, so two saves at once cannot wipe each other out.
   static Future<void> appendWorkoutLog(String profileId, WorkoutLogEntry entry) async {
     try {
-      await client.rpc("append_workout_log", params: {
-        "p_client": profileId,
-        "p_entry": _workoutLogToJson(entry),
-      });
+      await client.rpc("append_workout_log", params: {"p_client": profileId, "p_entry": _workoutLogToJson(entry)});
     } catch (_) {
       final current = await loadClientRecord(profileId);
       final next = [...current.workoutLogs.where((l) => l.id != entry.id), entry];
@@ -3622,27 +3238,33 @@ class SupabaseService {
     final marker = role == "client" ? "__day_started_client__" : "__day_started_coach__";
     final trainer = _looksLikeUuid(trainerId) ? trainerId : null;
     try {
-      await client.rpc("start_live_day", params: {
-        "p_client": clientId,
-        "p_date": date,
-        "p_day": dayId,
-        "p_program": programId,
-        "p_role": role,
-        "p_trainer": trainer,
-      });
-    } catch (_) {
-      try {
-        await client.rpc("upsert_live_set", params: {
+      await client.rpc(
+        "start_live_day",
+        params: {
           "p_client": clientId,
           "p_date": date,
           "p_day": dayId,
           "p_program": programId,
-          "p_exercise": marker,
-          "p_set": 0,
-          "p_field": "reps",
-          "p_value": 0,
-          "p_at": DateTime.now().toUtc().toIso8601String(),
-        });
+          "p_role": role,
+          "p_trainer": trainer,
+        },
+      );
+    } catch (_) {
+      try {
+        await client.rpc(
+          "upsert_live_set",
+          params: {
+            "p_client": clientId,
+            "p_date": date,
+            "p_day": dayId,
+            "p_program": programId,
+            "p_exercise": marker,
+            "p_set": 0,
+            "p_field": "reps",
+            "p_value": 0,
+            "p_at": DateTime.now().toUtc().toIso8601String(),
+          },
+        );
       } catch (_) {}
     }
   }
@@ -3650,22 +3272,14 @@ class SupabaseService {
   /// `client_records.data.measurements` — the Body tab's weight/body-fat/
   /// tape-measurement log (measurements_tab.dart). Same shape as
   /// [updateClientProgramDays]: caller passes the full accumulated list.
-  static Future<void> updateClientMeasurements(
-    String profileId,
-    List<Measurement> measurements,
-  ) => patchClientRecord(profileId, {
-    "measurements": measurements.map(_measurementToJson).toList(),
-  });
+  static Future<void> updateClientMeasurements(String profileId, List<Measurement> measurements) =>
+      patchClientRecord(profileId, {"measurements": measurements.map(_measurementToJson).toList()});
 
   /// `client_records.data.photos` — the Photos tab's progress-photo log
   /// (progress_photos_tab.dart). Each entry's `img` is already a compressed
   /// data URL (see pickProgressPhotoDataUrl) by the time it gets here.
-  static Future<void> updateClientPhotos(
-    String profileId,
-    List<ProgressPhoto> photos,
-  ) => patchClientRecord(profileId, {
-    "photos": photos.map(_progressPhotoToJson).toList(),
-  });
+  static Future<void> updateClientPhotos(String profileId, List<ProgressPhoto> photos) =>
+      patchClientRecord(profileId, {"photos": photos.map(_progressPhotoToJson).toList()});
 
   /// `client_records.data.challengeProgress` — keyed by challenge id, each a
   /// list of manually-logged entries (ClientChallengeDetail.jsx). Not
@@ -3678,24 +3292,19 @@ class SupabaseService {
     Map<String, List<ChallengeProgressEntry>> progress,
   ) => upsertClientRecordPatch(profileId, {
     "challengeProgress": progress.map(
-      (k, v) => MapEntry(
-        k,
-        v.map((e) => {"value": e.value, "loggedAt": e.loggedAt}).toList(),
-      ),
+      (k, v) => MapEntry(k, v.map((e) => {"value": e.value, "loggedAt": e.loggedAt}).toList()),
     ),
   });
 
   /// `client_records.data.challengeBadges` — mirrors CoachChallengeDetail.jsx
   /// `awardBadges`'s direct JSONB patch (deliberately bypasses the
   /// points-ledger/merit-badge Edge Functions, same as the web source).
-  static Future<void> updateClientChallengeBadges(
-    String profileId,
-    List<ChallengeBadge> badges,
-  ) => upsertClientRecordPatch(profileId, {
-    "challengeBadges": badges
-        .map((b) => {"challengeId": b.challengeId, "name": b.name, "awardedAt": b.awardedAt})
-        .toList(),
-  });
+  static Future<void> updateClientChallengeBadges(String profileId, List<ChallengeBadge> badges) =>
+      upsertClientRecordPatch(profileId, {
+        "challengeBadges": badges
+            .map((b) => {"challengeId": b.challengeId, "name": b.name, "awardedAt": b.awardedAt})
+            .toList(),
+      });
 
   /// `client_records.data.intake` is itself keyed by assessment
   /// ("personalTraining" | "nutritional" | ...) — a plain
@@ -3714,18 +3323,12 @@ class SupabaseService {
   /// Puts one progress photo in the private bucket. The record stores the
   /// path, never a public link. [id] is reused when moving an older photo
   /// that was saved inside the client record.
-  static Future<String> uploadProgressPhoto({
-    required String clientId,
-    required Uint8List bytes,
-    String? id,
-  }) async {
+  static Future<String> uploadProgressPhoto({required String clientId, required Uint8List bytes, String? id}) async {
     final photoId = (id == null || id.isEmpty) ? const Uuid().v4() : id;
     final path = "$clientId/$photoId.jpg";
-    await client.storage.from(kProgressPhotosBucket).uploadBinary(
-          path,
-          bytes,
-          fileOptions: const FileOptions(contentType: "image/jpeg", upsert: true),
-        );
+    await client.storage
+        .from(kProgressPhotosBucket)
+        .uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: "image/jpeg", upsert: true));
     return path;
   }
 
@@ -3735,10 +3338,7 @@ class SupabaseService {
   /// Moves photos that are still stored inside the client record into the
   /// private bucket. Returns the new list when something moved, or null when
   /// nothing changed or the bucket is not deployed yet.
-  static Future<List<ProgressPhoto>?> moveInlineProgressPhotos(
-    String clientId,
-    List<ProgressPhoto> photos,
-  ) async {
+  static Future<List<ProgressPhoto>?> moveInlineProgressPhotos(String clientId, List<ProgressPhoto> photos) async {
     if (!photos.any((p) => p.img.startsWith("data:"))) return null;
     final next = <ProgressPhoto>[];
     var moved = false;
@@ -3749,23 +3349,23 @@ class SupabaseService {
       }
       try {
         final path = await uploadProgressPhoto(clientId: clientId, bytes: p.bytes, id: p.id);
-        next.add(ProgressPhoto(
-          id: p.id,
-          date: p.date,
-          img: path,
-          coachComment: p.coachComment,
-          coachCommentAt: p.coachCommentAt,
-          addedBy: p.addedBy,
-        ));
+        next.add(
+          ProgressPhoto(
+            id: p.id,
+            date: p.date,
+            img: path,
+            coachComment: p.coachComment,
+            coachCommentAt: p.coachCommentAt,
+            addedBy: p.addedBy,
+          ),
+        );
         moved = true;
       } catch (_) {
         next.add(p);
       }
     }
     if (!moved) return null;
-    await patchClientRecord(clientId, {
-      "photos": next.map(_progressPhotoToJson).toList(),
-    });
+    await patchClientRecord(clientId, {"photos": next.map(_progressPhotoToJson).toList()});
     return next;
   }
 
@@ -3791,11 +3391,9 @@ class SupabaseService {
       _ => "jpg",
     };
     final path = "$profileId/$assessmentKey/$id.$ext";
-    await client.storage.from(kIntakeFilesBucket).uploadBinary(
-          path,
-          bytes,
-          fileOptions: FileOptions(contentType: contentType),
-        );
+    await client.storage
+        .from(kIntakeFilesBucket)
+        .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: contentType));
     return IntakeAttachment(
       id: id,
       name: name,
@@ -3828,15 +3426,10 @@ class SupabaseService {
     String assessmentKey,
     List<IntakeAttachment> attachments,
   ) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", profileId)
-        .maybeSingle();
+    final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
     final current = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
     final intakeField = current["intake"];
-    final currentIntake =
-        intakeField is Map ? intakeField.cast<String, dynamic>() : const <String, dynamic>{};
+    final currentIntake = intakeField is Map ? intakeField.cast<String, dynamic>() : const <String, dynamic>{};
     final existing = currentIntake[assessmentKey];
     final entry = existing is Map ? existing.cast<String, dynamic>() : <String, dynamic>{};
     final nextEntry = {
@@ -3845,11 +3438,10 @@ class SupabaseService {
     };
     // No whole-record fallback (L5): if this fails, the caller says so and
     // nothing else on the record is touched.
-    await client.rpc("patch_client_intake", params: {
-      "p_client": profileId,
-      "p_assessment": assessmentKey,
-      "p_entry": nextEntry,
-    });
+    await client.rpc(
+      "patch_client_intake",
+      params: {"p_client": profileId, "p_assessment": assessmentKey, "p_entry": nextEntry},
+    );
   }
 
   /// Saves one intake filing, all or nothing (L3, L5).
@@ -3860,16 +3452,11 @@ class SupabaseService {
   /// transaction. There is no fallback write: if the call fails, nothing has
   /// changed and the caller shows an error to try again. Returns the entry as
   /// the server saved it, history included.
-  static Future<IntakeRecord> updateClientIntake(
-    String profileId,
-    String assessmentKey,
-    IntakeRecord record,
-  ) async {
-    final saved = await client.rpc("submit_client_intake", params: {
-      "p_client": profileId,
-      "p_assessment": assessmentKey,
-      "p_entry": record.toEntry(),
-    });
+  static Future<IntakeRecord> updateClientIntake(String profileId, String assessmentKey, IntakeRecord record) async {
+    final saved = await client.rpc(
+      "submit_client_intake",
+      params: {"p_client": profileId, "p_assessment": assessmentKey, "p_entry": record.toEntry()},
+    );
     if (saved is Map) return IntakeRecord.fromEntry(saved.cast<String, dynamic>());
     return record;
   }
@@ -3877,11 +3464,7 @@ class SupabaseService {
   static Future<void> flagProgramRefresh(String profileId, String kind) async {
     final at = DateTime.now().toUtc().toIso8601String();
     try {
-      await client.from("program_refresh_flags").upsert({
-        "client_id": profileId,
-        "kind": kind,
-        "flagged_at": at,
-      });
+      await client.from("program_refresh_flags").upsert({"client_id": profileId, "kind": kind, "flagged_at": at});
     } catch (_) {}
     try {
       final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
@@ -3913,35 +3496,20 @@ class SupabaseService {
   /// {dashboard, drawer} same as the web. Fetch-then-merge for the same
   /// reason as updateClientIntake: a plain patch would blank out whichever
   /// of the two flags isn't being set here.
-  static Future<void> updateClientTourSeen(
-    String profileId, {
-    bool? dashboard,
-    bool? drawer,
-  }) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", profileId)
-        .maybeSingle();
+  static Future<void> updateClientTourSeen(String profileId, {bool? dashboard, bool? drawer}) async {
+    final row = await client.from("client_records").select("data").eq("profile_id", profileId).maybeSingle();
     final current = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
     final tourSeenField = current["tourSeen"];
-    final currentTourSeen =
-        tourSeenField is Map ? tourSeenField.cast<String, dynamic>() : const <String, dynamic>{};
+    final currentTourSeen = tourSeenField is Map ? tourSeenField.cast<String, dynamic>() : const <String, dynamic>{};
     final nextTourSeen = {
       ...currentTourSeen,
       if (dashboard != null) "dashboard": dashboard,
       if (drawer != null) "drawer": drawer,
     };
     try {
-      final clientRow = await client
-          .from("clients")
-          .select("tour_seen")
-          .eq("profile_id", profileId)
-          .maybeSingle();
+      final clientRow = await client.from("clients").select("tour_seen").eq("profile_id", profileId).maybeSingle();
       final fromColumn = clientRow?["tour_seen"];
-      final columnMap = fromColumn is Map
-          ? fromColumn.cast<String, dynamic>()
-          : const <String, dynamic>{};
+      final columnMap = fromColumn is Map ? fromColumn.cast<String, dynamic>() : const <String, dynamic>{};
       await client
           .from("clients")
           .update({
@@ -3962,9 +3530,10 @@ class SupabaseService {
     "rest": _macroTargetsToJson(t.rest),
   };
 
-  static Map<String, dynamic> _mealBudgetsSplitToJson(
-    DaySplit<Map<String, String>> mb,
-  ) => {"training": mb.training, "rest": mb.rest};
+  static Map<String, dynamic> _mealBudgetsSplitToJson(DaySplit<Map<String, String>> mb) => {
+    "training": mb.training,
+    "rest": mb.rest,
+  };
 
   static Map<String, dynamic> _ingredientToJson(Ingredient i) => i.toJson();
 
@@ -3982,18 +3551,14 @@ class SupabaseService {
     "ingredients": m.ingredients.map(_ingredientToJson).toList(),
     if (m.targetCalories != null) "targetCalories": m.targetCalories,
     if (m.scale != null) "scale": m.scale,
-    if (m.scaledIngredients != null)
-      "scaledIngredients": m.scaledIngredients!.map(_ingredientToJson).toList(),
+    if (m.scaledIngredients != null) "scaledIngredients": m.scaledIngredients!.map(_ingredientToJson).toList(),
     if (m.scaledMacros != null) "scaledMacros": m.scaledMacros!.toJson(),
-    if (m.overrides.isNotEmpty)
-      "overrides": m.overrides.map((k, v) => MapEntry(k.toString(), v)),
+    if (m.overrides.isNotEmpty) "overrides": m.overrides.map((k, v) => MapEntry(k.toString(), v)),
     if (m.photoDataUrl != null) "photoDataUrl": m.photoDataUrl,
   };
 
   static Map<String, dynamic> _nutritionPlanToJson(NutritionPlan n) => {
-    "targets": _targetsSplitToJson(
-      DaySplit(training: n.trainingTargets, rest: n.restTargets),
-    ),
+    "targets": _targetsSplitToJson(DaySplit(training: n.trainingTargets, rest: n.restTargets)),
     "mealBudgets": _mealBudgetsSplitToJson(n.mealBudgets),
     "breakfast": n.breakfast.map(_nutritionMealToJson).toList(),
     "lunch": n.lunch.map(_nutritionMealToJson).toList(),
@@ -4003,14 +3568,7 @@ class SupabaseService {
     if (n.guidelines != null) "guidelines": n.guidelines,
     if (n.extraGroceryItems != null) "extraGroceryItems": n.extraGroceryItems,
     "attachments": n.attachments
-        .map(
-          (a) => {
-            "id": a.id,
-            "name": a.name,
-            "dataUrl": a.dataUrl,
-            "size": a.size,
-          },
-        )
+        .map((a) => {"id": a.id, "name": a.name, "dataUrl": a.dataUrl, "size": a.size})
         .toList(),
   };
 
@@ -4019,45 +3577,29 @@ class SupabaseService {
   /// replace, matching NutritionBuilder.jsx's own `save = (n) => persist({
   /// ...client, nutrition: n })` — there's nothing else nested under this
   /// key to preserve.
-  static Future<void> updateClientNutrition(
-    String profileId,
-    NutritionPlan plan,
-  ) => patchClientRecord(profileId, {
-    "nutrition": _nutritionPlanToJson(plan),
-  });
+  static Future<void> updateClientNutrition(String profileId, NutritionPlan plan) =>
+      patchClientRecord(profileId, {"nutrition": _nutritionPlanToJson(plan)});
 
   /// `client_records.data.myMeals` — the meals a client picked for
   /// themselves per category, against the calorie budget their coach's
   /// program set. Written by the client from their own Nutrition tab (they
   /// may update their own record — see client_records_update_self_or_staff).
-  static Future<void> updateClientChosenMeals(
-    String profileId,
-    Map<String, List<NutritionMeal>> byCategory,
-  ) => patchClientRecord(profileId, {
-    "myMeals": {
-      for (final e in byCategory.entries) e.key: e.value.map(_nutritionMealToJson).toList(),
-    },
-  });
+  static Future<void> updateClientChosenMeals(String profileId, Map<String, List<NutritionMeal>> byCategory) =>
+      patchClientRecord(profileId, {
+        "myMeals": {for (final e in byCategory.entries) e.key: e.value.map(_nutritionMealToJson).toList()},
+      });
 
   /// `client_records.data.nutritionDisplay`. The client's own choice of
   /// which numbers to hide on the Nutrition page. A missing field shows both.
-  static Future<void> updateClientNutritionDisplay(
-    String profileId,
-    NutritionDisplay display,
-  ) => patchClientRecord(profileId, {
-    NutritionDisplay.jsonKey: display.toJson(),
-  });
+  static Future<void> updateClientNutritionDisplay(String profileId, NutritionDisplay display) =>
+      patchClientRecord(profileId, {NutritionDisplay.jsonKey: display.toJson()});
 
   /// `client_records.data.healthDisplay`. The client's own order and hidden
   /// blocks on Log Progress > Overview. The whole object is sent: the
   /// locked save replaces this key rather than merging inside it. Sharing
   /// with a coach is a different table and is not part of this write.
-  static Future<void> updateClientHealthDisplay(
-    String profileId,
-    HealthDisplay display,
-  ) => patchClientRecord(profileId, {
-    HealthDisplay.jsonKey: display.toJson(),
-  });
+  static Future<void> updateClientHealthDisplay(String profileId, HealthDisplay display) =>
+      patchClientRecord(profileId, {HealthDisplay.jsonKey: display.toJson()});
 
   /// `client_records.data.foodLog` only. Goes through the row-locked patch
   /// and does not fall back to rewriting the rest of the record. The
@@ -4067,10 +3609,13 @@ class SupabaseService {
   /// A saved line can earn Nutrition Streak immediately. This write does
   /// not go through [patchClientRecord], so the badge check lives here too.
   static Future<void> updateClientFoodLog(String profileId, FoodLog log) async {
-    await client.rpc("patch_client_record", params: {
-      "p_client": profileId,
-      "p_patch": {"foodLog": log.toJson()},
-    });
+    await client.rpc(
+      "patch_client_record",
+      params: {
+        "p_client": profileId,
+        "p_patch": {"foodLog": log.toJson()},
+      },
+    );
     try {
       await checkMeritBadges(profileId, "after_food");
     } catch (_) {}
@@ -4089,10 +3634,7 @@ class SupabaseService {
   /// already typed. No photo. Same function as [estimatePlate]. The phone
   /// never sends a key, and the response does not say how the numbers
   /// were produced.
-  static Future<Map<String, dynamic>> estimateFoodMacros({
-    required String name,
-    required int calories,
-  }) =>
+  static Future<Map<String, dynamic>> estimateFoodMacros({required String name, required int calories}) =>
       _invokeFunction("estimate-plate", {"name": name, "calories": calories});
 
   /// Calories and macros for one ingredient at a quantity and unit. Same
@@ -4103,13 +3645,12 @@ class SupabaseService {
     required String name,
     required double quantity,
     required String unit,
-  }) =>
-      _invokeFunction("estimate-plate", {
-        "name": name,
-        "quantity": quantity,
-        "unit": unit,
-        if (unit == "oz") "ounces": quantity,
-      });
+  }) => _invokeFunction("estimate-plate", {
+    "name": name,
+    "quantity": quantity,
+    "unit": unit,
+    if (unit == "oz") "ounces": quantity,
+  });
 
   /// Restaurant name search and menu suggestions for one meal slot.
   static Future<Map<String, dynamic>> recommendRestaurant(Map<String, dynamic> body) =>
@@ -4119,29 +3660,25 @@ class SupabaseService {
   /// queue plus any coach-saved target sets. Whole-list replace (same
   /// pattern as updateClientSavedPrograms) — callers pass the full list
   /// including untouched entries.
-  static Future<void> updateClientSavedNutritionPrograms(
-    String profileId,
-    List<NutritionProgramEntry> programs,
-  ) => upsertClientRecordPatch(profileId, {
-    "savedNutritionPrograms": programs
-        .map(
-          (p) => {
-            "id": p.id,
-            "name": p.name,
-            "type": "nutrition",
-            "status": p.status,
-            "source": p.source,
-            "targets": _targetsSplitToJson(
-              DaySplit(training: p.trainingTargets, rest: p.restTargets),
-            ),
-            "mealBudgets": _mealBudgetsSplitToJson(p.mealBudgets),
-            if (p.guidelines != null) "guidelines": p.guidelines,
-            if (p.createdAt != null) "createdAt": p.createdAt,
-            if (p.createdBy != null) "createdBy": p.createdBy,
-          },
-        )
-        .toList(),
-  });
+  static Future<void> updateClientSavedNutritionPrograms(String profileId, List<NutritionProgramEntry> programs) =>
+      upsertClientRecordPatch(profileId, {
+        "savedNutritionPrograms": programs
+            .map(
+              (p) => {
+                "id": p.id,
+                "name": p.name,
+                "type": "nutrition",
+                "status": p.status,
+                "source": p.source,
+                "targets": _targetsSplitToJson(DaySplit(training: p.trainingTargets, rest: p.restTargets)),
+                "mealBudgets": _mealBudgetsSplitToJson(p.mealBudgets),
+                if (p.guidelines != null) "guidelines": p.guidelines,
+                if (p.createdAt != null) "createdAt": p.createdAt,
+                if (p.createdBy != null) "createdBy": p.createdBy,
+              },
+            )
+            .toList(),
+      });
 
   /// Drafts (or, with forceRegenerate, redrafts) whole-number Training/Rest
   /// Day calorie & macro targets, water, a per-meal calorie budget split,
@@ -4188,13 +3725,8 @@ class SupabaseService {
     ];
   }
 
-  static Future<Map<String, dynamic>> generateAiNutritionProgram(
-    String clientId, {
-    bool forceRegenerate = false,
-  }) => _invokeFunction("generate-ai-nutrition-program", {
-    "clientId": clientId,
-    "forceRegenerate": forceRegenerate,
-  });
+  static Future<Map<String, dynamic>> generateAiNutritionProgram(String clientId, {bool forceRegenerate = false}) =>
+      _invokeFunction("generate-ai-nutrition-program", {"clientId": clientId, "forceRegenerate": forceRegenerate});
 
   /// Claude — mirrors generateAiWorkoutProgram in supabaseData.js. Writes a
   /// draft straight into client_records.data.savedPrograms server-side
@@ -4231,7 +3763,10 @@ class SupabaseService {
         if (exerciseId != null && exerciseId.trim().isNotEmpty) "exerciseId": exerciseId.trim(),
         "exerciseName": exerciseName,
         if (muscle != null && muscle.trim().isNotEmpty) "muscle": muscle.trim(),
-        "neighbors": [for (final name in neighbors) if (name.trim().isNotEmpty) name.trim()],
+        "neighbors": [
+          for (final name in neighbors)
+            if (name.trim().isNotEmpty) name.trim(),
+        ],
       });
       final sentence = (res["sentence"] as String?)?.trim();
       if (sentence == null || sentence.isEmpty) return null;
@@ -4288,11 +3823,7 @@ class SupabaseService {
     }
     Map<String, dynamic>? slot;
     try {
-      slot = await client
-          .from("bookings")
-          .select("trainer_id, date, slot_min")
-          .eq("id", id)
-          .maybeSingle();
+      slot = await client.from("bookings").select("trainer_id, date, slot_min").eq("id", id).maybeSingle();
     } catch (_) {
       slot = null;
     }
@@ -4326,24 +3857,23 @@ class SupabaseService {
     CalendarSyncHooks.bookingRemoved(id);
   }
 
-  static WaitlistEntry _waitlistFromRow(Map<String, dynamic> row) =>
-      WaitlistEntry(
-        id: row["id"] as String,
-        clientId: row["client_id"] as String,
-        clientName: row["client_name"] as String? ?? "",
-        trainerId: row["trainer_id"] as String,
-        trainerName: row["trainer_name"] as String? ?? "",
-        date: row["date"] as String,
-        slot: _asInt(row["slot"]) ?? 0,
-        sessionType: row["session_type"] as String,
-        discipline: row["discipline"] as String?,
-        status: row["status"] as String,
-        position: _asInt(row["position"]),
-        addedAt: row["added_at"] as String?,
-        requestedAt: row["requested_at"] as String?,
-        seriesId: row["series_id"] as String?,
-        offerExpiresAt: DateTime.tryParse(row["offer_expires_at"]?.toString() ?? ""),
-      );
+  static WaitlistEntry _waitlistFromRow(Map<String, dynamic> row) => WaitlistEntry(
+    id: row["id"] as String,
+    clientId: row["client_id"] as String,
+    clientName: row["client_name"] as String? ?? "",
+    trainerId: row["trainer_id"] as String,
+    trainerName: row["trainer_name"] as String? ?? "",
+    date: row["date"] as String,
+    slot: _asInt(row["slot"]) ?? 0,
+    sessionType: row["session_type"] as String,
+    discipline: row["discipline"] as String?,
+    status: row["status"] as String,
+    position: _asInt(row["position"]),
+    addedAt: row["added_at"] as String?,
+    requestedAt: row["requested_at"] as String?,
+    seriesId: row["series_id"] as String?,
+    offerExpiresAt: DateTime.tryParse(row["offer_expires_at"]?.toString() ?? ""),
+  );
 
   static Future<List<WaitlistEntry>> loadWaitlist() async {
     final rows = await client.from("waitlist").select();
@@ -4372,27 +3902,13 @@ class SupabaseService {
 
   /// Offers a freed slot to whoever is next in line for it. Called after a
   /// cancellation; the server decides who that is.
-  static Future<void> offerWaitlistSlot({
-    required String trainerId,
-    required String date,
-    required int slot,
-  }) =>
-      _invokeFunction("offer-waitlist-slot", {
-        "trainerId": trainerId,
-        "date": date,
-        "slot": slot,
-      });
+  static Future<void> offerWaitlistSlot({required String trainerId, required String date, required int slot}) =>
+      _invokeFunction("offer-waitlist-slot", {"trainerId": trainerId, "date": date, "slot": slot});
 
   /// Answers a "do you want this spot?" offer. Accepting books it; declining
   /// passes it to the next person waiting.
-  static Future<bool> respondToWaitlistOffer({
-    required String entryId,
-    required bool accept,
-  }) async {
-    final data = await _invokeFunction("respond-waitlist-offer", {
-      "entryId": entryId,
-      "accept": accept,
-    });
+  static Future<bool> respondToWaitlistOffer({required String entryId, required bool accept}) async {
+    final data = await _invokeFunction("respond-waitlist-offer", {"entryId": entryId, "accept": accept});
     return data["booked"] == true;
   }
 
@@ -4413,11 +3929,7 @@ class SupabaseService {
       "full_day": bt.allDay,
       "reason": bt.reason,
     };
-    final data = await client
-        .from("blocked_time")
-        .insert(row)
-        .select()
-        .single();
+    final data = await client.from("blocked_time").insert(row).select().single();
     return _blockedTimeFromRow(data);
   }
 
@@ -4432,10 +3944,7 @@ class SupabaseService {
   }
 
   static Future<Map<String, dynamic>?> updateBookingAttendance(String id, String? status) async {
-    await client
-        .from("bookings")
-        .update({"attendance_status": status})
-        .eq("id", id);
+    await client.from("bookings").update({"attendance_status": status}).eq("id", id);
     CalendarSyncHooks.attendanceSet(id, status);
     if (status == "checked-in") {
       try {
@@ -4455,11 +3964,10 @@ class SupabaseService {
         // The phone tells the client from the result. skipNotice keeps a
         // successful charge from being announced twice. An unpaid balance
         // still sends its own push from the server.
-        final res = await client.functions.invoke("charge-attendance-fee", body: {
-          "bookingId": id,
-          "savedStatus": status,
-          "skipNotice": true,
-        });
+        final res = await client.functions.invoke(
+          "charge-attendance-fee",
+          body: {"bookingId": id, "savedStatus": status, "skipNotice": true},
+        );
         final data = res.data;
         if (data is Map) {
           fee = Map<String, dynamic>.from(data);
@@ -4555,12 +4063,16 @@ class SupabaseService {
   /// can read the amount. The answer has no phone and no address.
   static Future<int> loadBalanceCents(String clientId) async {
     try {
-      final rows = await _rpcList("client_balances_for", {"p_ids": [clientId]});
+      final rows = await _rpcList("client_balances_for", {
+        "p_ids": [clientId],
+      });
       if (rows.isNotEmpty && rows.first is Map) {
         return (rows.first["balance_cents"] as num?)?.toInt() ?? 0;
       }
     } catch (_) {}
-    final rows = await _rpcList("client_billing_for", {"p_ids": [clientId]});
+    final rows = await _rpcList("client_billing_for", {
+      "p_ids": [clientId],
+    });
     if (rows.isEmpty || rows.first is! Map) return 0;
     return (rows.first["balance_cents"] as num?)?.toInt() ?? 0;
   }
@@ -4653,12 +4165,7 @@ class SupabaseService {
       return "No card on file. Nothing was booked.";
     }
     for (final fee in fees) {
-      final result = await chargeClient(
-        clientId: clientId,
-        action: "charge",
-        kind: fee.kind,
-        ledgerId: fee.id,
-      );
+      final result = await chargeClient(clientId: clientId, action: "charge", kind: fee.kind, ledgerId: fee.id);
       if (result["error"] != null) {
         return "The card on file was declined. Nothing was booked.";
       }
@@ -4715,17 +4222,16 @@ class SupabaseService {
   /// Negative means they owe that much more. Positive is credit. The
   /// database adds this to the current row in one update. This does not
   /// send a replacement total.
-  static Future<int> adjustClientBalance(
-    String clientId, {
-    required int deltaCents,
-    String? note,
-  }) async {
+  static Future<int> adjustClientBalance(String clientId, {required int deltaCents, String? note}) async {
     final trimmed = note?.trim();
-    final res = await client.rpc("adjust_client_balance", params: {
-      "p_client": clientId,
-      "p_delta_cents": deltaCents,
-      "p_note": (trimmed == null || trimmed.isEmpty) ? null : trimmed,
-    });
+    final res = await client.rpc(
+      "adjust_client_balance",
+      params: {
+        "p_client": clientId,
+        "p_delta_cents": deltaCents,
+        "p_note": (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+      },
+    );
     if (res is! num) {
       throw StateError("Balance was not updated.");
     }
@@ -4739,15 +4245,8 @@ class SupabaseService {
   /// anyone who isn't the owner, so an empty list is the correct answer for
   /// a coach rather than an error.
   static Future<List<ActivityEntry>> loadActivityLog({int limit = 300}) async {
-    final rows = await client
-        .from("activity_log")
-        .select()
-        .order("at", ascending: false)
-        .limit(limit);
-    return rows
-        .map((r) => ActivityEntry.fromJson(r.cast<String, dynamic>()))
-        .whereType<ActivityEntry>()
-        .toList();
+    final rows = await client.from("activity_log").select().order("at", ascending: false).limit(limit);
+    return rows.map((r) => ActivityEntry.fromJson(r.cast<String, dynamic>())).whereType<ActivityEntry>().toList();
   }
 
   /// Remembers where a client said they are, so distances survive leaving
@@ -4756,15 +4255,8 @@ class SupabaseService {
   /// Their own row, their own position — no elevated path needed. Geocoding
   /// their city instead answers with the city centre, which is the error
   /// this removes.
-  static Future<void> updateClientHomePoint(
-    String profileId,
-    double lat,
-    double lng,
-  ) async {
-    await client
-        .from("clients")
-        .update({"home_lat": lat, "home_lng": lng})
-        .eq("profile_id", profileId);
+  static Future<void> updateClientHomePoint(String profileId, double lat, double lng) async {
+    await client.from("clients").update({"home_lat": lat, "home_lng": lng}).eq("profile_id", profileId);
   }
 
   /// A client arriving before their booked time and starting anyway.
@@ -4850,9 +4342,7 @@ class SupabaseService {
       // brought back, then start fresh. An old stuck row is not closed
       // and is not reused.
       if (run != null && _recentlyExpired(run)) {
-        await client.from("session_runs").update({
-          "ended_at": run.endsAt!.toUtc().toIso8601String(),
-        }).eq("id", run.id);
+        await client.from("session_runs").update({"ended_at": run.endsAt!.toUtc().toIso8601String()}).eq("id", run.id);
       } else {
         return null;
       }
@@ -4877,24 +4367,14 @@ class SupabaseService {
 
   /// Ending the session turns Beep Your Coach off for everyone in it.
   static Future<void> endSessionRun(String id) async {
-    await client
-        .from("session_runs")
-        .update({"ended_at": DateTime.now().toUtc().toIso8601String()})
-        .eq("id", id);
+    await client.from("session_runs").update({"ended_at": DateTime.now().toUtc().toIso8601String()}).eq("id", id);
   }
 
   /// Beeps for one running session — the coach's queue, and the client's own
   /// outstanding requests.
   static Future<List<Beep>> loadBeepsForRun(String sessionRunId) async {
-    final rows = await client
-        .from("beeps")
-        .select()
-        .eq("session_run_id", sessionRunId)
-        .order("created_at");
-    return rows
-        .map((r) => Beep.fromJson(r.cast<String, dynamic>()))
-        .whereType<Beep>()
-        .toList();
+    final rows = await client.from("beeps").select().eq("session_run_id", sessionRunId).order("created_at");
+    return rows.map((r) => Beep.fromJson(r.cast<String, dynamic>())).whereType<Beep>().toList();
   }
 
   /// A client asking for the coach. The insert is direct rather than through
@@ -4926,20 +4406,14 @@ class SupabaseService {
   /// the coach it's addressed to, so the client can never make their own
   /// beep read "Coach is coming".
   static Future<void> acknowledgeBeep(String id) async {
-    await client
-        .from("beeps")
-        .update({"acknowledged_at": DateTime.now().toUtc().toIso8601String()})
-        .eq("id", id);
+    await client.from("beeps").update({"acknowledged_at": DateTime.now().toUtc().toIso8601String()}).eq("id", id);
   }
 
   /// The client taking it back — including an accidental Done, and including
   /// after the coach has already acknowledged. It clears on the coach's side
   /// either way.
   static Future<void> cancelBeep(String id) async {
-    await client
-        .from("beeps")
-        .update({"cancelled_at": DateTime.now().toUtc().toIso8601String()})
-        .eq("id", id);
+    await client.from("beeps").update({"cancelled_at": DateTime.now().toUtc().toIso8601String()}).eq("id", id);
   }
 
   /// There is no insert/update/delete RLS policy on `points_ledger` or
@@ -4951,10 +4425,7 @@ class SupabaseService {
   /// back a raw Response the caller has to parse), so unwrapping the
   /// function's own `{error: "..."}` body is a lot less code than
   /// supabaseData.js's `invokeFunctionOrThrow` needs.
-  static Future<Map<String, dynamic>> _invokeFunction(
-    String name,
-    Map<String, dynamic> body,
-  ) async {
+  static Future<Map<String, dynamic>> _invokeFunction(String name, Map<String, dynamic> body) async {
     try {
       final res = await client.functions.invoke(name, body: body);
       final data = res.data;
@@ -4966,32 +4437,23 @@ class SupabaseService {
     }
   }
 
+  /// Edge function call for a signed-in client. Errors surface as [Exception]
+  /// with the function's own message when it sent one.
+  static Future<Map<String, dynamic>> invokeFunction(String name, Map<String, dynamic> body) =>
+      _invokeFunction(name, body);
+
   /// Coach/owner discretionary grant — amount must be 1, 3, or 5; reason
   /// required (min 5 chars). Server enforces the 5/month/coach/client cap.
   static Future<void> grantPoints(String clientId, int amount, String reason) =>
-      _invokeFunction("grant-points", {
-        "clientId": clientId,
-        "amount": amount,
-        "reason": reason,
-      });
+      _invokeFunction("grant-points", {"clientId": clientId, "amount": amount, "reason": reason});
 
   /// Voids one specific prior earn/grant row. reason required.
   static Future<void> voidPoints(String ledgerRowId, String reason) =>
-      _invokeFunction("void-points", {
-        "ledgerRowId": ledgerRowId,
-        "reason": reason,
-      });
+      _invokeFunction("void-points", {"ledgerRowId": ledgerRowId, "reason": reason});
 
   /// Owner-only general point removal (FIFO, no specific row targeted).
-  static Future<void> deductPoints(
-    String clientId,
-    int amount,
-    String reason,
-  ) => _invokeFunction("deduct-points", {
-    "clientId": clientId,
-    "amount": amount,
-    "reason": reason,
-  });
+  static Future<void> deductPoints(String clientId, int amount, String reason) =>
+      _invokeFunction("deduct-points", {"clientId": clientId, "amount": amount, "reason": reason});
 
   /// Redeems points against an ALREADY-ACTIVE Stripe subscription — fails
   /// with a clear message for any client without one (package/program
@@ -5027,11 +4489,7 @@ class SupabaseService {
   /// or measurement month, or "scan" for a workout streak.
   static Future<void> awardAutomaticPoints(String clientId, String source, String sourceRefId) async {
     try {
-      await _invokeFunction("award-points", {
-        "clientId": clientId,
-        "source": source,
-        "sourceRefId": sourceRefId,
-      });
+      await _invokeFunction("award-points", {"clientId": clientId, "source": source, "sourceRefId": sourceRefId});
     } catch (_) {}
   }
 
@@ -5044,11 +4502,7 @@ class SupabaseService {
     await client.from("coach_merit_badges").update({"payout_status": "paid"}).eq("id", id);
   }
 
-  static Future<Map<String, dynamic>> awardMeritBadge(
-    String clientId,
-    String badgeKey, {
-    String? sourceRefId,
-  }) {
+  static Future<Map<String, dynamic>> awardMeritBadge(String clientId, String badgeKey, {String? sourceRefId}) {
     if (badgeKey == "first_session") {
       return Future.error(Exception("That badge is no longer awarded."));
     }
@@ -5062,11 +4516,7 @@ class SupabaseService {
   /// Coach/owner manual award — badgeKey must be one of MERIT_BADGES'
   /// category:"coach" entries (Record Breaker) or a Gym Citizen sub-badge.
   /// The retired first_session key is refused before any request is sent.
-  static Future<Map<String, dynamic>> grantMeritBadge(
-    String clientId,
-    String badgeKey,
-    String? note,
-  ) {
+  static Future<Map<String, dynamic>> grantMeritBadge(String clientId, String badgeKey, String? note) {
     if (badgeKey == "first_session") {
       return Future.error(Exception("That badge is no longer awarded."));
     }
@@ -5079,11 +4529,7 @@ class SupabaseService {
 
   /// Owner-only override — any current catalog badge, bypassing eligibility.
   /// The retired first_session key is refused before any request is sent.
-  static Future<Map<String, dynamic>> forceAwardMeritBadge(
-    String clientId,
-    String badgeKey,
-    String? note,
-  ) {
+  static Future<Map<String, dynamic>> forceAwardMeritBadge(String clientId, String badgeKey, String? note) {
     if (badgeKey == "first_session") {
       return Future.error(Exception("That badge is no longer awarded."));
     }
@@ -5096,8 +4542,7 @@ class SupabaseService {
 
   /// Coach/owner-only removal — only ever allowed for a coach-awarded badge;
   /// the server re-verifies this itself. Soft-delete (revoked_at set).
-  static Future<void> revokeMeritBadge(String badgeId) =>
-      _invokeFunction("revoke-merit-badge", {"badgeId": badgeId});
+  static Future<void> revokeMeritBadge(String badgeId) => _invokeFunction("revoke-merit-badge", {"badgeId": badgeId});
 
   /// Opportunistic 6-month expiry sweep for Gym Citizen's 10 sub-badges —
   /// safe to call speculatively on every dashboard/profile/badges-tab load;
@@ -5115,8 +4560,7 @@ class SupabaseService {
 
   /// Owner-only — only valid for a `type: "early_termination_fee"` charge;
   /// marks the existing row waived in place (unlike refund, no new row).
-  static Future<void> waiveCharge(String chargeId) =>
-      _invokeFunction("waive-charge", {"chargeId": chargeId});
+  static Future<void> waiveCharge(String chargeId) => _invokeFunction("waive-charge", {"chargeId": chargeId});
 
   /// One note that a workout program or nutrition plan was just published
   /// for this client. The server reads that client's email, skips drafts
@@ -5129,11 +4573,7 @@ class SupabaseService {
     if (clientId.isEmpty || programId.isEmpty) return;
     if (kind != "workout" && kind != "nutrition") return;
     try {
-      await _invokeFunction("notify-program-ready", {
-        "clientId": clientId,
-        "kind": kind,
-        "programId": programId,
-      });
+      await _invokeFunction("notify-program-ready", {"clientId": clientId, "kind": kind, "programId": programId});
     } catch (e) {
       // ignore: avoid_print
       print("[SupabaseService] program-ready email failed: $e");
@@ -5144,17 +4584,13 @@ class SupabaseService {
   /// or a coach, and only to a member. Pass [profileId] so the address is
   /// looked up on the server. [to] is optional and must match that member
   /// when it is sent.
-  static Future<void> sendEmail({
-    String? profileId,
-    String? to,
-    required String subject,
-    required String text,
-  }) => _invokeFunction("send-email", {
-    if (profileId != null && profileId.isNotEmpty) "profileId": profileId,
-    if (to != null && to.isNotEmpty) "to": to,
-    "subject": subject,
-    "text": text,
-  });
+  static Future<void> sendEmail({String? profileId, String? to, required String subject, required String text}) =>
+      _invokeFunction("send-email", {
+        if (profileId != null && profileId.isNotEmpty) "profileId": profileId,
+        if (to != null && to.isNotEmpty) "to": to,
+        "subject": subject,
+        "text": text,
+      });
 
   /// Every automation email (owner only; RLS refuses anyone else), in list order.
   static Future<List<Map<String, dynamic>>> loadEmailTemplates() async {
@@ -5235,16 +4671,8 @@ class SupabaseService {
   /// so the sender learns the text didn't go rather than assuming it did.
   /// Text a member. The server looks the number up from [profileId]. A client
   /// cannot call this. [to] is optional and must match that member.
-  static Future<void> sendSms({
-    required String profileId,
-    String? to,
-    required String text,
-  }) =>
-      _invokeFunction("send-sms", {
-        "profileId": profileId,
-        if (to != null && to.isNotEmpty) "to": to,
-        "text": text,
-      });
+  static Future<void> sendSms({required String profileId, String? to, required String text}) =>
+      _invokeFunction("send-sms", {"profileId": profileId, if (to != null && to.isNotEmpty) "to": to, "text": text});
 
   /// The update-sheet settings. Null when the table isn't there yet.
   static Future<Map<String, dynamic>?> loadAppConfig() async {
@@ -5264,8 +4692,7 @@ class SupabaseService {
   /// Owner only. In-app push to clients who have not agreed to texts.
   /// The function does not send an SMS. Nothing calls this except the
   /// owner's button.
-  static Future<Map<String, dynamic>> promptSmsOptIn() =>
-      _invokeFunction("prompt-sms-opt-in", {});
+  static Future<Map<String, dynamic>> promptSmsOptIn() => _invokeFunction("prompt-sms-opt-in", {});
 
   /// One note to many clients. Each app-chat copy lands in that client's
   /// own thread with the sender. The server drops anyone the sender is not
@@ -5278,26 +4705,22 @@ class SupabaseService {
     List<String> channels = const [],
     String? subject,
     String? groupName,
-  }) =>
-      _invokeFunction("broadcast-message", {
-        "text": text,
-        "channel": channel,
-        if (channels.isNotEmpty) "channels": channels,
-        "all": allClients,
-        "clientIds": clientIds,
-        if (subject != null && subject.trim().isNotEmpty) "subject": subject.trim(),
-        if (groupName != null && groupName.trim().isNotEmpty) "groupName": groupName.trim(),
-      });
+  }) => _invokeFunction("broadcast-message", {
+    "text": text,
+    "channel": channel,
+    if (channels.isNotEmpty) "channels": channels,
+    "all": allClients,
+    "clientIds": clientIds,
+    if (subject != null && subject.trim().isNotEmpty) "subject": subject.trim(),
+    if (groupName != null && groupName.trim().isNotEmpty) "groupName": groupName.trim(),
+  });
 
   /// What would happen if staff cancelled this client's membership —
   /// whether the paid-for period can be run out, and when it ends. Asked
   /// before showing the choice so the dialog states real dates rather than
   /// offering an option that turns out not to apply.
   static Future<Map<String, dynamic>> adminCancelMembershipPreview(String clientId) async {
-    final res = await client.functions.invoke(
-      "admin-cancel-membership",
-      body: {"clientId": clientId, "preview": true},
-    );
+    final res = await client.functions.invoke("admin-cancel-membership", body: {"clientId": clientId, "preview": true});
     final data = res.data;
     if (data is Map && data["error"] != null) throw Exception(data["error"].toString());
     return Map<String, dynamic>.from(data as Map);
@@ -5306,14 +4729,8 @@ class SupabaseService {
   /// Staff ending a client's membership. [mode] is "period_end" (billing
   /// stops now, sessions continue to the end of the period already paid
   /// for) or "immediate" (access ends at once).
-  static Future<Map<String, dynamic>> adminCancelMembership({
-    required String clientId,
-    required String mode,
-  }) async {
-    final res = await client.functions.invoke(
-      "admin-cancel-membership",
-      body: {"clientId": clientId, "mode": mode},
-    );
+  static Future<Map<String, dynamic>> adminCancelMembership({required String clientId, required String mode}) async {
+    final res = await client.functions.invoke("admin-cancel-membership", body: {"clientId": clientId, "mode": mode});
     final data = res.data;
     if (data is Map && data["error"] != null) throw Exception(data["error"].toString());
     if (res.status != 200) throw Exception("Couldn't cancel that membership. Please try again.");
@@ -5324,14 +4741,8 @@ class SupabaseService {
   /// case, when the person can't reach their email. Owner only, enforced
   /// server-side: a coach able to set another account's password could take
   /// over the owner's account.
-  static Future<void> adminSetPassword({
-    required String profileId,
-    required String password,
-  }) async {
-    final data = await _invokeFunction("admin-set-password", {
-      "profileId": profileId,
-      "password": password,
-    });
+  static Future<void> adminSetPassword({required String profileId, required String password}) async {
+    final data = await _invokeFunction("admin-set-password", {"profileId": profileId, "password": password});
     final err = data["error"];
     if (err != null) throw Exception(err.toString());
   }
@@ -5340,13 +4751,8 @@ class SupabaseService {
   /// server decides the amount from platform settings and re-checks the
   /// window against the booking's own time, so the app can't influence what
   /// is charged. Returns {charged, feeCents, failure}.
-  static Future<Map<String, dynamic>> chargeLateCancellation({
-    required String bookingId,
-  }) async {
-    final res = await client.functions.invoke(
-      "charge-late-cancellation",
-      body: {"bookingId": bookingId},
-    );
+  static Future<Map<String, dynamic>> chargeLateCancellation({required String bookingId}) async {
+    final res = await client.functions.invoke("charge-late-cancellation", body: {"bookingId": bookingId});
     final data = res.data;
     if (data is Map && data["error"] != null) throw Exception(data["error"].toString());
     return Map<String, dynamic>.from(data as Map);
@@ -5355,16 +4761,10 @@ class SupabaseService {
   /// Confirms a waitlist join by push, SMS and email. Server-side because it
   /// reads the client's phone and SMS preference, and because joining used
   /// to send nothing at all — the client saw a row appear and heard nothing.
-  static Future<void> notifyWaitlistJoined({
-    required String date,
-    required int slot,
-    int? position,
-  }) =>
-      _invokeFunction("notify-waitlist-joined", {
-        "date": date,
-        "slot": slot,
-        if (position != null) "position": position,
-      });
+  static Future<void> notifyWaitlistJoined({required String date, required int slot, int? position}) => _invokeFunction(
+    "notify-waitlist-joined",
+    {"date": date, "slot": slot, if (position != null) "position": position},
+  );
 
   /// Enrolls in a FREE plan (paid ones go through createCheckoutSession and
   /// are granted by stripe-webhook once payment confirms). Server-side
@@ -5375,15 +4775,15 @@ class SupabaseService {
   static Future<void> enrollFreePlan(
     String planId, {
     String? clientId,
+
     /// ISO yyyy-MM-dd the access stops. Staff only — the server refuses it
     /// from a client enrolling themselves.
     String? accessExpiresAt,
-  }) =>
-      _invokeFunction("enroll-free-plan", {
-        "planId": planId,
-        if (clientId != null) "clientId": clientId,
-        if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
-      });
+  }) => _invokeFunction("enroll-free-plan", {
+    "planId": planId,
+    if (clientId != null) "clientId": clientId,
+    if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
+  });
 
   /// In-app payment — everything Stripe's native Payment Sheet needs to
   /// collect and confirm a purchase without leaving the app. Card details go
@@ -5398,30 +4798,33 @@ class SupabaseService {
     String? couponCode,
     String? targetClientId,
     String paymentMethod = "card",
+
     /// A staff-set price in cents, replacing the plan's own. For a
     /// membership this becomes the recurring amount too, not just the first
     /// charge. The server refuses it from anyone who isn't a coach or owner.
     int? priceOverrideCents,
+
     /// ISO yyyy-MM-dd the access stops. Staff only, same as above.
     String? accessExpiresAt,
+
     /// Set when the client is renewing a package they already hold. The
     /// server reads the saved renewal offer and uses one idempotency key per package.
     String? renewalEnrollmentStart,
+
     /// Owner only: charge the full price on the first bill of a monthly
     /// membership instead of the prorated amount. Only sent when true, and
     /// the server refuses it from anyone but the owner.
     bool fullFirstCharge = false,
-  }) =>
-      _invokeFunction("create-payment-intent", {
-        "planId": planId,
-        "paymentMethod": paymentMethod,
-        if (couponCode != null && couponCode.trim().isNotEmpty) "couponCode": couponCode.trim(),
-        if (targetClientId != null) "targetClientId": targetClientId,
-        if (priceOverrideCents != null) "priceOverrideCents": priceOverrideCents,
-        if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
-        if (renewalEnrollmentStart != null) "renewalEnrollmentStart": renewalEnrollmentStart,
-        if (fullFirstCharge) "fullFirstCharge": true,
-      });
+  }) => _invokeFunction("create-payment-intent", {
+    "planId": planId,
+    "paymentMethod": paymentMethod,
+    if (couponCode != null && couponCode.trim().isNotEmpty) "couponCode": couponCode.trim(),
+    if (targetClientId != null) "targetClientId": targetClientId,
+    if (priceOverrideCents != null) "priceOverrideCents": priceOverrideCents,
+    if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
+    if (renewalEnrollmentStart != null) "renewalEnrollmentStart": renewalEnrollmentStart,
+    if (fullFirstCharge) "fullFirstCharge": true,
+  });
 
   /// Asks the server which package renewals to show, and sends the phone
   /// notification the first time. Empty when nothing is due.
@@ -5456,20 +4859,12 @@ class SupabaseService {
     required String planId,
     required String enrollmentStart,
     required String kind,
-  }) =>
-      client.rpc("dismiss_session_notice", params: {
-        "p_plan": planId,
-        "p_start": enrollmentStart,
-        "p_kind": kind,
-      });
+  }) => client.rpc("dismiss_session_notice", params: {"p_plan": planId, "p_start": enrollmentStart, "p_kind": kind});
 
   /// Pacific date and time a used-up package leaves the profile. Owner only.
   static Future<String?> packageEndLabel(String clientId, String planId) async {
     try {
-      final res = await client.rpc("package_end_label", params: {
-        "p_client": clientId,
-        "p_plan": planId,
-      });
+      final res = await client.rpc("package_end_label", params: {"p_client": clientId, "p_plan": planId});
       final text = res?.toString().trim() ?? "";
       if (text.isEmpty || text == "null") return null;
       return text;
@@ -5481,10 +4876,7 @@ class SupabaseService {
   /// Who last set remaining sessions, and when. Owner only. Empty otherwise.
   static Future<({String name, String when})?> latestSessionChange(String clientId, String planId) async {
     try {
-      final res = await client.rpc("latest_plan_session_adjustment", params: {
-        "p_client": clientId,
-        "p_plan": planId,
-      });
+      final res = await client.rpc("latest_plan_session_adjustment", params: {"p_client": clientId, "p_plan": planId});
       Map<String, dynamic>? row;
       if (res is List && res.isNotEmpty && res.first is Map) {
         row = Map<String, dynamic>.from(res.first as Map);
@@ -5505,12 +4897,7 @@ class SupabaseService {
     required String planId,
     required String enrollmentStart,
     required String kind,
-  }) =>
-      client.rpc("dismiss_package_renewal", params: {
-        "p_plan": planId,
-        "p_start": enrollmentStart,
-        "p_kind": kind,
-      });
+  }) => client.rpc("dismiss_package_renewal", params: {"p_plan": planId, "p_start": enrollmentStart, "p_kind": kind});
 
   /// One confirmation after the payment sheet succeeds. Safe to call twice.
   static Future<void> confirmPackageRenewal(String paymentIntentId) =>
@@ -5534,20 +4921,19 @@ class SupabaseService {
     String? password,
     String? photo,
     String? coachCode,
-  }) =>
-      _invokeFunction("create-client-account", {
-        "name": name,
-        "email": email,
-        if (password != null && password.isNotEmpty) "password": password,
-        if (photo != null && photo.isNotEmpty) "photo": photo,
-        if (coachCode != null && coachCode.trim().isNotEmpty) "coachCode": coachCode.trim(),
-        if (firstName != null && firstName.trim().isNotEmpty) "firstName": firstName.trim(),
-        if (lastName != null && lastName.trim().isNotEmpty) "lastName": lastName.trim(),
-        if (phone != null && phone.trim().isNotEmpty) "phone": phone.trim(),
-        if (city != null && city.trim().isNotEmpty) "city": city.trim(),
-        if (state != null && state.trim().isNotEmpty) "state": state.trim(),
-        if (birthday != null && birthday.trim().isNotEmpty) "birthday": birthday.trim(),
-      });
+  }) => _invokeFunction("create-client-account", {
+    "name": name,
+    "email": email,
+    if (password != null && password.isNotEmpty) "password": password,
+    if (photo != null && photo.isNotEmpty) "photo": photo,
+    if (coachCode != null && coachCode.trim().isNotEmpty) "coachCode": coachCode.trim(),
+    if (firstName != null && firstName.trim().isNotEmpty) "firstName": firstName.trim(),
+    if (lastName != null && lastName.trim().isNotEmpty) "lastName": lastName.trim(),
+    if (phone != null && phone.trim().isNotEmpty) "phone": phone.trim(),
+    if (city != null && city.trim().isNotEmpty) "city": city.trim(),
+    if (state != null && state.trim().isNotEmpty) "state": state.trim(),
+    if (birthday != null && birthday.trim().isNotEmpty) "birthday": birthday.trim(),
+  });
 
   /// Merchandise orders. RLS scopes the result by itself — a client gets
   /// their own, staff get everyone's — so both sides call the same method.
@@ -5584,8 +4970,7 @@ class SupabaseService {
   /// price and availability from the catalogue, never from this call.
   /// Intent for paying off the signed-in client's negative balance. The server
   /// decides the amount. [confirmBalancePayment] marks the ledger paid.
-  static Future<Map<String, dynamic>> createBalancePayment() =>
-      _invokeFunction("pay-balance", {"action": "create"});
+  static Future<Map<String, dynamic>> createBalancePayment() => _invokeFunction("pay-balance", {"action": "create"});
 
   /// Owner only. Charges the balance this client already owes. Does not
   /// create a new fee. A bank debit comes back as processing.
@@ -5616,20 +5001,21 @@ class SupabaseService {
     required int slot,
     required String discipline,
     String? locationName,
-  }) =>
-      _invokeFunction("create-single-session-payment", {
-        "sessionType": sessionType,
-        "trainerId": trainerId,
-        "date": date,
-        "slot": slot,
-        "discipline": discipline,
-        "locationName": locationName ?? "",
-      });
+  }) => _invokeFunction("create-single-session-payment", {
+    "sessionType": sessionType,
+    "trainerId": trainerId,
+    "date": date,
+    "slot": slot,
+    "discipline": discipline,
+    "locationName": locationName ?? "",
+  });
 
   /// After the payment sheet: the server verifies the payment with Stripe, then
   /// credits and books it (refunding automatically if the session filled).
   static Future<SingleSessionOutcome> confirmSingleSession(String paymentIntentId) async =>
-      SingleSessionOutcome.fromJson(await _invokeFunction("confirm-single-session", {"paymentIntentId": paymentIntentId}));
+      SingleSessionOutcome.fromJson(
+        await _invokeFunction("confirm-single-session", {"paymentIntentId": paymentIntentId}),
+      );
 
   /// Coach/owner booking a client who has no plan.
   ///
@@ -5647,19 +5033,20 @@ class SupabaseService {
     bool cash = false,
     int? amountCents,
     String? idempotencyKey,
-  }) async =>
-      SingleSessionOutcome.fromJson(await _invokeFunction("staff-single-session", {
-        "clientId": clientId,
-        "mode": cash ? "cash" : (charge ? "charge" : "free"),
-        "sessionType": sessionType,
-        "trainerId": trainerId,
-        "date": date,
-        "slot": slot,
-        "discipline": discipline,
-        "locationName": locationName ?? "",
-        if (cash && amountCents != null) "amountCents": amountCents,
-        if (cash && idempotencyKey != null) "idempotencyKey": idempotencyKey,
-      }));
+  }) async => SingleSessionOutcome.fromJson(
+    await _invokeFunction("staff-single-session", {
+      "clientId": clientId,
+      "mode": cash ? "cash" : (charge ? "charge" : "free"),
+      "sessionType": sessionType,
+      "trainerId": trainerId,
+      "date": date,
+      "slot": slot,
+      "discipline": discipline,
+      "locationName": locationName ?? "",
+      if (cash && amountCents != null) "amountCents": amountCents,
+      if (cash && idempotencyKey != null) "idempotencyKey": idempotencyKey,
+    }),
+  );
 
   /// Records cash for a plan. The server grants the plan and writes the ledger
   /// row. Nothing is sent to Stripe.
@@ -5671,16 +5058,15 @@ class SupabaseService {
     String? couponCode,
     int? priceOverrideCents,
     String? accessExpiresAt,
-  }) =>
-      _invokeFunction("record-cash-purchase", {
-        "planId": planId,
-        "clientId": clientId,
-        "amountCents": amountCents,
-        "idempotencyKey": idempotencyKey,
-        if (couponCode != null && couponCode.trim().isNotEmpty) "couponCode": couponCode.trim(),
-        if (priceOverrideCents != null) "priceOverrideCents": priceOverrideCents,
-        if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
-      });
+  }) => _invokeFunction("record-cash-purchase", {
+    "planId": planId,
+    "clientId": clientId,
+    "amountCents": amountCents,
+    "idempotencyKey": idempotencyKey,
+    if (couponCode != null && couponCode.trim().isNotEmpty) "couponCode": couponCode.trim(),
+    if (priceOverrideCents != null) "priceOverrideCents": priceOverrideCents,
+    if (accessExpiresAt != null) "accessExpiresAt": accessExpiresAt,
+  });
 
   /// One booking by id (used to pick up the session the server just created).
   static Future<Booking?> loadBookingById(String id) async {
@@ -5692,12 +5078,7 @@ class SupabaseService {
     required String productId,
     required String size,
     int quantity = 1,
-  }) =>
-      _invokeFunction("create-product-payment", {
-        "productId": productId,
-        "size": size,
-        "quantity": quantity,
-      });
+  }) => _invokeFunction("create-product-payment", {"productId": productId, "size": size, "quantity": quantity});
 
   /// The caller's private calendar-feed URL, for subscribing to their own
   /// schedule in Google Calendar (or Apple Calendar / Outlook — it's a plain
@@ -5705,9 +5086,7 @@ class SupabaseService {
   /// call; [regenerate] issues a fresh one, which immediately invalidates
   /// any copy of the old URL already handed out.
   static Future<String> getCalendarFeedUrl({bool regenerate = false}) async {
-    final data = await _invokeFunction("get-calendar-link", {
-      if (regenerate) "regenerate": true,
-    });
+    final data = await _invokeFunction("get-calendar-link", {if (regenerate) "regenerate": true});
     final url = data["url"] as String?;
     if (url == null) throw Exception("Couldn't create your calendar link.");
     return url;
@@ -5778,11 +5157,8 @@ class SupabaseService {
   /// A real (non-preview) call returns {ok:true, feeCents}.
   /// [planId] targets one of several plans a client holds; omitted means
   /// the primary membership.
-  static Future<Map<String, dynamic>> cancelMembership({
-    bool preview = false,
-    bool resume = false,
-    String? planId,
-  }) => _invokeFunction("cancel-membership", {
+  static Future<Map<String, dynamic>> cancelMembership({bool preview = false, bool resume = false, String? planId}) =>
+      _invokeFunction("cancel-membership", {
         "preview": preview,
         "resume": resume,
         if (planId != null) "planId": planId,
@@ -5797,17 +5173,10 @@ class SupabaseService {
   /// `effectiveAt` date). Only valid when the client already has a real
   /// Stripe subscription and the new plan is also a paid subscription —
   /// MembershipHubScreen gates this itself before calling.
-  static Future<Map<String, dynamic>> changeMembershipPlan({
-    required String newPlanId,
-    required String timing,
-  }) => _invokeFunction("change-membership-plan", {
-    "newPlanId": newPlanId,
-    "timing": timing,
-  });
+  static Future<Map<String, dynamic>> changeMembershipPlan({required String newPlanId, required String timing}) =>
+      _invokeFunction("change-membership-plan", {"newPlanId": newPlanId, "timing": timing});
 
-  static Map<String, Map<String, dynamic>> _platformSettingsTabPatch(
-    PlatformSettings s,
-  ) => {
+  static Map<String, Map<String, dynamic>> _platformSettingsTabPatch(PlatformSettings s) => {
     "access": {
       "messageIdentity": s.messageIdentity,
       "coachClientScope": s.coachClientScope,
@@ -5833,10 +5202,7 @@ class SupabaseService {
     // Owner's package renewal discount. Absent on older rows; the app and
     // the payment functions then use on / 5% / 8 sessions left.
     "packageRenewal": s.renewalOffer.toJson(),
-    "services": {
-      "offeredSessionTypes": s.offeredSessionTypes,
-      "offeredDisciplines": s.offeredDisciplines,
-    },
+    "services": {"offeredSessionTypes": s.offeredSessionTypes, "offeredDisciplines": s.offeredDisciplines},
     "location": {
       "locationName": s.locationName,
       "locationAddress": s.locationAddress,
@@ -5894,10 +5260,7 @@ class SupabaseService {
       // one, per session type. Read server-side by create-single-session-payment.
       "singleSession": {
         for (final t in {...s.singleSessionPriceCents.keys, ...s.singleSessionAllowed.keys})
-          t: {
-            "priceCents": s.singleSessionPriceCents[t] ?? 0,
-            "allowed": s.singleSessionAllowed[t] ?? false,
-          },
+          t: {"priceCents": s.singleSessionPriceCents[t] ?? 0, "allowed": s.singleSessionAllowed[t] ?? false},
       },
     },
   };
@@ -5910,22 +5273,13 @@ class SupabaseService {
   /// per leaf that actually changed, matching savePlatformSettings.js's own
   /// diff-and-log behavior (visible only in the web app — no audit-log
   /// screen exists here — but the two apps share one database/history).
-  static Future<void> savePlatformSettings(
-    PlatformSettings prev,
-    PlatformSettings next,
-  ) async {
-    final row = await client
-        .from("platform_settings")
-        .select("data")
-        .eq("id", "global")
-        .maybeSingle();
-    final current = ((row?["data"] as Map?) ?? const {})
-        .cast<String, dynamic>();
+  static Future<void> savePlatformSettings(PlatformSettings prev, PlatformSettings next) async {
+    final row = await client.from("platform_settings").select("data").eq("id", "global").maybeSingle();
+    final current = ((row?["data"] as Map?) ?? const {}).cast<String, dynamic>();
     final nextPatch = _platformSettingsTabPatch(next);
     final merged = {...current};
     for (final tab in nextPatch.keys) {
-      final currentTab = ((current[tab] as Map?) ?? const {})
-          .cast<String, dynamic>();
+      final currentTab = ((current[tab] as Map?) ?? const {}).cast<String, dynamic>();
       merged[tab] = {...currentTab, ...nextPatch[tab]!};
     }
 
@@ -5992,14 +5346,10 @@ class SupabaseService {
 
   static Future<List<Coupon>> loadCoupons() async {
     final rows = await client.from("coupons").select(jsonBlobColumns);
-    return _safeMap(
-      rows,
-      (r) => _couponFromJson((r["data"] as Map).cast<String, dynamic>()),
-    );
+    return _safeMap(rows, (r) => _couponFromJson((r["data"] as Map).cast<String, dynamic>()));
   }
 
-  static Future<void> upsertCoupon(Coupon c) =>
-      _mergeJsonbUpsert("coupons", c.id, _couponToJson(c));
+  static Future<void> upsertCoupon(Coupon c) => _mergeJsonbUpsert("coupons", c.id, _couponToJson(c));
 
   static Future<void> deleteCoupon(String id) async {
     await client.from("coupons").delete().eq("id", id);
@@ -6029,26 +5379,16 @@ class SupabaseService {
   /// moment a coach edited any OTHER field through this app. Re-fetches
   /// fresh and merges the modeled patch on top instead, same as
   /// upsertClientRecordPatch/savePlatformSettings.
-  static Future<void> _mergeJsonbUpsert(
-    String table,
-    String id,
-    Map<String, dynamic> patch,
-  ) async {
-    final row = await client
-        .from(table)
-        .select("data")
-        .eq("id", id)
-        .maybeSingle();
-    final current = ((row?["data"] as Map?) ?? const {})
-        .cast<String, dynamic>();
+  static Future<void> _mergeJsonbUpsert(String table, String id, Map<String, dynamic> patch) async {
+    final row = await client.from(table).select("data").eq("id", id).maybeSingle();
+    final current = ((row?["data"] as Map?) ?? const {}).cast<String, dynamic>();
     await client.from(table).upsert({
       "id": id,
       "data": {...current, ...patch},
     });
   }
 
-  static Future<void> upsertProduct(Product p) =>
-      _mergeJsonbUpsert("products", p.id, _productToJson(p));
+  static Future<void> upsertProduct(Product p) => _mergeJsonbUpsert("products", p.id, _productToJson(p));
 
   static Future<void> deleteProduct(String id) async {
     await client.from("products").delete().eq("id", id);
@@ -6077,13 +5417,9 @@ class SupabaseService {
   /// half-applied order can't survive a dropped connection.
   static Future<void> savePackageCategoryOrder(List<String> namesInOrder) async {
     if (namesInOrder.isEmpty) return;
-    await client.from("package_categories").upsert(
-      [
-        for (var i = 0; i < namesInOrder.length; i++)
-          {"name": namesInOrder[i], "sort_order": (i + 1) * 10},
-      ],
-      onConflict: "name",
-    );
+    await client.from("package_categories").upsert([
+      for (var i = 0; i < namesInOrder.length; i++) {"name": namesInOrder[i], "sort_order": (i + 1) * 10},
+    ], onConflict: "name");
   }
 
   /// Renames a category and re-tags everything that referenced it.
@@ -6092,10 +5428,7 @@ class SupabaseService {
   /// leave every plan in that category pointing at a name that no longer
   /// exists. The database does both together — see migration 28.
   static Future<void> renamePackageCategory(String oldName, String newName) =>
-      client.rpc("rename_package_category", params: {
-        "p_old": oldName,
-        "p_new": newName,
-      });
+      client.rpc("rename_package_category", params: {"p_old": oldName, "p_new": newName});
 
   /// Add-only — a duplicate name is a no-op (unique constraint), matching
   /// the web's own "23505 = unique_violation, ignore" handling.
@@ -6140,14 +5473,8 @@ class SupabaseService {
   /// the version it was filled against, so reading back a two-year-old intake
   /// needs the questions as they stood then. See migration 37.
   static Future<List<IntakeFormTemplate>> loadIntakeFormTemplates() async {
-    final rows = await client
-        .from("intake_form_templates")
-        .select()
-        .order("key")
-        .order("version", ascending: false);
-    return rows
-        .map((r) => IntakeFormTemplate.fromJson(r.cast<String, dynamic>()))
-        .toList();
+    final rows = await client.from("intake_form_templates").select().order("key").order("version", ascending: false);
+    return rows.map((r) => IntakeFormTemplate.fromJson(r.cast<String, dynamic>())).toList();
   }
 
   /// Writes a new version of [template] and returns it.
@@ -6156,18 +5483,14 @@ class SupabaseService {
   /// have already answered must not change underneath their answers. The
   /// version is computed from what's on the table rather than from the
   /// caller's copy, which may be a catalogue load old.
-  static Future<IntakeFormTemplate> saveIntakeFormTemplate(
-    IntakeFormTemplate template,
-  ) async {
+  static Future<IntakeFormTemplate> saveIntakeFormTemplate(IntakeFormTemplate template) async {
     final existing = await client
         .from("intake_form_templates")
         .select("version")
         .eq("key", template.key)
         .order("version", ascending: false)
         .limit(1);
-    final nextVersion = existing.isEmpty
-        ? 1
-        : ((existing.first["version"] as num).toInt() + 1);
+    final nextVersion = existing.isEmpty ? 1 : ((existing.first["version"] as num).toInt() + 1);
 
     final next = template.copyWith(version: nextVersion);
     await client.from("intake_form_templates").insert(next.toJson());
@@ -6181,10 +5504,7 @@ class SupabaseService {
   /// answers already given stay readable, which is the whole point of
   /// archiving rather than removing.
   static Future<void> setIntakeFormArchived(String key, bool archived) async {
-    await client
-        .from("intake_form_templates")
-        .update({"archived": archived})
-        .eq("key", key);
+    await client.from("intake_form_templates").update({"archived": archived}).eq("key", key);
   }
 
   static Map<String, dynamic> _waiverDocToJson(WaiverDoc w) => {
@@ -6197,8 +5517,7 @@ class SupabaseService {
     "archived": w.archived,
   };
 
-  static Future<void> upsertWaiverDoc(WaiverDoc w) =>
-      _mergeJsonbUpsert("waiver_docs", w.id, _waiverDocToJson(w));
+  static Future<void> upsertWaiverDoc(WaiverDoc w) => _mergeJsonbUpsert("waiver_docs", w.id, _waiverDocToJson(w));
 
   static Future<void> deleteWaiverDoc(String id) async {
     await client.from("waiver_docs").delete().eq("id", id);
@@ -6269,7 +5588,9 @@ class SupabaseService {
   /// decides what's visible. The PDF column is left out; see
   /// [loadWaiverSignaturePdf].
   static Future<List<WaiverSignatureRecord>> loadWaiverSignatures({String? clientId}) async {
-    var q = client.from("waiver_signatures").select(
+    var q = client
+        .from("waiver_signatures")
+        .select(
           "id, client_id, doc_id, doc_title, signed_at, signer_role, document_version_hash, guardian_name, photo_video_release, emailed_to, signer_ip",
         );
     if (clientId != null) q = q.eq("client_id", clientId);
@@ -6303,17 +5624,11 @@ class SupabaseService {
     "sortOrder": p.sortOrder,
     "allowGuests": p.allowGuests,
     "guestFeeCents": p.guestFeeCents,
-    "rollover": {
-      "enabled": p.rolloverEnabled,
-      "maxVisits": p.rolloverMaxVisits,
-    },
+    "rollover": {"enabled": p.rolloverEnabled, "maxVisits": p.rolloverMaxVisits},
     "cancellationNoticeDays": p.cancellationNoticeDays,
     "earlyTerminationFeeCents": p.earlyTerminationFeeCents,
     "serviceBalanceEnabled": p.serviceBalanceEnabled,
-    "sharing": {
-      "enabled": p.sharingEnabled,
-      "maxAccounts": p.sharingMaxAccounts,
-    },
+    "sharing": {"enabled": p.sharingEnabled, "maxAccounts": p.sharingMaxAccounts},
     "public": p.public,
     "limitOnePerAccount": p.limitOnePerAccount,
     "expiration": {"enabled": p.expirationEnabled, "days": p.expirationDays},
@@ -6357,8 +5672,7 @@ class SupabaseService {
   static Map<String, dynamic> _programDayToJson(ProgramDay d) => {
     ...programDayFieldsJson(d),
     "exercises": d.exercises.map(_exercisePrescriptionToJson).toList(),
-    if (d.boxing != null || (d.boxingPayload != null && d.boxingPayload!.isNotEmpty))
-      "boxing": boxingStorageMap(d),
+    if (d.boxing != null || (d.boxingPayload != null && d.boxingPayload!.isNotEmpty)) "boxing": boxingStorageMap(d),
   };
 
   static const _knownProgramKeys = {
@@ -6393,8 +5707,7 @@ class SupabaseService {
 
   /// Round-trip shape for one exercise row. Tests use this to prove a
   /// rationale stays on the exercise it was written for.
-  static Map<String, dynamic> exercisePrescriptionJson(ExercisePrescription e) =>
-      _exercisePrescriptionToJson(e);
+  static Map<String, dynamic> exercisePrescriptionJson(ExercisePrescription e) => _exercisePrescriptionToJson(e);
 
   static String? _firstFilled(Map<String, dynamic> j, List<String> keys) {
     for (final key in keys) {
@@ -6404,9 +5717,7 @@ class SupabaseService {
     return null;
   }
 
-  static Map<String, dynamic> _exercisePrescriptionToJson(
-    ExercisePrescription e,
-  ) => {
+  static Map<String, dynamic> _exercisePrescriptionToJson(ExercisePrescription e) => {
     "id": e.id,
     "name": e.name,
     "exerciseId": e.exerciseId,
@@ -6427,9 +5738,7 @@ class SupabaseService {
     if (e.rationaleByCoach) "rationaleByCoach": true,
     "laterality": e.laterality,
     "supersetId": e.supersetId,
-    "clientFlag": e.clientNoteText != null
-        ? {"note": e.clientNoteText, "at": e.clientNoteAt}
-        : null,
+    "clientFlag": e.clientNoteText != null ? {"note": e.clientNoteText, "at": e.clientNoteAt} : null,
     if (e.rounds != null) "rounds": e.rounds,
     if (e.boxingDrill) "boxingDrill": true,
     if (e.swappedIn) "swappedIn": true,
@@ -6589,19 +5898,18 @@ class SupabaseService {
   }
 
   /// Rename only. The stored structure is left as it was.
-  static Future<void> renamePlanTemplate({
-    required String id,
-    required String name,
-    String? note,
-  }) async {
+  static Future<void> renamePlanTemplate({required String id, required String name, String? note}) async {
     final error = templateNameError(name);
     if (error != null) throw ArgumentError(error);
     final trimmed = note?.trim();
-    await client.from("workout_plan_templates").update({
-      "name": name.trim(),
-      "note": trimmed == null || trimmed.isEmpty ? null : trimmed,
-      "updated_at": DateTime.now().toUtc().toIso8601String(),
-    }).eq("id", id);
+    await client
+        .from("workout_plan_templates")
+        .update({
+          "name": name.trim(),
+          "note": trimmed == null || trimmed.isEmpty ? null : trimmed,
+          "updated_at": DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq("id", id);
   }
 
   static Future<void> deletePlanTemplate(String id) async {
@@ -6631,7 +5939,13 @@ class SupabaseService {
         if ((data["type"] as String?) != "nutrition") continue;
         final plan = _nutritionPlanFromJson(data["plan"]);
         if (plan == null) continue;
-        out.add(NutritionLibraryEntry(id: data["id"] as String? ?? row["id"] as String, name: data["name"] as String? ?? "", plan: plan));
+        out.add(
+          NutritionLibraryEntry(
+            id: data["id"] as String? ?? row["id"] as String,
+            name: data["name"] as String? ?? "",
+            plan: plan,
+          ),
+        );
       } catch (e) {
         // ignore: avoid_print
         print("[SupabaseService] skipped malformed nutrition library row: $e");
@@ -6640,13 +5954,11 @@ class SupabaseService {
     return out;
   }
 
-  static Future<void> upsertNutritionLibraryEntry(NutritionLibraryEntry e) =>
-      _mergeJsonbUpsert("programs_library", e.id, {
-        "id": e.id,
-        "name": e.name,
-        "type": "nutrition",
-        "plan": _nutritionPlanToJson(e.plan),
-      });
+  static Future<void> upsertNutritionLibraryEntry(NutritionLibraryEntry e) => _mergeJsonbUpsert(
+    "programs_library",
+    e.id,
+    {"id": e.id, "name": e.name, "type": "nutrition", "plan": _nutritionPlanToJson(e.plan)},
+  );
 
   static Map<String, dynamic> _mealDefToJson(MealDef m) => {
     "id": m.id,
@@ -6665,8 +5977,7 @@ class SupabaseService {
     if (m.photoDataUrl != null) "photoDataUrl": m.photoDataUrl,
   };
 
-  static Future<void> insertCustomMeal(MealDef m) =>
-      _mergeJsonbUpsert("custom_meals", m.id, _mealDefToJson(m));
+  static Future<void> insertCustomMeal(MealDef m) => _mergeJsonbUpsert("custom_meals", m.id, _mealDefToJson(m));
 
   static Map<String, dynamic> _exerciseDefToJson(ExerciseDef e) => {
     "id": e.id,
@@ -6704,8 +6015,7 @@ class SupabaseService {
   static Future<void> upsertBoxingTemplate(BoxingTemplate template) =>
       _mergeJsonbUpsert("programs_library", template.id, template.toJson());
 
-  static Future<void> upsertExercise(ExerciseDef e) =>
-      _mergeJsonbUpsert("exercises", e.id, _exerciseDefToJson(e));
+  static Future<void> upsertExercise(ExerciseDef e) => _mergeJsonbUpsert("exercises", e.id, _exerciseDefToJson(e));
 
   static Future<void> deleteExercise(String id) async {
     await client.from("exercises").delete().eq("id", id);
@@ -6719,24 +6029,16 @@ class SupabaseService {
 
   /// A picture of the equipment. Stored beside the demo clip, as its own
   /// file, so the catalogue still only carries the path.
-  static Future<String> uploadExercisePhoto({
-    required String exerciseId,
-    required Uint8List bytes,
-  }) async {
-    final folder = exerciseId
-        .replaceAll(RegExp(r"[^A-Za-z0-9_-]+"), "-")
-        .replaceAll(RegExp(r"^-+|-+$"), "");
+  static Future<String> uploadExercisePhoto({required String exerciseId, required Uint8List bytes}) async {
+    final folder = exerciseId.replaceAll(RegExp(r"[^A-Za-z0-9_-]+"), "-").replaceAll(RegExp(r"^-+|-+$"), "");
     final path = "${folder.isEmpty ? "exercise" : folder}/${const Uuid().v4()}.jpg";
-    await client.storage.from(kExercisePhotosBucket).uploadBinary(
-          path,
-          bytes,
-          fileOptions: const FileOptions(contentType: "image/jpeg", upsert: true),
-        );
+    await client.storage
+        .from(kExercisePhotosBucket)
+        .uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: "image/jpeg", upsert: true));
     return path;
   }
 
-  static String exercisePhotoUrl(String path) =>
-      client.storage.from(kExercisePhotosBucket).getPublicUrl(path);
+  static String exercisePhotoUrl(String path) => client.storage.from(kExercisePhotosBucket).getPublicUrl(path);
 
   static const kExerciseVideosBucket = "exercise-videos";
 
@@ -6770,14 +6072,9 @@ class SupabaseService {
     // An exercise id is derived from its name, so it can hold anything a
     // coach can type. Storage object keys cannot, so the folder segment is
     // reduced to what is always safe; the uuid keeps it unique regardless.
-    final folder = exerciseId
-        .replaceAll(RegExp(r"[^A-Za-z0-9_-]+"), "-")
-        .replaceAll(RegExp(r"^-+|-+$"), "");
+    final folder = exerciseId.replaceAll(RegExp(r"[^A-Za-z0-9_-]+"), "-").replaceAll(RegExp(r"^-+|-+$"), "");
     final ext = kExerciseVideoTypes.entries
-        .firstWhere(
-          (e) => e.value == contentType,
-          orElse: () => const MapEntry("mp4", "video/mp4"),
-        )
+        .firstWhere((e) => e.value == contentType, orElse: () => const MapEntry("mp4", "video/mp4"))
         .key;
     final path = "${folder.isEmpty ? "exercise" : folder}/${const Uuid().v4()}.$ext";
     await uploadStreamWithProgress(
@@ -6793,8 +6090,7 @@ class SupabaseService {
 
   /// The URL a player can stream [path] from. Derived rather than stored, so
   /// a project moving to a different storage host doesn't strand every clip.
-  static String exerciseVideoUrl(String path) =>
-      client.storage.from(kExerciseVideosBucket).getPublicUrl(path);
+  static String exerciseVideoUrl(String path) => client.storage.from(kExerciseVideosBucket).getPublicUrl(path);
 
   static Future<void> deleteExerciseVideo(String path) async {
     await client.storage.from(kExerciseVideosBucket).remove([path]);
@@ -6804,10 +6100,7 @@ class SupabaseService {
   /// '') — this app's Challenge model derives active/upcoming/ended purely
   /// from date comparisons (same as the web source's list screen) rather
   /// than reading `status` back, so there's nothing to send for those two.
-  static Future<void> insertChallenge(
-    Challenge c, {
-    required String createdBy,
-  }) async {
+  static Future<void> insertChallenge(Challenge c, {required String createdBy}) async {
     final row = {
       "id": c.id,
       "template": c.template,
@@ -6835,11 +6128,7 @@ class SupabaseService {
   /// Covers both a client self-joining (appending their own id) and a coach
   /// picking a winner — the only two challenge mutations either role's UI
   /// actually performs.
-  static Future<void> updateChallengeRow(
-    String id, {
-    List<String>? participantIds,
-    String? winnerClientId,
-  }) async {
+  static Future<void> updateChallengeRow(String id, {List<String>? participantIds, String? winnerClientId}) async {
     final row = <String, dynamic>{
       if (participantIds != null) "participants": participantIds,
       if (winnerClientId != null) "winner": winnerClientId,
@@ -6886,10 +6175,10 @@ class SupabaseService {
   /// Prepends one chat message. The database forces `from` to the caller
   /// and does not replace the rest of the squad row.
   static Future<void> appendSquadChatMessage(String squadId, SquadChatMessage message) async {
-    await client.rpc("append_squad_chat_message", params: {
-      "p_squad_id": squadId,
-      "p_message": _squadChatMessageToJson(message),
-    });
+    await client.rpc(
+      "append_squad_chat_message",
+      params: {"p_squad_id": squadId, "p_message": _squadChatMessageToJson(message)},
+    );
   }
 
   static Future<void> insertSquad(Squad squad) async {
@@ -6898,9 +6187,7 @@ class SupabaseService {
       "name": squad.name,
       "lead_id": squad.leadId,
       "member_ids": squad.memberIds,
-      "member_meta": squad.memberMeta.map(
-        (k, v) => MapEntry(k, _squadMemberMetaToJson(v)),
-      ),
+      "member_meta": squad.memberMeta.map((k, v) => MapEntry(k, _squadMemberMetaToJson(v))),
       "max_size": squad.maxSize,
       "pending_invites": squad.pendingInvites.map(_squadInviteToJson).toList(),
       "activity": squad.activity.map(_squadActivityToJson).toList(),
@@ -6929,15 +6216,10 @@ class SupabaseService {
     final row = <String, dynamic>{
       if (name != null) "name": name,
       if (memberIds != null) "member_ids": memberIds,
-      if (memberMeta != null)
-        "member_meta": memberMeta.map(
-          (k, v) => MapEntry(k, _squadMemberMetaToJson(v)),
-        ),
+      if (memberMeta != null) "member_meta": memberMeta.map((k, v) => MapEntry(k, _squadMemberMetaToJson(v))),
       if (maxSize != null) "max_size": maxSize,
-      if (pendingInvites != null)
-        "pending_invites": pendingInvites.map(_squadInviteToJson).toList(),
-      if (activity != null)
-        "activity": activity.map(_squadActivityToJson).toList(),
+      if (pendingInvites != null) "pending_invites": pendingInvites.map(_squadInviteToJson).toList(),
+      if (activity != null) "activity": activity.map(_squadActivityToJson).toList(),
       if (billingShared != null) "billing_shared": billingShared,
       if (chat != null) "chat": chat.map(_squadChatMessageToJson).toList(),
     };
@@ -6956,10 +6238,7 @@ class SupabaseService {
   /// rather than aborting the whole list — the alternative is one bad
   /// row anywhere in ~50+ rows silently blanking the entire app back to
   /// mock data (see loadAndSeedCoreData's own outer catch).
-  static List<T> _safeMap<T>(
-    Iterable<dynamic> rows,
-    T Function(Map<String, dynamic>) mapper,
-  ) {
+  static List<T> _safeMap<T>(Iterable<dynamic> rows, T Function(Map<String, dynamic>) mapper) {
     final out = <T>[];
     for (final row in rows) {
       try {
@@ -6994,10 +6273,7 @@ class SupabaseService {
     return null;
   }
 
-  static ClientInfo _clientInfoFromRow(
-    Map<String, dynamic> profile,
-    Map<String, dynamic> c,
-  ) {
+  static ClientInfo _clientInfoFromRow(Map<String, dynamic> profile, Map<String, dynamic> c) {
     final plansRaw = (c["plans"] as List?) ?? const [];
     return ClientInfo(
       id: profile["id"] as String,
@@ -7022,8 +6298,7 @@ class SupabaseService {
       pendingPlanId: c["pending_plan_id"] as String?,
       pendingPlanEffectiveAt: c["pending_plan_effective_at"] as String?,
       membershipCancelsAt: c["membership_cancels_at"] as String?,
-      redeemPointsNextRenewal:
-          c["redeem_points_next_renewal"] as bool? ?? false,
+      redeemPointsNextRenewal: c["redeem_points_next_renewal"] as bool? ?? false,
       referredByTrainerId: c["referred_by_trainer_id"] as String?,
       coachCodeAlertSeen: c["coach_code_alert_seen"] as bool? ?? false,
       // Defaults to false, not true: a client who never actively opted
@@ -7104,6 +6379,7 @@ class SupabaseService {
         final text = value?.toString().trim() ?? "";
         return text.isEmpty ? null : text;
       }
+
       return (city: clean(row["city"]), state: clean(row["state"]));
     } catch (_) {
       return null;
@@ -7118,23 +6394,19 @@ class SupabaseService {
     Map<String, dynamic>? address,
     String? ledgerId,
     String? paymentMethodId,
-  }) =>
-      _invokeFunction("charge-client", {
-        "clientId": clientId,
-        "action": action,
-        "kind": kind,
-        if (address != null) "address": address,
-        if (ledgerId != null && ledgerId.isNotEmpty) "ledgerId": ledgerId,
-        // Omitted by the installed app. The server then charges a saved card,
-        // or a bank account when the client has no card.
-        if (paymentMethodId != null && paymentMethodId.isNotEmpty) "paymentMethodId": paymentMethodId,
-      });
+  }) => _invokeFunction("charge-client", {
+    "clientId": clientId,
+    "action": action,
+    "kind": kind,
+    if (address != null) "address": address,
+    if (ledgerId != null && ledgerId.isNotEmpty) "ledgerId": ledgerId,
+    // Omitted by the installed app. The server then charges a saved card,
+    // or a bank account when the client has no card.
+    if (paymentMethodId != null && paymentMethodId.isNotEmpty) "paymentMethodId": paymentMethodId,
+  });
 
   static Future<void> saveBillingAddress(String clientId, BillingAddress address) async {
-    final result = await _invokeFunction("save-billing-address", {
-      "clientId": clientId,
-      "address": address.toJson(),
-    });
+    final result = await _invokeFunction("save-billing-address", {"clientId": clientId, "address": address.toJson()});
     if (result["error"] != null) throw Exception(result["error"]);
   }
 
@@ -7176,10 +6448,7 @@ class SupabaseService {
   static Future<Map<String, dynamic>> previewBillingAnchorChange({
     required String clientId,
     required int newAnchorDay,
-  }) => _invokeFunction("preview-billing-anchor-change", {
-    "clientId": clientId,
-    "newAnchorDay": newAnchorDay,
-  });
+  }) => _invokeFunction("preview-billing-anchor-change", {"clientId": clientId, "newAnchorDay": newAnchorDay});
 
   /// Billing Cycle Anchor Date spec §3 — actually applies the change:
   /// updates the live Stripe subscription (with proration) if one exists,
@@ -7187,13 +6456,8 @@ class SupabaseService {
   /// client_billing_anchor_history row. Owner-only; rejects with a clear
   /// message if this client's anchor was already changed within the last
   /// 90 days.
-  static Future<Map<String, dynamic>> changeBillingAnchor({
-    required String clientId,
-    required int newAnchorDay,
-  }) => _invokeFunction("change-billing-anchor", {
-    "clientId": clientId,
-    "newAnchorDay": newAnchorDay,
-  });
+  static Future<Map<String, dynamic>> changeBillingAnchor({required String clientId, required int newAnchorDay}) =>
+      _invokeFunction("change-billing-anchor", {"clientId": clientId, "newAnchorDay": newAnchorDay});
 
   /// Staff only (the database reverts it for anyone else): replaces the list
   /// of plans a client holds — used to change when access to one expires.
@@ -7232,14 +6496,14 @@ class SupabaseService {
   });
 
   static BillingAnchorHistoryEntry _billingAnchorHistoryFromRow(Map<String, dynamic> row) => BillingAnchorHistoryEntry(
-        id: row["id"] as String,
-        oldValue: _asInt(row["old_value"]),
-        newValue: _asInt(row["new_value"]) ?? 0,
-        changedAt: row["changed_at"] as String? ?? "",
-        changedByName: null,
-        proratedAmountCents: _asInt(row["prorated_amount_cents"]),
-        nextChargeDate: row["next_charge_date"] as String?,
-      );
+    id: row["id"] as String,
+    oldValue: _asInt(row["old_value"]),
+    newValue: _asInt(row["new_value"]) ?? 0,
+    changedAt: row["changed_at"] as String? ?? "",
+    changedByName: null,
+    proratedAmountCents: _asInt(row["prorated_amount_cents"]),
+    nextChargeDate: row["next_charge_date"] as String?,
+  );
 
   /// Owner-only (RLS-enforced — see the table's select policy). Newest
   /// first.
@@ -7252,10 +6516,7 @@ class SupabaseService {
     return _safeMap(rows, _billingAnchorHistoryFromRow);
   }
 
-  static Trainer _trainerFromRow(
-    Map<String, dynamic> profile,
-    Map<String, dynamic> t,
-  ) {
+  static Trainer _trainerFromRow(Map<String, dynamic> profile, Map<String, dynamic> t) {
     final locations = _trainerLocationsFromJson(t["locations"]);
     final firstLocation = locations.isNotEmpty ? locations.first : null;
     return Trainer(
@@ -7269,27 +6530,20 @@ class SupabaseService {
       photo: profile["photo_url"] as String?,
       phone: profile["phone"] as String?,
       email: profile["email"] as String?,
-      locationName: (firstLocation != null && firstLocation.name.isNotEmpty)
-          ? firstLocation.name
-          : null,
+      locationName: (firstLocation != null && firstLocation.name.isNotEmpty) ? firstLocation.name : null,
       locationAddress: firstLocation?.address,
       locations: locations,
       bio: t["bio"] as String?,
       beforeAfters: _beforeAftersFromJson(t["before_afters"]),
       availability: _availabilityFromJson(t["availability"]),
       commissionRate: (t["commission_rate"] as num?) ?? 0,
-      disciplines: ((t["disciplines"] as List?) ?? const [])
-          .whereType<String>()
-          .toList(),
-      sessionTypes: ((t["session_types"] as List?) ?? const [])
-          .whereType<String>()
-          .toList(),
+      disciplines: ((t["disciplines"] as List?) ?? const []).whereType<String>().toList(),
+      sessionTypes: ((t["session_types"] as List?) ?? const []).whereType<String>().toList(),
       reviewedByOwner: (t["reviewed_by_owner"] as bool?) ?? true,
       signupAt: t["signup_at"] as String?,
       payoutMode: t["payout_mode"] as String? ?? "perSession",
       payoutRateCents: _asInt(t["payout_rate_cents"]) ?? 0,
-      referralCommissionPercent:
-          (t["referral_commission_percent"] as num?) ?? 0,
+      referralCommissionPercent: (t["referral_commission_percent"] as num?) ?? 0,
       coachCode: t["coach_code"] as String?,
       unavailability: _unavailabilityFromJson(t["unavailability"]),
     );
@@ -7333,15 +6587,7 @@ class SupabaseService {
 
   static List<AvailabilityBlock> _availabilityFromJson(dynamic raw) {
     if (raw is! List) return const [];
-    const dayNameToIndex = {
-      "sun": 0,
-      "mon": 1,
-      "tue": 2,
-      "wed": 3,
-      "thu": 4,
-      "fri": 5,
-      "sat": 6,
-    };
+    const dayNameToIndex = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6};
     final out = <AvailabilityBlock>[];
     for (final block in raw) {
       try {
@@ -7349,17 +6595,10 @@ class SupabaseService {
         final byDayRaw = (block["byDay"] as Map?) ?? const {};
         final byDay = <int, List<int>>{};
         byDayRaw.forEach((key, value) {
-          final slots =
-              (value as List?)
-                  ?.whereType<num>()
-                  .map((n) => n.toInt())
-                  .toList() ??
-              const <int>[];
+          final slots = (value as List?)?.whereType<num>().map((n) => n.toInt()).toList() ?? const <int>[];
           if (slots.isEmpty) return;
           final k = key.toString().toLowerCase();
-          final weekday =
-              int.tryParse(k) ??
-              dayNameToIndex[k.substring(0, k.length < 3 ? k.length : 3)];
+          final weekday = int.tryParse(k) ?? dayNameToIndex[k.substring(0, k.length < 3 ? k.length : 3)];
           if (weekday != null) byDay[weekday] = slots;
         });
         final dates = <String, List<int>>{};
@@ -7379,9 +6618,7 @@ class SupabaseService {
         );
       } catch (e) {
         // ignore: avoid_print
-        print(
-          "[SupabaseService] skipped malformed availability block: $e — $block",
-        );
+        print("[SupabaseService] skipped malformed availability block: $e — $block");
       }
     }
     return out;
@@ -7445,9 +6682,7 @@ class SupabaseService {
     // that one client instead of crashing the whole roster load (fatal for
     // a coach signing in, since this parses every client's record).
     final intakeField = j["intake"];
-    final intakeRaw = intakeField is Map
-        ? intakeField.cast<String, dynamic>()
-        : const <String, dynamic>{};
+    final intakeRaw = intakeField is Map ? intakeField.cast<String, dynamic>() : const <String, dynamic>{};
     final habitSettingsField = j["habitSettings"];
     final habitSettingsRaw = habitSettingsField is Map
         ? habitSettingsField.cast<String, dynamic>()
@@ -7457,9 +6692,7 @@ class SupabaseService {
     final storedLogs = _storedLogs(j);
     return ClientRecord(
       id: id,
-      habits: ((habitSettingsRaw["enabled"] as List?) ?? const [])
-          .whereType<String>()
-          .toList(),
+      habits: ((habitSettingsRaw["enabled"] as List?) ?? const []).whereType<String>().toList(),
       customHabits: _safeMap(
         ((habitSettingsRaw["custom"] as List?) ?? const []).whereType<Map>(),
         (m) => HabitDef(
@@ -7474,11 +6707,7 @@ class SupabaseService {
           return MapEntry(
             m["date"].toString(),
             HabitLogEntry(
-              checked: checkedField is Map
-                  ? checkedField.map(
-                      (k, v) => MapEntry(k.toString(), v == true),
-                    )
-                  : const {},
+              checked: checkedField is Map ? checkedField.map((k, v) => MapEntry(k.toString(), v == true)) : const {},
               energy: (m["energy"] as num?)?.toInt(),
               motivation: (m["motivation"] as num?)?.toInt(),
             ),
@@ -7500,10 +6729,7 @@ class SupabaseService {
       intake: Map.fromEntries(
         intakeRaw.entries.where((e) => e.value is Map).map((e) {
           final m = (e.value as Map).cast<String, dynamic>();
-          return MapEntry(
-            e.key,
-            IntakeRecord.fromEntry(m),
-          );
+          return MapEntry(e.key, IntakeRecord.fromEntry(m));
         }),
       ),
       nutrition: _nutritionPlanFromJson(j["nutrition"]),
@@ -7515,9 +6741,7 @@ class SupabaseService {
       nutritionDisplay: NutritionDisplay.fromJson(j[NutritionDisplay.jsonKey]),
       healthDisplay: HealthDisplay.fromJson(j[HealthDisplay.jsonKey]),
       savedNutritionPrograms: _safeMap(
-        ((j["savedNutritionPrograms"] as List?) ?? const [])
-            .whereType<Map>()
-            .where((m) => m["type"] == "nutrition"),
+        ((j["savedNutritionPrograms"] as List?) ?? const []).whereType<Map>().where((m) => m["type"] == "nutrition"),
         (m) => _nutritionProgramEntryFromJson(m.cast<String, dynamic>()),
       ),
       savedPrograms: storedPrograms.programs,
@@ -7536,12 +6760,8 @@ class SupabaseService {
       // (union of logged dates), same as the legacy web-only `client.logs`
       // free-text path this port doesn't model.
       loggedDates: storedLogs.map((log) => log.date).where((d) => d.isNotEmpty).toSet().toList(),
-      tourSeenDashboard: j["tourSeen"] is Map
-          ? (j["tourSeen"] as Map)["dashboard"] as bool? ?? false
-          : false,
-      tourSeenDrawer: j["tourSeen"] is Map
-          ? (j["tourSeen"] as Map)["drawer"] as bool? ?? false
-          : false,
+      tourSeenDashboard: j["tourSeen"] is Map ? (j["tourSeen"] as Map)["dashboard"] as bool? ?? false : false,
+      tourSeenDrawer: j["tourSeen"] is Map ? (j["tourSeen"] as Map)["drawer"] as bool? ?? false : false,
       signatures: _safeMap(
         ((j["signatures"] as List?) ?? const []).whereType<Map>(),
         (m) => SignedDocument(
@@ -7620,29 +6840,20 @@ class SupabaseService {
     };
   }
 
-  static MacroTargets _macroTargetsFromJson(dynamic j) => j is Map
-      ? MacroTargets.fromJson(j.cast<String, dynamic>())
-      : const MacroTargets();
+  static MacroTargets _macroTargetsFromJson(dynamic j) =>
+      j is Map ? MacroTargets.fromJson(j.cast<String, dynamic>()) : const MacroTargets();
 
   /// Mirrors nutritionHelpers.js `getNutritionTargets` / NutritionBuilder.jsx
   /// `isSplitMealBudgets`/`dayMealBudgets` — older saved data has no
   /// training/rest split at all (just the flat values directly), treated
   /// as the Training Day entry so nothing already set is lost.
   static DaySplit<MacroTargets> _targetsSplitFromJson(dynamic j) {
-    if (j is! Map)
-      return const DaySplit(training: MacroTargets(), rest: MacroTargets());
+    if (j is! Map) return const DaySplit(training: MacroTargets(), rest: MacroTargets());
     final m = j.cast<String, dynamic>();
     if (m["training"] != null || m["rest"] != null) {
-      return DaySplit(
-        training: _macroTargetsFromJson(m["training"]),
-        rest: _macroTargetsFromJson(m["rest"]),
-      );
+      return DaySplit(training: _macroTargetsFromJson(m["training"]), rest: _macroTargetsFromJson(m["rest"]));
     }
-    if (m.isNotEmpty)
-      return DaySplit(
-        training: _macroTargetsFromJson(m),
-        rest: const MacroTargets(),
-      );
+    if (m.isNotEmpty) return DaySplit(training: _macroTargetsFromJson(m), rest: const MacroTargets());
     return const DaySplit(training: MacroTargets(), rest: MacroTargets());
   }
 
@@ -7651,32 +6862,21 @@ class SupabaseService {
     return j.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ""));
   }
 
-  static const _mealBudgetKeys = {
-    "breakfast",
-    "lunch",
-    "dinner",
-    "snacks",
-    "smoothies",
-  };
+  static const _mealBudgetKeys = {"breakfast", "lunch", "dinner", "snacks", "smoothies"};
 
   static DaySplit<Map<String, String>> _mealBudgetsSplitFromJson(dynamic j) {
     if (j is! Map) return const DaySplit(training: {}, rest: {});
     final m = j.cast<String, dynamic>();
     if (m.containsKey("training") || m.containsKey("rest")) {
-      return DaySplit(
-        training: _mealBudgetMapFromJson(m["training"]),
-        rest: _mealBudgetMapFromJson(m["rest"]),
-      );
+      return DaySplit(training: _mealBudgetMapFromJson(m["training"]), rest: _mealBudgetMapFromJson(m["rest"]));
     }
     // Flat legacy shape: only treat it as meal-budget keys (not some other
     // unrelated map) before assuming it's the Training Day budget.
-    if (m.keys.any(_mealBudgetKeys.contains))
-      return DaySplit(training: _mealBudgetMapFromJson(m), rest: const {});
+    if (m.keys.any(_mealBudgetKeys.contains)) return DaySplit(training: _mealBudgetMapFromJson(m), rest: const {});
     return const DaySplit(training: {}, rest: {});
   }
 
-  static Ingredient _ingredientFromJson(Map j) =>
-      Ingredient.fromJson(j.cast<String, dynamic>());
+  static Ingredient _ingredientFromJson(Map j) => Ingredient.fromJson(j.cast<String, dynamic>());
 
   static NutritionMeal? _nutritionMealFromJson(dynamic j) {
     if (j is! Map) return null;
@@ -7693,23 +6893,15 @@ class SupabaseService {
       notes: m["notes"] as String?,
       instructions: m["instructions"] as String?,
       isCustom: m["isCustom"] as bool? ?? false,
-      ingredients: _safeMap(
-        ((m["ingredients"] as List?) ?? const []).whereType<Map>(),
-        _ingredientFromJson,
-      ),
+      ingredients: _safeMap(((m["ingredients"] as List?) ?? const []).whereType<Map>(), _ingredientFromJson),
       targetCalories: _asInt(m["targetCalories"]),
       scale: (m["scale"] as num?)?.toDouble(),
       scaledIngredients: m["scaledIngredients"] is List
-          ? _safeMap(
-              (m["scaledIngredients"] as List).whereType<Map>(),
-              _ingredientFromJson,
-            )
+          ? _safeMap((m["scaledIngredients"] as List).whereType<Map>(), _ingredientFromJson)
           : null,
       scaledMacros: MacroSnapshot.fromJson(m["scaledMacros"]),
       overrides: overridesRaw is Map
-          ? overridesRaw.map(
-              (k, v) => MapEntry(int.tryParse(k.toString()) ?? 0, v.toString()),
-            )
+          ? overridesRaw.map((k, v) => MapEntry(int.tryParse(k.toString()) ?? 0, v.toString()))
           : const {},
       photoDataUrl: m["photoDataUrl"] as String?,
     );
@@ -7756,9 +6948,7 @@ class SupabaseService {
   /// One `client.savedNutritionPrograms` entry — see
   /// generate-ai-nutrition-program's `entry` shape (AI-drafted) or
   /// SaveProgramDialog's manual-save shape (coach-authored).
-  static NutritionProgramEntry _nutritionProgramEntryFromJson(
-    Map<String, dynamic> j,
-  ) {
+  static NutritionProgramEntry _nutritionProgramEntryFromJson(Map<String, dynamic> j) {
     final targets = _targetsSplitFromJson(j["targets"]);
     return NutritionProgramEntry(
       id: j["id"]?.toString() ?? "",
@@ -7797,9 +6987,7 @@ class SupabaseService {
       renewalDay: _asInt(j["renewalDay"]),
       maxSessions: _asInt(j["maxSessions"]),
       termMonths: _asInt(j["termMonths"]),
-      allowedTypes: ((j["allowedTypes"] as List?) ?? const [])
-          .whereType<String>()
-          .toList(),
+      allowedTypes: ((j["allowedTypes"] as List?) ?? const []).whereType<String>().toList(),
       priceCents: _asInt(j["priceCents"]) ?? 0,
       status: resolvePlanStatus(j["status"], archived: j["archived"] == true),
       paymentType: j["paymentType"] as String?,
@@ -7817,8 +7005,7 @@ class SupabaseService {
       sharingMaxAccounts: _asInt((j["sharing"] as Map?)?["maxAccounts"]) ?? 1,
       public: j["public"] as bool? ?? true,
       limitOnePerAccount: j["limitOnePerAccount"] as bool? ?? false,
-      expirationEnabled:
-          (j["expiration"] as Map?)?["enabled"] as bool? ?? false,
+      expirationEnabled: (j["expiration"] as Map?)?["enabled"] as bool? ?? false,
       expirationDays: _asInt((j["expiration"] as Map?)?["days"]),
     );
   }

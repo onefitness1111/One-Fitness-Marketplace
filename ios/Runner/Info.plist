@@ -90,6 +90,8 @@
 		<string>ONE Fitness does not write steps, heart rate, sleep, workouts, weight, body fat, lean mass, or any other data to Apple Health. This message is required because the Apple Health connection is part of the app. ONE Fitness only reads, and only after you agree.</string>
 		<key>UIStatusBarHidden</key>
 		<false/>
+		<!-- onefitness:// covers checkout return, password reset, and WHOOP
+		     (onefitness://whoop). -->
 		<key>CFBundleURLTypes</key>
 		<array>
 			<dict>

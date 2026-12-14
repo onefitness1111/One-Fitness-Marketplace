@@ -78,6 +78,14 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="onefitness" android:host="reset-password"/>
             </intent-filter>
+            <!-- WHOOP sign-in returns here. wearable-callback redirects to
+                 onefitness://whoop. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="onefitness" android:host="whoop"/>
+            </intent-filter>
             <!-- Health Connect opens this when it needs the app's reason
                  for the permission request. -->
             <intent-filter>
