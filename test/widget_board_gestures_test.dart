@@ -108,6 +108,63 @@ void main() {
     expect(find.text("Show three"), findsNothing);
   });
 
+  testWidgets("a lifted tile stays under the finger at the grab point", (
+    tester,
+  ) async {
+    await _pumpBoard(tester);
+    final tile = find.byKey(const Key("drag-one"));
+    final origin = tester.getTopLeft(tile);
+    final size = tester.getSize(tile);
+    // Not the corner, so a top-left anchor would fail this check.
+    final grabOffset = Offset(size.width * 0.62, size.height * 0.4);
+    final pointer = origin + grabOffset;
+
+    final gesture = await tester.startGesture(pointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 80));
+
+    _expectFeedbackUnderFinger(tester, pointer, grabOffset, size);
+    expect(tester.getTopLeft(tile), origin);
+
+    const delta = Offset(36, -22);
+    await gesture.moveBy(delta);
+    await tester.pump();
+    _expectFeedbackUnderFinger(tester, pointer + delta, grabOffset, size);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("a lifted tile stays under the finger after the page scrolls", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpBoard(tester, tall: true);
+
+    await tester.drag(find.text("two"), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+    expect(scrollable.position.pixels, greaterThan(20));
+
+    final tile = find.byKey(const Key("drag-two"));
+    final origin = tester.getTopLeft(tile);
+    final size = tester.getSize(tile);
+    final grabOffset = Offset(48, size.height * 0.7);
+    final pointer = origin + grabOffset;
+    final pixels = scrollable.position.pixels;
+
+    final gesture = await tester.startGesture(pointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 80));
+
+    _expectFeedbackUnderFinger(tester, pointer, grabOffset, size);
+    expect(scrollable.position.pixels, pixels);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, pixels);
+  });
+
   testWidgets("a swipe scrolls the page and does not move a tile", (
     tester,
   ) async {
@@ -261,6 +318,23 @@ Future<_BoardHandle> _pumpBoard(
   await tester.pumpAndSettle();
   final state = tester.state<_BoardState>(find.byType(_Board));
   return _BoardHandle(state);
+}
+
+void _expectFeedbackUnderFinger(
+  WidgetTester tester,
+  Offset pointer,
+  Offset grabOffset,
+  Size size,
+) {
+  final feedback = find.byKey(ClientWidgetBoard.dragFeedbackKey);
+  expect(feedback, findsOneWidget);
+  final topLeft = tester.getTopLeft(feedback);
+  final expected = pointer - grabOffset;
+  expect(topLeft.dx, closeTo(expected.dx, 0.5));
+  expect(topLeft.dy, closeTo(expected.dy, 0.5));
+  final feedbackSize = tester.getSize(feedback);
+  expect(feedbackSize.width, closeTo(size.width, 1));
+  expect(feedbackSize.height, closeTo(size.height, 1));
 }
 
 Future<void> _holdAndDrag(WidgetTester tester, Offset from, Offset to) async {
