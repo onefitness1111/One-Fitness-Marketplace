@@ -145,6 +145,75 @@ void main() {
     expect(find.text(foodLogIngredientsMissing), findsOneWidget);
     _expectPlainWording(tester);
   });
+
+  testWidgets("a plate note shows inside the expanded row, and a blank note stays closed", (tester) async {
+    const plate = FoodLogItem(
+      id: "snap-note",
+      name: "Chicken plate",
+      qty: 1,
+      unit: "plate",
+      calories: 640,
+      protein: 48,
+      carbs: 42,
+      fats: 22,
+      note: "6 oz chicken, 2 tbsp ranch, rice under the chicken",
+      lines: [
+        MyMealLine(name: "Chicken", qty: 6, unit: "oz", calories: 280, protein: 42, carbs: 0, fats: 8),
+        MyMealLine(name: "Rice", qty: 1, unit: "cup", calories: 200, protein: 4, carbs: 44, fats: 1),
+      ],
+    );
+    const hidden = FoodLogItem(
+      id: "snap-hidden",
+      name: "Rice bowl",
+      qty: 1,
+      unit: "plate",
+      calories: 420,
+      protein: 12,
+      carbs: 60,
+      fats: 14,
+      note: "rice under the chicken",
+    );
+    const plain = FoodLogItem(
+      id: "snap-plain",
+      name: "Salad",
+      qty: 1,
+      unit: "plate",
+      calories: 120,
+      protein: 3,
+      carbs: 8,
+      fats: 6,
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: FoodLogDayPage(
+          log: FoodLog(days: {
+            "2026-12-14": {
+              "lunch": [plate, hidden, plain],
+            },
+          }),
+          initialDay: DateTime(2026, 12, 14),
+        ),
+      ),
+    ));
+
+    expect(find.textContaining("Client note:"), findsNothing);
+    expect(find.text("Chicken"), findsNothing);
+    expect(find.byKey(const Key("food-log-meal-snap-plain")), findsNothing);
+
+    await tester.tap(find.byKey(const Key("food-log-meal-snap-note")));
+    await tester.pump();
+
+    expect(find.text("Client note: 6 oz chicken, 2 tbsp ranch, rice under the chicken"), findsOneWidget);
+    expect(find.text("Chicken"), findsOneWidget);
+    expect(find.text("Rice"), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("food-log-meal-snap-hidden")));
+    await tester.pump();
+    expect(find.text("Client note: rice under the chicken"), findsOneWidget);
+    expect(find.text("Chicken"), findsOneWidget);
+    _expectPlainWording(tester);
+  });
 }
 
 void _expectPlainWording(WidgetTester tester) {

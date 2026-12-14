@@ -162,6 +162,8 @@ class _LineState extends State<_Line> {
     final qty = "${fmtQty(item.qty)}$unit";
     final estimated = foodLogEntryIsEstimated(item);
     final time = foodLogLoggedAtLabel(item.loggedAt);
+    final note = item.note.trim();
+    final canExpand = view.canExpand || note.isNotEmpty;
     final detail = "$qty · ${item.calories} kcal · P ${fmtQty(item.protein)}g · C ${fmtQty(item.carbs)}g · F ${fmtQty(item.fats)}g";
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,7 +173,7 @@ class _LineState extends State<_Line> {
             Expanded(child: Text(item.name, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.txt))),
             if (estimated)
               Text("Estimated", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.mute)),
-            if (view.canExpand) ...[
+            if (canExpand) ...[
               const SizedBox(width: 4),
               Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.gold),
             ],
@@ -182,6 +184,14 @@ class _LineState extends State<_Line> {
           time == null ? detail : "$detail · $time",
           style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
         ),
+        if (_open && note.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            "Client note: $note",
+            key: Key("food-log-client-note-${item.id}"),
+            style: TextStyle(fontSize: 12.5, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.txt),
+          ),
+        ],
         if (_open && view.fromSavedMeal) ...[
           const SizedBox(height: 8),
           Text(foodLogFromSavedMeal, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.gold)),
@@ -207,7 +217,7 @@ class _LineState extends State<_Line> {
     );
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: view.canExpand
+      child: canExpand
           ? InkWell(
               key: Key("food-log-meal-${item.id}"),
               onTap: () => setState(() => _open = !_open),

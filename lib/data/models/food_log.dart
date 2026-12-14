@@ -191,6 +191,8 @@ class LoggedSelection {
 ///
 /// [lines] are the ingredients when this entry is a meal. Older entries
 /// omit them and still load. [loggedAt] is when it was logged, when known.
+/// [note] is a comment the client typed with a plate photo. Older entries
+/// omit it and still load.
 class FoodLogItem {
   const FoodLogItem({
     required this.id,
@@ -204,6 +206,7 @@ class FoodLogItem {
     this.fiber = 0,
     this.lines = const [],
     this.loggedAt,
+    this.note = "",
   });
 
   final String id;
@@ -223,7 +226,11 @@ class FoodLogItem {
   /// When this line was logged. Null on entries saved before this was kept.
   final DateTime? loggedAt;
 
-  FoodLogItem copyWith({String? id, DateTime? loggedAt, List<MyMealLine>? lines}) => FoodLogItem(
+  /// Details the client added with a plate photo, such as a hidden food or
+  /// an amount the photo does not show. Empty when they left it blank.
+  final String note;
+
+  FoodLogItem copyWith({String? id, DateTime? loggedAt, List<MyMealLine>? lines, String? note}) => FoodLogItem(
         id: id ?? this.id,
         name: name,
         qty: qty,
@@ -235,6 +242,7 @@ class FoodLogItem {
         fiber: fiber,
         lines: lines ?? this.lines,
         loggedAt: loggedAt ?? this.loggedAt,
+        note: note ?? this.note,
       );
 
   Map<String, dynamic> toJson() => {
@@ -249,6 +257,7 @@ class FoodLogItem {
         if (fiber != 0) "fiber": fiber,
         if (lines.isNotEmpty) "lines": lines.map((line) => line.toJson()).toList(),
         if (loggedAt != null) "loggedAt": loggedAt!.toUtc().toIso8601String(),
+        if (note.trim().isNotEmpty) "note": note.trim(),
       };
 
   static FoodLogItem? fromJson(dynamic raw) {
@@ -271,8 +280,22 @@ class FoodLogItem {
           ? [for (final line in rawLines) if (MyMealLine.fromJson(line) case final item?) item]
           : const [],
       loggedAt: _loggedAt(j["loggedAt"]),
+      note: _foodLogNote(j["note"]),
     );
   }
+}
+
+// Keep in step with plateNoteMaxChars in plate_weight.dart. A stored note
+// longer than this is cut so an old or oversized value cannot grow without
+// a bound.
+const _foodLogNoteMax = 300;
+
+String _foodLogNote(dynamic raw) {
+  if (raw is! String) return "";
+  final text = raw.trim();
+  if (text.isEmpty) return "";
+  if (text.length <= _foodLogNoteMax) return text;
+  return text.substring(0, _foodLogNoteMax);
 }
 
 DateTime? _loggedAt(dynamic raw) {

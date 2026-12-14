@@ -53,7 +53,7 @@ void main() {
   setUpAll(_loadFonts);
 
   testWidgets("photo weight and barcode tip at phone size", (tester) async {
-    await tester.binding.setSurfaceSize(_phone);
+    await tester.binding.setSurfaceSize(const Size(375, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final theme = AppTheme.themeFor(ThemeMode.dark, Brightness.dark);
     final themed = theme.copyWith(
@@ -71,7 +71,7 @@ void main() {
           key: const Key("shot"),
           child: SizedBox(
             width: 375,
-            height: 667,
+            height: 780,
             child: PlatePhotoSheet(bytes: plate),
           ),
         ),
@@ -80,11 +80,28 @@ void main() {
     await tester.pump();
     await tester.runAsync(() => precacheImage(MemoryImage(plate), tester.element(find.byType(PlatePhotoSheet))));
     await tester.pumpAndSettle();
-    await _shot(tester, "plate-photo-weight.png", const [
+    await _shot(tester, "plate-note-empty.png", const [
+      "Anything we can't see?",
+      "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken",
       "Total weight",
-      "Make sure all foods are visible, best if separated.",
       "Estimate plate",
-    ]);
+    ], height: 780);
+
+    await tester.enterText(
+      find.byKey(const Key("plate-note")),
+      "6 oz chicken, 2 tbsp ranch, rice under the chicken",
+    );
+    await tester.pumpAndSettle();
+    final noteField = tester.widget<TextField>(find.descendant(
+      of: find.byKey(const Key("plate-note")),
+      matching: find.byType(TextField),
+    ));
+    expect(noteField.controller!.text, "6 oz chicken, 2 tbsp ranch, rice under the chicken");
+    await _shot(tester, "plate-note-filled.png", const [
+      "Anything we can't see?",
+      "6 oz chicken, 2 tbsp ranch, rice under the chicken",
+      "Estimate plate",
+    ], height: 780);
 
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -117,13 +134,13 @@ void main() {
 
 Future<BarcodeLookup> _missing(String code) async => const BarcodeMissing();
 
-Future<void> _shot(WidgetTester tester, String name, List<String> labels) async {
+Future<void> _shot(WidgetTester tester, String name, List<String> labels, {int height = 667}) async {
   final path = await _capture(tester, name);
   final bytes = File(path).readAsBytesSync();
   final image = img.decodePng(bytes);
   expect(image, isNotNull);
   expect(image!.width, 375);
-  expect(image.height, 667);
+  expect(image.height, height);
   expect(bytes.length, greaterThan(5000));
   final origin = tester.getTopLeft(find.byKey(const Key("shot")));
   for (final label in labels) {

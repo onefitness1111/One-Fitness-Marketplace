@@ -172,6 +172,22 @@ void main() {
     expect(item.lines.map((line) => line.name), ["Chicken", "Rice"]);
     expect(item.lines.first.unit, "oz");
     expect(item.lines.first.qty, greaterThan(0));
+    expect(item.note, isEmpty);
+    expect(item.toJson().containsKey("note"), isFalse);
+  });
+
+  testWidgets("the note typed with the photo is saved on the logged plate", (tester) async {
+    final logged = await _open(
+      tester,
+      _salad,
+      const Size(390, 700),
+      note: "  2 tbsp ranch, rice under the chicken  ",
+    );
+    tester.widget<BtnGold>(find.widgetWithText(BtnGold, "Log this estimate")).onPressed!.call();
+    await tester.pumpAndSettle();
+    expect(logged.item!.note, "2 tbsp ranch, rice under the chicken");
+    expect(logged.item!.toJson()["note"], "2 tbsp ranch, rice under the chicken");
+    expect(logged.item!.unit, "plate");
   });
 }
 
@@ -232,6 +248,7 @@ Future<_Logged> _open(
   SettledPlateEstimate plate,
   Size size, {
   String? weightLabel,
+  String? note,
   TextScaler textScaler = TextScaler.noScaling,
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -267,7 +284,7 @@ Future<_Logged> _open(
                   padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
                   child: RepaintBoundary(
                     key: const Key("estimate-shot"),
-                    child: PlateEstimateConfirm(plate: plate, weightLabel: weightLabel),
+                    child: PlateEstimateConfirm(plate: plate, weightLabel: weightLabel, note: note),
                   ),
                 ),
               );

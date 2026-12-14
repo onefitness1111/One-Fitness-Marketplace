@@ -19,10 +19,21 @@ void main() {
     );
     expect(platePhotoVisibilityHint, "Make sure all foods are visible, best if separated.");
     expect(hotBarPhotoTip.contains(platePhotoVisibilityHint), isTrue);
-    for (final line in [hotBarPhotoTip, platePhotoVisibilityHint, plateWeightOptionalHint, plateWeightInvalidMessage]) {
+    for (final line in [
+      hotBarPhotoTip,
+      platePhotoVisibilityHint,
+      plateWeightOptionalHint,
+      plateWeightInvalidMessage,
+      plateNoteLabel,
+      plateNoteHint,
+    ]) {
       expect(mentionsAi(line), isFalse);
       expect(line.toLowerCase().contains("generat"), isFalse);
+      expect(line.toLowerCase().contains("automatic"), isFalse);
     }
+    expect(plateNoteLabel, "Anything we can't see?");
+    expect(plateNoteHint, "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken");
+    expect(plateNoteMaxChars, 300);
   });
 
   test("ounces, pounds, and grams convert, and a blank or bad weight does not", () {
@@ -70,6 +81,27 @@ void main() {
     expect(payload.keys, ["image"]);
     expect(payload["image"], "photo");
     expect(plateEstimatePayload("photo", totalGrams: null).containsKey("totalGrams"), isFalse);
+    expect(plateEstimatePayload("photo", note: null).containsKey("note"), isFalse);
+    expect(plateEstimatePayload("photo", note: "   ").containsKey("note"), isFalse);
+  });
+
+  test("a note is sent only when it has text, and a weight can travel with it", () {
+    final noted = plateEstimatePayload("photo", note: "  6 oz chicken, 2 tbsp ranch  ");
+    expect(noted.keys.toList(), ["image", "note"]);
+    expect(noted["note"], "6 oz chicken, 2 tbsp ranch");
+
+    final both = plateEstimatePayload("photo", totalGrams: 226.8, note: "rice under the chicken");
+    expect(both["image"], "photo");
+    expect(both["totalGrams"], 226.8);
+    expect(both["note"], "rice under the chicken");
+
+    expect(plateNoteText("a" * 400).length, 300);
+    expect(plateEstimatePayload("photo", note: "a" * 400)["note"], "a" * 300);
+    final submission = platePhotoSubmissionFrom("8", "oz", note: "  2 tbsp ranch  ");
+    expect(submission.grams, 226.8);
+    expect(submission.note, "2 tbsp ranch");
+    expect(platePhotoSubmissionFrom("", "oz").note, isNull);
+    expect(platePhotoSubmissionFrom("", "oz", note: " \n ").note, isNull);
   });
 
   test("a weight the function already applied is passed through", () {
@@ -164,6 +196,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(platePhotoVisibilityHint), findsOneWidget);
+      expect(find.text(plateNoteLabel), findsOneWidget);
+      expect(find.text(plateNoteHint), findsOneWidget);
+      expect(find.byKey(const Key("plate-note")), findsOneWidget);
       expect(find.text("Total weight"), findsOneWidget);
       expect(find.text(plateWeightOptionalHint), findsOneWidget);
       expect(find.text("oz"), findsWidgets);
@@ -174,9 +209,11 @@ void main() {
       expect(got, isNotNull);
       expect(got!.grams, isNull);
       expect(got!.hasWeight, isFalse);
+      expect(got!.note, isNull);
 
       await tester.tap(find.text("Open"));
       await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key("plate-note")), "6 oz chicken, 2 tbsp ranch, rice under the chicken");
       await tester.enterText(find.byKey(const Key("plate-weight-amount")), "8");
       await tester.pump();
       await tester.tap(find.byKey(const Key("plate-estimate")));
@@ -184,6 +221,7 @@ void main() {
       expect(got!.grams, 226.8);
       expect(got!.amountLabel, "8 oz");
       expect(got!.unit, "oz");
+      expect(got!.note, "6 oz chicken, 2 tbsp ranch, rice under the chicken");
 
       await tester.tap(find.text("Open"));
       await tester.pumpAndSettle();

@@ -13,6 +13,13 @@ const platePhotoVisibilityHint = "Make sure all foods are visible, best if separ
 /// Under the weight field. Blank stays the estimate the photo would get today.
 const plateWeightOptionalHint = "Optional. Use the total on the container sticker.";
 
+/// Under the plate photo. Blank is left off the estimate request.
+const plateNoteLabel = "Anything we can't see?";
+const plateNoteHint = "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken";
+
+/// Keep in step with `PLATE_NOTE_MAX` in `supabase/functions/_shared/plateNote.mjs`.
+const plateNoteMaxChars = 300;
+
 const plateWeightInvalidMessage = "Enter a weight in ounces, pounds, or grams.";
 
 const plateWeightUnits = ["oz", "lb", "g"];
@@ -52,31 +59,52 @@ double? parsePlateWeight(String raw, String unit) {
 }
 
 /// What the photo screen hands to the estimate. [grams] is null when the
-/// field was left blank.
+/// field was left blank. [note] is null when that field was left blank.
 class PlatePhotoSubmission {
-  const PlatePhotoSubmission({this.grams, this.unit = plateWeightDefaultUnit, this.amountLabel});
+  const PlatePhotoSubmission({this.grams, this.unit = plateWeightDefaultUnit, this.amountLabel, this.note});
 
   final double? grams;
   final String unit;
   final String? amountLabel;
+  final String? note;
 
   bool get hasWeight => grams != null && grams! > 0;
 }
 
-PlatePhotoSubmission platePhotoSubmissionFrom(String raw, String unit) {
-  final chosen = plateWeightUnits.contains(unit) ? unit : plateWeightDefaultUnit;
-  final grams = parsePlateWeight(raw, chosen);
-  if (grams == null) return PlatePhotoSubmission(unit: chosen);
-  final n = double.parse(raw.trim());
-  return PlatePhotoSubmission(grams: grams, unit: chosen, amountLabel: "${trimPlateNumber(n)} $chosen");
+/// Trims a client note and caps it. Blank, including spaces only, is empty.
+String plateNoteText(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return "";
+  if (text.length <= plateNoteMaxChars) return text;
+  return text.substring(0, plateNoteMaxChars);
 }
 
-/// Body for `estimate-plate`. A blank weight omits `totalGrams`, which is
-/// the same request the app sent before this field existed.
-Map<String, dynamic> plateEstimatePayload(String image, {double? totalGrams}) => {
-      "image": image,
-      if (totalGrams != null && totalGrams > 0) "totalGrams": totalGrams,
-    };
+PlatePhotoSubmission platePhotoSubmissionFrom(String raw, String unit, {String note = ""}) {
+  final chosen = plateWeightUnits.contains(unit) ? unit : plateWeightDefaultUnit;
+  final cleaned = plateNoteText(note);
+  final stored = cleaned.isEmpty ? null : cleaned;
+  final grams = parsePlateWeight(raw, chosen);
+  if (grams == null) return PlatePhotoSubmission(unit: chosen, note: stored);
+  final n = double.parse(raw.trim());
+  return PlatePhotoSubmission(
+    grams: grams,
+    unit: chosen,
+    amountLabel: "${trimPlateNumber(n)} $chosen",
+    note: stored,
+  );
+}
+
+/// Body for `estimate-plate`. A blank weight omits `totalGrams`, and a
+/// blank note omits `note`. Either one left blank is the request the app
+/// sent before that field existed.
+Map<String, dynamic> plateEstimatePayload(String image, {double? totalGrams, String? note}) {
+  final cleaned = plateNoteText(note ?? "");
+  return {
+    "image": image,
+    if (totalGrams != null && totalGrams > 0) "totalGrams": totalGrams,
+    if (cleaned.isNotEmpty) "note": cleaned,
+  };
+}
 
 /// One food after the plate's weight has been split.
 class PlateFoodPortion {

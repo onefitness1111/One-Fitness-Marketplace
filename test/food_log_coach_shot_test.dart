@@ -178,6 +178,45 @@ void main() {
     expect(find.byKey(const Key("food-log-meal-apple")), findsNothing);
     await _save(tester, "/opt/cursor/artifacts/coach-food-log-saved-meal.png");
   });
+
+  testWidgets("an expanded plate shows the client note", (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final log = FoodLog(days: {
+      "2026-12-14": {
+        "lunch": [
+          const FoodLogItem(
+            id: "snap-note",
+            name: "Chicken plate",
+            qty: 1,
+            unit: "plate",
+            calories: 640,
+            protein: 48,
+            carbs: 42,
+            fats: 22,
+            note: "6 oz chicken, 2 tbsp ranch, rice under the chicken",
+            lines: [
+              MyMealLine(name: "Chicken", qty: 6, unit: "oz", calories: 280, protein: 42, carbs: 0, fats: 8),
+              MyMealLine(name: "Rice", qty: 1, unit: "cup", calories: 200, protein: 4, carbs: 44, fats: 1),
+              MyMealLine(name: "Ranch", qty: 2, unit: "tbsp", calories: 130, protein: 0, carbs: 2, fats: 14),
+            ],
+          ),
+        ],
+      },
+    });
+
+    await _pump(tester, log);
+    expect(find.textContaining("Client note:"), findsNothing);
+    await tester.tap(find.byKey(const Key("food-log-meal-snap-note")));
+    await tester.pumpAndSettle();
+    expect(find.text("Client note: 6 oz chicken, 2 tbsp ranch, rice under the chicken"), findsOneWidget);
+    expect(find.text("Chicken"), findsOneWidget);
+    expect(find.text("Ranch"), findsOneWidget);
+    await _save(tester, "/opt/cursor/artifacts/coach-food-log-client-note.png");
+  });
 }
 
 Future<void> _pump(WidgetTester tester, FoodLog log) async {
