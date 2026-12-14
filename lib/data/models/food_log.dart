@@ -188,6 +188,9 @@ class LoggedSelection {
 
 /// One line in the client's own food log. Totals are for this line as
 /// logged (quantity already applied), not per single unit.
+///
+/// [lines] are the ingredients when this entry is a meal. Older entries
+/// omit them and still load. [loggedAt] is when it was logged, when known.
 class FoodLogItem {
   const FoodLogItem({
     required this.id,
@@ -199,6 +202,8 @@ class FoodLogItem {
     required this.carbs,
     required this.fats,
     this.fiber = 0,
+    this.lines = const [],
+    this.loggedAt,
   });
 
   final String id;
@@ -211,7 +216,14 @@ class FoodLogItem {
   final double fats;
   final double fiber;
 
-  FoodLogItem copyWith({String? id}) => FoodLogItem(
+  /// Ingredients for a meal. Empty on a single food and on entries saved
+  /// before ingredients were kept.
+  final List<MyMealLine> lines;
+
+  /// When this line was logged. Null on entries saved before this was kept.
+  final DateTime? loggedAt;
+
+  FoodLogItem copyWith({String? id, DateTime? loggedAt, List<MyMealLine>? lines}) => FoodLogItem(
         id: id ?? this.id,
         name: name,
         qty: qty,
@@ -221,6 +233,8 @@ class FoodLogItem {
         carbs: carbs,
         fats: fats,
         fiber: fiber,
+        lines: lines ?? this.lines,
+        loggedAt: loggedAt ?? this.loggedAt,
       );
 
   Map<String, dynamic> toJson() => {
@@ -233,6 +247,8 @@ class FoodLogItem {
         "carbs": carbs,
         "fats": fats,
         if (fiber != 0) "fiber": fiber,
+        if (lines.isNotEmpty) "lines": lines.map((line) => line.toJson()).toList(),
+        if (loggedAt != null) "loggedAt": loggedAt!.toUtc().toIso8601String(),
       };
 
   static FoodLogItem? fromJson(dynamic raw) {
@@ -240,6 +256,7 @@ class FoodLogItem {
     final j = raw.cast<String, dynamic>();
     final name = (j["name"] as String? ?? "").trim();
     if (name.isEmpty) return null;
+    final rawLines = j["lines"];
     return FoodLogItem(
       id: j["id"]?.toString() ?? "",
       name: name,
@@ -250,8 +267,19 @@ class FoodLogItem {
       carbs: (j["carbs"] as num?)?.toDouble() ?? 0,
       fats: (j["fats"] as num?)?.toDouble() ?? 0,
       fiber: (j["fiber"] as num?)?.toDouble() ?? 0,
+      lines: rawLines is List
+          ? [for (final line in rawLines) if (MyMealLine.fromJson(line) case final item?) item]
+          : const [],
+      loggedAt: _loggedAt(j["loggedAt"]),
     );
   }
+}
+
+DateTime? _loggedAt(dynamic raw) {
+  if (raw is! String) return null;
+  final parsed = DateTime.tryParse(raw.trim());
+  if (parsed == null) return null;
+  return parsed.toUtc();
 }
 
 /// The client's food log only. It never holds a coach's meal plan.
@@ -312,10 +340,11 @@ class FoodLog {
   }
 
   FoodLog add(String date, String slot, FoodLogItem item) {
+    final stamped = item.copyWith(loggedAt: DateTime.now().toUtc());
     final day = {...?days[date]};
-    day[slot] = [...?day[slot], item];
+    day[slot] = [...?day[slot], stamped];
     final recents = [
-      item,
+      stamped,
       ...this.recents.where((r) => r.name.toLowerCase() != item.name.toLowerCase()),
     ].take(15).toList();
     return FoodLog(days: {...days, date: day}, recents: recents, myFoods: myFoods, myMeals: myMeals);

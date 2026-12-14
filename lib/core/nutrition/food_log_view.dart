@@ -1,5 +1,14 @@
 import "../../data/models/food_log.dart";
 import "../../data/models/nutrition_plan.dart";
+import "../utils/nutrition_helpers.dart";
+import "ingredient_log.dart";
+
+/// Shown above ingredients recovered from a saved meal, not from the entry.
+const foodLogFromSavedMeal = "From their saved meal";
+
+/// Shown when a meal was logged before its ingredients were kept, and no
+/// saved meal has the same name.
+const foodLogIngredientsMissing = "Ingredients weren't saved for this entry.";
 
 /// Meal slots, in the same order the client logs them.
 const foodLogSlots = <(String, String)>[
@@ -76,6 +85,78 @@ FoodLogDaySummary foodLogDaySummary({
     targets: foodLogTargetsFor(nutrition),
     slots: slots,
   );
+}
+
+/// Ingredients a coach can open on one logged row.
+class FoodLogLineView {
+  const FoodLogLineView({required this.lines, required this.fromSavedMeal, required this.missing});
+
+  final List<MyMealLine> lines;
+
+  /// True when [lines] came from a saved meal with the same name, because
+  /// the entry itself was saved without them.
+  final bool fromSavedMeal;
+
+  /// True when this row is a meal and nothing lists what was in it.
+  final bool missing;
+
+  bool get canExpand => lines.isNotEmpty || missing;
+}
+
+/// Clock time for a logged row, in the viewer's local time. Null when the
+/// entry was saved before a time was kept.
+String? foodLogLoggedAtLabel(DateTime? loggedAt) {
+  if (loggedAt == null) return null;
+  final local = loggedAt.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, "0");
+  final period = local.hour >= 12 ? "PM" : "AM";
+  return "$hour:$minute $period";
+}
+
+/// Lines stored on the entry win. Otherwise a saved meal with the same
+/// name can fill them in. A single food is left alone.
+FoodLogLineView foodLogLineView(
+  FoodLogItem item, {
+  required List<MyMeal> savedMeals,
+  Iterable<NutritionMeal> planMeals = const [],
+}) {
+  if (item.lines.isNotEmpty) {
+    return FoodLogLineView(lines: item.lines, fromSavedMeal: false, missing: false);
+  }
+  final matched = _savedMealLines(item, savedMeals: savedMeals, planMeals: planMeals);
+  if (matched != null) {
+    return FoodLogLineView(lines: matched, fromSavedMeal: true, missing: false);
+  }
+  return FoodLogLineView(lines: const [], fromSavedMeal: false, missing: _isCollapsedMeal(item));
+}
+
+bool _isCollapsedMeal(FoodLogItem item) => item.unit.trim().toLowerCase() == "meal";
+
+List<MyMealLine>? _savedMealLines(
+  FoodLogItem item, {
+  required List<MyMeal> savedMeals,
+  required Iterable<NutritionMeal> planMeals,
+}) {
+  final name = item.name.trim().toLowerCase();
+  if (name.isEmpty) return null;
+  final collapsed = _isCollapsedMeal(item);
+  final serving = item.unit.trim().toLowerCase() == "serving";
+  if (!collapsed && !serving) return null;
+
+  for (final meal in savedMeals) {
+    if (meal.name.trim().toLowerCase() != name || meal.lines.isEmpty) continue;
+    if (!collapsed && meal.lines.length < 2) continue;
+    return meal.lines;
+  }
+  for (final meal in planMeals) {
+    if (meal.name.trim().toLowerCase() != name) continue;
+    final lines = mealLinesFromIngredients(effectiveIngredients(meal));
+    if (lines.isEmpty) continue;
+    if (!collapsed && lines.length < 2) continue;
+    return lines;
+  }
+  return null;
 }
 
 FoodLogTargets? _from(MacroTargets targets) {
