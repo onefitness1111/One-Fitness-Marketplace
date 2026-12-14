@@ -44,6 +44,7 @@ import {
   rollbackInviteSend,
 } from "../_shared/inviteSms.ts";
 import { sendSms, sendSmsDetailed } from "../_shared/sendSms.ts";
+import { smsStatusMovesForward } from "../_shared/smsStatus.mjs";
 import { sendPush } from "../_shared/sendPush.ts";
 import { INVITE_SMS_BODY, smsInviteEnabledFlag } from "../_shared/smsInvite.mjs";
 import { pushStaffForClientMessage } from "../_shared/staffAlert.ts";
@@ -101,8 +102,23 @@ serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
   );
 
-  const record = async (outcome: string) => {
-    await admin.from("chat_auto_reply_sms").update({ outcome }).eq("message_id", messageId);
+  const record = async (outcome: string, smsSid?: string) => {
+    const { error: outcomeError } = await admin.from("chat_auto_reply_sms").update({ outcome }).eq("message_id", messageId);
+    if (outcomeError) console.warn(`chat-auto-reply-sms: outcome not saved: ${outcomeError.message}`);
+    if (smsSid) {
+      // Outcome is already saved. A missing delivery column must not wipe it.
+      const sidWrite = await admin.from("chat_auto_reply_sms").update({ sms_sid: smsSid }).eq("message_id", messageId).is("sms_sid", null);
+      if (sidWrite.error) console.warn(`chat-auto-reply-sms: sid not saved: ${sidWrite.error.message}`);
+      let status = "queued";
+      const { data: log } = await admin.from("sms_log").select("status").eq("sid", smsSid).maybeSingle();
+      const logged = String(log?.status ?? "");
+      if (logged && smsStatusMovesForward(status, logged)) status = logged;
+      const statusWrite = await admin.from("chat_auto_reply_sms").update({
+        sms_status: status,
+        sms_status_at: new Date().toISOString(),
+      }).eq("message_id", messageId).is("sms_status", null);
+      if (statusWrite.error) console.warn(`chat-auto-reply-sms: status not saved: ${statusWrite.error.message}`);
+    }
     console.log(`chat-auto-reply-sms: ${messageId} ${outcome}`);
     return json({ outcome });
   };
@@ -275,6 +291,7 @@ serve(async (req) => {
     }
 
     let sent = 0;
+    let smsSid = "";
     let refused = "no mobile number";
     for (const item of plan.sms) {
       const party = item.toId === recipient?.id ? recipient : await loadParty(admin, item.toId);
@@ -286,11 +303,13 @@ serve(async (req) => {
         refused = "number can't get texts";
         continue;
       }
-      const result = await sendSmsDetailed(to, item.body, { kind: "chat" });
-      if (result.ok) sent += 1;
-      else refused = refusedReason(result.skipped);
+      const result = await sendSmsDetailed(to, item.body, { kind: "chat", messageId });
+      if (result.ok) {
+        sent += 1;
+        if (result.sid) smsSid = result.sid;
+      } else refused = refusedReason(result.skipped);
     }
-    return await record(sent > 0 ? `sent ${sent}` : `skipped: ${refused}`);
+    return await record(sent > 0 ? `sent ${sent}` : `skipped: ${refused}`, sent > 0 && smsSid ? smsSid : undefined);
     };
 
     // Booking by text runs for a client message even outside the 6-hour

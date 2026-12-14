@@ -22,12 +22,7 @@ enum SampleKind {
 /// One sample already converted into the units the rest of the app uses:
 /// counts, kcal, bpm, milliseconds, pounds, percent, or minutes.
 class NormalizedSample {
-  const NormalizedSample({
-    required this.kind,
-    required this.from,
-    required this.to,
-    required this.value,
-  });
+  const NormalizedSample({required this.kind, required this.from, required this.to, required this.value});
 
   final SampleKind kind;
   final DateTime from;
@@ -47,6 +42,10 @@ class HealthDay {
     this.weightLb,
     this.bodyFatPct,
     this.leanMassLb,
+    this.recoveryPct,
+    this.strain,
+    this.sleepPerformancePct,
+    this.fieldSources = const {},
   });
 
   final DateTime day;
@@ -60,6 +59,18 @@ class HealthDay {
   final double? bodyFatPct;
   final double? leanMassLb;
 
+  /// WHOOP recovery, 0 to 100. The phone does not write this.
+  final double? recoveryPct;
+
+  /// WHOOP day strain, 0 to 21. The phone does not write this.
+  final double? strain;
+
+  /// WHOOP sleep performance, 0 to 100. The phone does not write this.
+  final double? sleepPerformancePct;
+
+  /// Column name to writer: apple_health, health_connect, or whoop.
+  final Map<String, String> fieldSources;
+
   bool get hasAny =>
       steps != null ||
       activeKcal != null ||
@@ -69,22 +80,29 @@ class HealthDay {
       hrvMs != null ||
       weightLb != null ||
       bodyFatPct != null ||
-      leanMassLb != null;
+      leanMassLb != null ||
+      recoveryPct != null ||
+      strain != null ||
+      sleepPerformancePct != null;
 
+  /// Phone upsert. Shared columns are sent even when null so the database
+  /// can tell an empty Apple value from a column the phone did not touch.
+  /// Recovery, strain, sleep performance, and field_sources are omitted so
+  /// a phone save does not clear them.
   Map<String, dynamic> toRow(String clientId) => {
-        "client_id": clientId,
-        "day": isoDay(day),
-        "steps": steps,
-        "active_energy_kcal": activeKcal,
-        "resting_heart_rate": restingHr,
-        "heart_rate": heartRate,
-        "sleep_minutes": sleepMinutes,
-        "hrv_ms": hrvMs,
-        "weight_lb": weightLb,
-        "body_fat_pct": bodyFatPct,
-        "lean_mass_lb": leanMassLb,
-        "updated_at": DateTime.now().toUtc().toIso8601String(),
-      };
+    "client_id": clientId,
+    "day": isoDay(day),
+    "steps": steps,
+    "active_energy_kcal": activeKcal,
+    "resting_heart_rate": restingHr,
+    "heart_rate": heartRate,
+    "sleep_minutes": sleepMinutes,
+    "hrv_ms": hrvMs,
+    "weight_lb": weightLb,
+    "body_fat_pct": bodyFatPct,
+    "lean_mass_lb": leanMassLb,
+    "updated_at": DateTime.now().toUtc().toIso8601String(),
+  };
 
   static HealthDay? fromRow(Map<String, dynamic> row) {
     final parsed = DateTime.tryParse("${row["day"]}");
@@ -100,6 +118,10 @@ class HealthDay {
       weightLb: asDouble(row["weight_lb"]),
       bodyFatPct: asDouble(row["body_fat_pct"]),
       leanMassLb: asDouble(row["lean_mass_lb"]),
+      recoveryPct: asDouble(row["recovery_pct"]),
+      strain: asDouble(row["strain"]),
+      sleepPerformancePct: asDouble(row["sleep_performance_pct"]),
+      fieldSources: fieldSourcesFrom(row["field_sources"]),
     );
   }
 }
@@ -111,6 +133,7 @@ class HealthWorkout {
     required this.endedAt,
     required this.activity,
     this.energyKcal,
+    this.source,
   });
 
   final String externalId;
@@ -118,6 +141,7 @@ class HealthWorkout {
   final DateTime endedAt;
   final String activity;
   final double? energyKcal;
+  final String? source;
 
   int get durationMin {
     final minutes = endedAt.difference(startedAt).inMinutes;
@@ -125,16 +149,16 @@ class HealthWorkout {
   }
 
   Map<String, dynamic> toRow(String clientId, String source) => {
-        "client_id": clientId,
-        "external_id": externalId,
-        "started_at": startedAt.toUtc().toIso8601String(),
-        "ended_at": endedAt.toUtc().toIso8601String(),
-        "duration_min": durationMin,
-        "activity": activity,
-        "source": source,
-        if (energyKcal != null) "energy_kcal": energyKcal,
-        "updated_at": DateTime.now().toUtc().toIso8601String(),
-      };
+    "client_id": clientId,
+    "external_id": externalId,
+    "started_at": startedAt.toUtc().toIso8601String(),
+    "ended_at": endedAt.toUtc().toIso8601String(),
+    "duration_min": durationMin,
+    "activity": activity,
+    "source": source,
+    if (energyKcal != null) "energy_kcal": energyKcal,
+    "updated_at": DateTime.now().toUtc().toIso8601String(),
+  };
 
   static HealthWorkout? fromRow(Map<String, dynamic> row) {
     final start = DateTime.tryParse("${row["started_at"]}");
@@ -148,6 +172,7 @@ class HealthWorkout {
       endedAt: end.toLocal(),
       activity: "${row["activity"]}".trim().isEmpty ? "Workout" : "${row["activity"]}".trim(),
       energyKcal: asDouble(row["energy_kcal"]),
+      source: "${row["source"]}".trim().isEmpty ? null : "${row["source"]}".trim(),
     );
   }
 }
@@ -258,6 +283,14 @@ double? asDouble(Object? value) {
   return null;
 }
 
+Map<String, String> fieldSourcesFrom(Object? raw) {
+  if (raw is! Map) return const {};
+  return {
+    for (final entry in raw.entries)
+      if (entry.value != null) entry.key.toString(): entry.value.toString(),
+  };
+}
+
 String formatCount(int value) {
   final negative = value < 0;
   final digits = value.abs().toString();
@@ -363,10 +396,14 @@ String workoutActivityLabel(String raw) {
   final hit = known[key];
   if (hit != null) return hit;
   if (key.isEmpty || key == "OTHER" || key == "UNKNOWN") return "Workout";
-  return key.split("_").where((part) => part.isNotEmpty).map((part) {
-    final lower = part.toLowerCase();
-    return "${lower[0].toUpperCase()}${lower.substring(1)}";
-  }).join(" ");
+  return key
+      .split("_")
+      .where((part) => part.isNotEmpty)
+      .map((part) {
+        final lower = part.toLowerCase();
+        return "${lower[0].toUpperCase()}${lower.substring(1)}";
+      })
+      .join(" ");
 }
 
 String workoutWhen(DateTime started, DateTime now) {
@@ -384,8 +421,8 @@ String syncedLine(DateTime syncedAt, DateTime now, String sourceLabel, Set<Strin
   final when = day == today
       ? "today at $clock"
       : day == today.subtract(const Duration(days: 1))
-          ? "yesterday at $clock"
-          : "${formatShortDate(syncedAt)} at $clock";
+      ? "yesterday at $clock"
+      : "${formatShortDate(syncedAt)} at $clock";
   final extras = <String>[];
   for (final name in deviceNames) {
     final lower = name.toLowerCase();
@@ -393,6 +430,134 @@ String syncedLine(DateTime syncedAt, DateTime now, String sourceLabel, Set<Strin
     if (lower.contains("oura") && !extras.contains("Oura")) extras.add("Oura");
   }
   return "Last synced $when · ${[sourceLabel, ...extras].join(", ")}";
+}
+
+/// Connected line for a WHOOP link. Separate from the phone's synced line.
+String whoopConnectedLine(DateTime? syncedAt, DateTime now) {
+  if (syncedAt == null) return "Connected";
+  final clock = formatClock(syncedAt);
+  final day = dateOnly(syncedAt);
+  final today = dateOnly(now);
+  final when = day == today
+      ? "today at $clock"
+      : day == today.subtract(const Duration(days: 1))
+      ? "yesterday at $clock"
+      : "${formatShortDate(syncedAt)} at $clock";
+  return "Connected · Last synced $when";
+}
+
+String coachSourceLabel(String source, List<HealthDay> days) {
+  final base = switch (source) {
+    "health_connect" => "Health Connect",
+    "whoop" => "WHOOP",
+    _ => "Apple Health",
+  };
+  final whoop = days.any((day) => day.recoveryPct != null || day.strain != null || day.sleepPerformancePct != null);
+  if (base != "WHOOP" && whoop) return "$base, WHOOP";
+  return base;
+}
+
+/// Shown before WHOOP sign-in. The sheet repeats it, then the dialog does.
+const String kWhoopNotice =
+    "WHOOP will share recovery, day strain, sleep, heart rate, heart rate variability, "
+    "workouts, steps, and weight with ONE Fitness. Read only. Nothing is written back to WHOOP. "
+    "Your coach sees these stats only if you turn sharing on.";
+
+String whoopErrorMessage(String? reason) {
+  switch (reason) {
+    case "denied":
+      return "WHOOP sign-in was cancelled.";
+    case "state":
+      return "That WHOOP sign-in expired. Try again.";
+    case "reconnect":
+      return "WHOOP needs to be connected again.";
+    default:
+      return "WHOOP didn't connect. Try again.";
+  }
+}
+
+int? _preferPhoneInt(int? phone, int? server) => phone ?? server;
+
+double? _preferPhoneDouble(double? phone, double? server) => phone ?? server;
+
+HealthDay _overlayDay(HealthDay? phone, HealthDay server) {
+  if (phone == null) return server;
+  return HealthDay(
+    day: phone.day,
+    steps: _preferPhoneInt(phone.steps, server.steps),
+    activeKcal: _preferPhoneDouble(phone.activeKcal, server.activeKcal),
+    restingHr: _preferPhoneInt(phone.restingHr, server.restingHr),
+    heartRate: _preferPhoneInt(phone.heartRate, server.heartRate),
+    sleepMinutes: _preferPhoneInt(phone.sleepMinutes, server.sleepMinutes),
+    hrvMs: _preferPhoneDouble(phone.hrvMs, server.hrvMs),
+    weightLb: _preferPhoneDouble(phone.weightLb, server.weightLb),
+    bodyFatPct: _preferPhoneDouble(phone.bodyFatPct, server.bodyFatPct),
+    leanMassLb: _preferPhoneDouble(phone.leanMassLb, server.leanMassLb),
+    recoveryPct: server.recoveryPct ?? phone.recoveryPct,
+    strain: server.strain ?? phone.strain,
+    sleepPerformancePct: server.sleepPerformancePct ?? phone.sleepPerformancePct,
+    fieldSources: server.fieldSources.isEmpty ? phone.fieldSources : server.fieldSources,
+  );
+}
+
+bool workoutsOverlapDisplay(HealthWorkout left, HealthWorkout right) {
+  if (left.externalId.isNotEmpty && left.externalId == right.externalId) return true;
+  final slack = const Duration(minutes: 10);
+  if (left.startedAt.difference(right.startedAt).abs() <= slack) return true;
+  return left.startedAt.isBefore(right.endedAt) && right.startedAt.isBefore(left.endedAt);
+}
+
+/// Phone numbers stay on screen. Server rows fill gaps and add recovery,
+/// strain, and sleep performance. A WHOOP-only client passes a null phone
+/// reading and gets the server values.
+HealthReading? overlayHealthReading({
+  HealthReading? phone,
+  List<HealthDay> serverDays = const [],
+  List<HealthWorkout> serverWorkouts = const [],
+  DateTime? whoopSyncedAt,
+}) {
+  if (serverDays.isEmpty && serverWorkouts.isEmpty) return phone;
+  final byDay = <DateTime, HealthDay>{};
+  for (final day in serverDays) {
+    byDay[dateOnly(day.day)] = day;
+  }
+  final days = <HealthDay>[];
+  final seen = <DateTime>{};
+  for (final day in phone?.days ?? const <HealthDay>[]) {
+    final key = dateOnly(day.day);
+    seen.add(key);
+    final server = byDay[key];
+    final merged = server == null ? day : _overlayDay(day, server);
+    if (merged.hasAny) days.add(merged);
+  }
+  for (final entry in byDay.entries) {
+    if (seen.contains(entry.key)) continue;
+    if (entry.value.hasAny) days.add(entry.value);
+  }
+  days.sort((a, b) => a.day.compareTo(b.day));
+
+  final workouts = <HealthWorkout>[...?phone?.workouts];
+  for (final workout in serverWorkouts) {
+    final covered = workouts.any((kept) => workoutsOverlapDisplay(kept, workout));
+    if (!covered) workouts.add(workout);
+  }
+  workouts.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+
+  if (phone == null && days.isEmpty && workouts.isEmpty) return null;
+  final whoopBits = days.any((day) => day.recoveryPct != null || day.strain != null || day.sleepPerformancePct != null);
+  final sourceLabel = phone == null
+      ? "WHOOP"
+      : whoopBits && !phone.sourceLabel.contains("WHOOP")
+      ? "${phone.sourceLabel}, WHOOP"
+      : phone.sourceLabel;
+  return HealthReading(
+    days: days,
+    workouts: workouts,
+    syncedAt: phone?.syncedAt ?? whoopSyncedAt ?? DateTime.now(),
+    sourceId: phone?.sourceId ?? "whoop",
+    sourceLabel: sourceLabel,
+    deviceNames: phone?.deviceNames ?? const {},
+  );
 }
 
 /// The only name that belongs in the share sentence. Callers pass the coach
@@ -410,16 +575,19 @@ List<ConnectOption> connectOptions(HealthPlatform platform) {
         ConnectOption(
           id: "apple_health",
           title: "Apple Health",
-          body: "On iPhone, this is the connection. It reads steps, active energy, heart rate, "
+          body:
+              "On iPhone, this is the connection. It reads steps, active energy, heart rate, "
               "resting heart rate, heart rate variability, sleep, workouts, weight, body fat, and lean mass "
               "from the Health app after you agree. Read only. Nothing is written back. "
               "Apple Watch and Oura show up here once they save into Apple Health.",
           actionLabel: "Continue with Apple Health",
         ),
+        ConnectOption(id: "whoop", title: "WHOOP", body: kWhoopNotice, actionLabel: "Connect WHOOP"),
         ConnectOption(
           id: "apple_watch",
           title: "Apple Watch",
-          body: "Watch data comes in through Apple Health. Connect Health, then wear your watch. "
+          body:
+              "Watch data comes in through Apple Health. Connect Health, then wear your watch. "
               "There is no separate Watch login.",
         ),
         ConnectOption(
@@ -430,7 +598,8 @@ List<ConnectOption> connectOptions(HealthPlatform platform) {
         ConnectOption(
           id: "fitbit",
           title: "Fitbit",
-          body: "On iPhone, Fitbit does not come through Apple Health. A direct Fitbit sign-in needs a "
+          body:
+              "On iPhone, Fitbit does not come through Apple Health. A direct Fitbit sign-in needs a "
               "Fitbit developer account this app does not have yet.",
           comingSoon: true,
         ),
@@ -440,16 +609,19 @@ List<ConnectOption> connectOptions(HealthPlatform platform) {
         ConnectOption(
           id: "health_connect",
           title: "Health Connect",
-          body: "On Android, this is the connection. It reads steps, active energy, heart rate, "
+          body:
+              "On Android, this is the connection. It reads steps, active energy, heart rate, "
               "resting heart rate, heart rate variability, sleep, workouts, weight, body fat, and lean mass "
               "from apps that sync to Health Connect, after you agree. Read only. Nothing is written back. "
               "Android may also ask to read older history so the 90-day charts have something to show.",
           actionLabel: "Continue with Health Connect",
         ),
+        ConnectOption(id: "whoop", title: "WHOOP", body: kWhoopNotice, actionLabel: "Connect WHOOP"),
         ConnectOption(
           id: "fitbit",
           title: "Fitbit",
-          body: "Included with Health Connect when Fitbit is already linked there. No separate Fitbit sign-in in this app.",
+          body:
+              "Included with Health Connect when Fitbit is already linked there. No separate Fitbit sign-in in this app.",
         ),
         ConnectOption(
           id: "oura",
@@ -477,17 +649,22 @@ bool healthStorageUnavailable(Object error) {
       return true;
     }
     final message = error.message.toLowerCase();
-    final namesHealth = message.contains("health_connections") ||
+    final namesHealth =
+        message.contains("health_connections") ||
         message.contains("health_daily_stats") ||
         message.contains("health_workouts");
     if (namesHealth &&
-        (message.contains("does not exist") || message.contains("schema cache") || message.contains("could not find"))) {
+        (message.contains("does not exist") ||
+            message.contains("schema cache") ||
+            message.contains("could not find"))) {
       return true;
     }
   }
   final text = error.toString().toLowerCase();
-  final namesHealth = text.contains("health_connections") || text.contains("health_daily_stats") || text.contains("health_workouts");
-  return namesHealth && (text.contains("does not exist") || text.contains("schema cache") || text.contains("could not find"));
+  final namesHealth =
+      text.contains("health_connections") || text.contains("health_daily_stats") || text.contains("health_workouts");
+  return namesHealth &&
+      (text.contains("does not exist") || text.contains("schema cache") || text.contains("could not find"));
 }
 
 HealthPersistOutcome persistOutcome({Object? error, required bool requestedShare, bool localOnly = false}) {
@@ -497,17 +674,10 @@ HealthPersistOutcome persistOutcome({Object? error, required bool requestedShare
   if (error == null) {
     return HealthPersistOutcome(saved: true, storageUnavailable: false, shareApplied: requestedShare);
   }
-  return HealthPersistOutcome(
-    saved: false,
-    storageUnavailable: healthStorageUnavailable(error),
-    shareApplied: false,
-  );
+  return HealthPersistOutcome(saved: false, storageUnavailable: healthStorageUnavailable(error), shareApplied: false);
 }
 
-String healthSaveNote({
-  required HealthPersistOutcome outcome,
-  required String coachName,
-}) {
+String healthSaveNote({required HealthPersistOutcome outcome, required String coachName}) {
   final name = coachName.trim().isEmpty ? "your coach" : coachName.trim();
   if (outcome.localOnly) {
     return "These stay on this phone.";
@@ -524,11 +694,7 @@ String healthSaveNote({
 
 /// The coach section is hidden unless the client has turned sharing on and
 /// the tables answered. A missing table and a refused read both hide it.
-bool coachShouldShowHealth({
-  required bool shareWithCoach,
-  required bool storageUnavailable,
-  required bool hasAnyStat,
-}) {
+bool coachShouldShowHealth({required bool shareWithCoach, required bool storageUnavailable, required bool hasAnyStat}) {
   if (storageUnavailable || !shareWithCoach || !hasAnyStat) return false;
   return true;
 }
@@ -609,7 +775,8 @@ HealthReading aggregateHealth({
 /// Sleep is attributed to the morning it ended. Other samples use the day
 /// they started, which is how step and calorie buckets are stored.
 DateTime _bucketDay(NormalizedSample sample) {
-  final sleep = sample.kind == SampleKind.sleepStage ||
+  final sleep =
+      sample.kind == SampleKind.sleepStage ||
       sample.kind == SampleKind.sleepUnspecified ||
       sample.kind == SampleKind.sleepSession;
   if (!sleep) return dateOnly(sample.from);
@@ -651,24 +818,20 @@ class _DayBucket {
   }
 
   HealthDay toDay() => HealthDay(
-        day: day,
-        steps: steps,
-        activeKcal: active,
-        restingHr: resting,
-        heartRate: hr,
-        sleepMinutes: sleepMinutes,
-        hrvMs: hrvCount == 0 ? null : hrvSum / hrvCount,
-        weightLb: weight,
-        bodyFatPct: fat,
-        leanMassLb: lean,
-      );
+    day: day,
+    steps: steps,
+    activeKcal: active,
+    restingHr: resting,
+    heartRate: hr,
+    sleepMinutes: sleepMinutes,
+    hrvMs: hrvCount == 0 ? null : hrvSum / hrvCount,
+    weightLb: weight,
+    bodyFatPct: fat,
+    leanMassLb: lean,
+  );
 }
 
-List<HealthFlag> healthFlags({
-  required List<HealthDay> days,
-  required DateTime today,
-  double? weightGoalLb,
-}) {
+List<HealthFlag> healthFlags({required List<HealthDay> days, required DateTime today, double? weightGoalLb}) {
   final flags = <HealthFlag>[];
   final sleep = _sleepFlag(days, dateOnly(today));
   if (sleep != null) flags.add(sleep);
@@ -786,9 +949,7 @@ List<double?> chartSeries({
     values[when] = value;
   }
   if (values.length < 2) return const [];
-  return [
-    for (var i = 0; i < rangeDays; i++) values[start.add(Duration(days: i))],
-  ];
+  return [for (var i = 0; i < rangeDays; i++) values[start.add(Duration(days: i))]];
 }
 
 List<HealthTrendLine> healthTrendLines({
@@ -808,18 +969,19 @@ List<HealthTrendLine> healthTrendLines({
   }
   final fat = _span(days, today, rangeDays, (day) => day.bodyFatPct);
   if (fat != null) {
-    lines.add(HealthTrendLine(label: "Body fat", value: "${formatNumber(fat.end)}%", delta: _delta(fat, rangeDays, "pts")));
+    lines.add(
+      HealthTrendLine(label: "Body fat", value: "${formatNumber(fat.end)}%", delta: _delta(fat, rangeDays, "pts")),
+    );
   }
   final lean = _span(days, today, rangeDays, (day) => day.leanMassLb);
   if (lean != null) {
-    lines.add(HealthTrendLine(label: "Lean mass", value: "${formatNumber(lean.end)} lb", delta: _delta(lean, rangeDays, "lb")));
+    lines.add(
+      HealthTrendLine(label: "Lean mass", value: "${formatNumber(lean.end)} lb", delta: _delta(lean, rangeDays, "lb")),
+    );
   }
   final todaySteps = _stepsOn(days, today);
   if (todaySteps != null) {
-    lines.add(HealthTrendLine(
-      label: "Steps",
-      value: "${formatCount(todaySteps)} of ${formatCount(stepGoal)} today",
-    ));
+    lines.add(HealthTrendLine(label: "Steps", value: "${formatCount(todaySteps)} of ${formatCount(stepGoal)} today"));
   }
   return lines;
 }

@@ -8,9 +8,10 @@ export "address_utils.dart" show AddressParts;
 /// Finding the client's nearest gym, and how far away it is.
 ///
 /// Location is only ever read when the client asks for it — there's no
-/// background tracking and nothing is stored or sent anywhere. The position
-/// is used on the device to sort the gym's locations by distance and then
-/// discarded.
+/// background tracking. [sortByDistance] uses the position on the device
+/// and then discards it. [devicePoint] is that same read, for a caller
+/// that needs the point itself. A caller that sends the point does so for
+/// that one request and does not store it.
 ///
 /// Each location's coordinates are resolved once by geocoding its address
 /// and cached on the settings row, so the distance itself needs no network.
@@ -95,6 +96,39 @@ class NearestResult {
 
   bool get ok => error == null && sorted.isNotEmpty;
   LocationDistance? get nearest => sorted.isEmpty ? null : sorted.first;
+}
+
+/// The phone's position when location is on and the client allows it.
+///
+/// Same permission check as [sortByDistance] and the session-places origin:
+/// ask once when the choice hasn't been made, and don't ask again after a
+/// permanent refusal. There is no extra explanation before the system
+/// prompt. Returns null when location is off, refused, or the fix fails,
+/// so a caller can fall back instead of showing an error.
+///
+/// [timeLimit] stops a stalled fix from holding the caller. The session
+/// origin leaves it unset. The restaurant search passes a short limit so
+/// a stalled fix falls back to the saved home point.
+Future<({double lat, double lng})?> devicePoint({Duration? timeLimit}) async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) {
+      return null;
+    }
+    final pos = await Geolocator.getCurrentPosition(
+      locationSettings: LocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: timeLimit,
+      ),
+    );
+    return (lat: pos.latitude, lng: pos.longitude);
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Asks for permission if it hasn't been granted, reads the position once,

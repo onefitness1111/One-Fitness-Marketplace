@@ -15,6 +15,7 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/nutrition_library_entry.dart";
 import "../../../data/models/nutrition_plan.dart";
 import "../../../data/providers/platform_settings_provider.dart";
+import "../../../data/providers/program_build.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "calorie_budget_panel.dart";
 import "meal_picker_sheet.dart";
@@ -65,8 +66,6 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
   late final _extraGroceryItems = TextEditingController(text: widget.existing?.extraGroceryItems ?? "");
   late List<NutritionAttachment> _attachments = [...(widget.existing?.attachments ?? [])];
   String _budgetDayType = "training";
-  bool _generatingDraft = false;
-  bool _regeneratingDraft = false;
   bool _saving = false;
   late final bool _nutritionWasBuilt = nutritionPlanIsBuilt(widget.existing);
   bool _announcedNutrition = false;
@@ -163,17 +162,6 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
     ref.read(trainerClientRecordsProvider.notifier).update(clientId, (r) => r.copyWith(nutrition: plan));
   }
 
-  void _showAlert(String message) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        content: Text(message),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text("OK"))],
-      ),
-    );
-  }
-
   Future<bool> _confirm(String message) async {
     final result = await showDialog<bool>(
       context: context,
@@ -189,36 +177,10 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
     return result ?? false;
   }
 
-  // The AI generate/regenerate edge functions write straight to
-  // client_records server-side (service-role), so nothing here reflects the
-  // result until real data is explicitly refetched — otherwise a successful
-  // generation looks like nothing happened, and a second click reports
-  // "already exists" against a draft the coach can't see yet.
-  Future<void> _refreshClient() async {
+  void _generateNutritionDraft() {
     final id = widget.clientId;
     if (id == null) return;
-    try {
-      final fresh = await SupabaseService.loadClientRecord(id);
-      ref.read(trainerClientRecordsProvider.notifier).update(id, (_) => fresh);
-    } catch (_) {
-      // Keep whatever's already showing on failure.
-    }
-  }
-
-  Future<void> _generateNutritionDraft() async {
-    setState(() => _generatingDraft = true);
-    try {
-      final res = await SupabaseService.generateAiNutritionProgram(widget.clientId!);
-      if (res["ok"] == false) {
-        _showAlert(res["reason"] == "nutrition-intake-incomplete"
-            ? "The Nutrition Intake isn't marked complete yet."
-            : "A draft already exists for this client.");
-      }
-    } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _generatingDraft = false);
+    ref.read(programBuildProvider.notifier).start(clientId: id, kind: "nutrition");
   }
 
   Future<void> _regenerateNutritionDraft() async {
@@ -226,14 +188,13 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
       "Draft fresh targets from this client's current Nutrition Intake answers? This creates a new draft to review — nothing on this page changes until you apply it.",
     );
     if (!ok) return;
-    setState(() => _regeneratingDraft = true);
-    try {
-      await SupabaseService.generateAiNutritionProgram(widget.clientId!, forceRegenerate: true);
-    } catch (e) {
-      _showAlert(e.toString().replaceFirst("Exception: ", ""));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _regeneratingDraft = false);
+    final id = widget.clientId;
+    if (id == null) return;
+    ref.read(programBuildProvider.notifier).start(
+          clientId: id,
+          kind: "nutrition",
+          forceRegenerate: true,
+        );
   }
 
   Future<void> _applyNutritionDraft(NutritionProgramEntry draft) async {
@@ -378,6 +339,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
         .where((p) => p.source == "ai" && p.status == "draft")
         .toList();
     final hasAnyAiNutrition = (record?.savedNutritionPrograms ?? const <NutritionProgramEntry>[]).any((p) => p.source == "ai");
+    final building = clientId != null && ref.watch(programBuildProvider)[clientId]?.running == true;
     final refAnswers = record?.intake["nutritional"]?.answers;
     final refItems = refAnswers == null
         ? const <(String, String)>[]
@@ -467,11 +429,11 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                   if (isOwner)
                     BtnGold(
                       full: true,
-                      onPressed: (_generatingDraft || _regeneratingDraft)
+                      onPressed: building
                           ? null
                           : (hasAnyAiNutrition ? _regenerateNutritionDraft : _generateNutritionDraft),
-                      child: Text(_generatingDraft || _regeneratingDraft
-                          ? "Generating…"
+                      child: Text(building
+                          ? programBuildButtonLabel
                           : hasAnyAiNutrition
                               ? "Regenerate targets"
                               : "Draft nutrition targets"),
@@ -530,8 +492,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                         const SizedBox(width: 6),
                         Expanded(
                           child: BtnGhost(
-                            onPressed: _regeneratingDraft ? null : _regenerateNutritionDraft,
-                            child: Text(_regeneratingDraft ? "Regenerating…" : "Regenerate"),
+                            onPressed: building ? null : _regenerateNutritionDraft,
+                            child: Text(building ? programBuildButtonLabel : "Regenerate"),
                           ),
                         ),
                       ],

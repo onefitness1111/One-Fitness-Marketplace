@@ -78,9 +78,10 @@ serve(async (req) => {
 
     await enforceRateLimit(admin, userId, "sms");
 
-    // Same sender as every other text: 10 digits on file become +1 E.164,
-    // StatusCallback is set when TWILIO_STATUS_CALLBACK_URL is https, and
-    // the result is written to sms_log. Consent was already checked above.
+    // Same sender as every other text: 10 digits on file become +1 E.164.
+    // StatusCallback is set when SMS_STATUS_CALLBACK_ENABLED is on (the
+    // twilio-status function URL), or when TWILIO_STATUS_CALLBACK_URL is
+    // https. The result is written to sms_log. Consent was already checked above.
     // sms_phone_status still runs inside the sender and is not changed here.
     const result = await sendSmsDetailed(member.phone, text, { kind: "staff" });
     if (!result.ok) {

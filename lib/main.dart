@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "core/auth/web_launch.dart";
+import "core/health/whoop_link.dart";
 import "core/startup/launch_timing.dart";
 import "core/chat/unread_chat.dart";
 import "core/live_log/live_log_store.dart";
@@ -229,6 +230,10 @@ class _RootGateState extends ConsumerState<_RootGate> {
   }
 
   void _handleDeepLink(Uri uri) {
+    if (uri.scheme == "onefitness" && uri.host == "whoop") {
+      WhoopReturns.handle(uri);
+      return;
+    }
     if (uri.scheme == "onefitness" && uri.host == "reset-password") {
       unawaited(() async {
         try {
@@ -292,10 +297,12 @@ class _RootGateState extends ConsumerState<_RootGate> {
       final messenger = scaffoldMessengerKey.currentState;
       if (messenger == null) return;
       if (stripeParam == "success") {
-        messenger.showSnackBar(const SnackBar(
-          content: Text("Payment received — your membership will update shortly."),
-          duration: Duration(seconds: 6),
-        ));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text("Payment received — your membership will update shortly."),
+            duration: Duration(seconds: 6),
+          ),
+        );
       } else if (stripeParam == "cancel") {
         messenger.showSnackBar(const SnackBar(content: Text("Checkout was cancelled — nothing was charged.")));
       }
@@ -323,10 +330,7 @@ class _RootGateState extends ConsumerState<_RootGate> {
     final bootstrap = ref.watch(supabaseBootstrapProvider);
 
     return bootstrap.when(
-      loading: () => Scaffold(
-        backgroundColor: AppColors.bg,
-        body: const AppLoading(),
-      ),
+      loading: () => Scaffold(backgroundColor: AppColors.bg, body: const AppLoading()),
       error: (err, st) {
         // fall back to mock/signed-out state rather than block the app
         _schedulePortalRoute();
@@ -380,7 +384,9 @@ class _RootContent extends ConsumerWidget {
 
     final staffSignedIn = role == "trainer" && trainerAuth != null;
     final showHeader = !((role == "client" && (clientSignedIn || clientSigningUp)) || staffSignedIn);
-    final body = role == "trainer" ? (trainerAuth == null ? const TrainerAuthScreen() : const TrainerShell()) : (clientSignedIn ? const ClientShell() : const ClientAuthScreen());
+    final body = role == "trainer"
+        ? (trainerAuth == null ? const TrainerAuthScreen() : const TrainerShell())
+        : (clientSignedIn ? const ClientShell() : const ClientAuthScreen());
 
     if (!showHeader) return body;
     return Scaffold(

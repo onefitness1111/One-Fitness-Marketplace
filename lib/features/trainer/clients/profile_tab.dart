@@ -23,6 +23,7 @@ import "../../../data/models/client_info.dart";
 import "../../../data/models/intake_schema.dart";
 import "../../../data/models/membership_plan.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/program_build.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../data/providers/coach_permissions_provider.dart";
 import "../../client/drawer_screens/payment_details_section.dart";
@@ -190,6 +191,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   List<Widget> _programRefreshBanners(WidgetRef ref, Map<String, String> flags) {
     if (flags.isEmpty) return const [];
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
     final kinds = flags.keys.toList()..sort();
     return [
       for (final kind in kinds)
@@ -220,8 +222,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   const SizedBox(height: 10),
                   BtnGold(
                     full: true,
-                    onPressed: () => widget.onRequestProgram!(kind),
-                    child: Text(rebuildProgramLabel(kind)),
+                    onPressed: building ? null : () => widget.onRequestProgram!(kind),
+                    child: Text(building ? programBuildButtonLabel : rebuildProgramLabel(kind)),
                   ),
                 ],
               ],

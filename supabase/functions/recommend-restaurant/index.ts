@@ -1,6 +1,11 @@
 // Looks up a restaurant by the name it has on Google Maps, then suggests
 // items for that meal (breakfast, lunch, dinner, snacks, or smoothies)
 // that fit the calorie and macro budget the phone sends.
+//
+// When the phone sends where the client is, the search is biased toward
+// that point and the matches come back nearest first, each with a
+// distance in miles. That point is used for the one search and is not
+// logged or stored. With no point, the search is the same as before.
 // Snack slots ask for snack-sized items, sides, and smoothies.
 // Dishes over the caps are dropped. The rest are ordered by how close
 // they land to the meal's protein target. Lower protein stays in the list.
@@ -30,26 +35,34 @@ import {
   suggestionSystem,
   suggestionUser,
 } from "./menu.mjs";
+import {
+  placesFieldMask,
+  placesSearchBody,
+  publicPlaces,
+  searchOrigin,
+  withMiles,
+} from "./places.mjs";
 
-type Place = { id: string; name: string; address: string };
+type Place = { id: string; name: string; address: string; miles?: number };
 
-async function searchPlaces(query: string): Promise<Place[]> {
+async function searchPlaces(
+  query: string,
+  origin: { lat: number; lng: number } | null,
+): Promise<Place[]> {
   const key = (Deno.env.get("GOOGLE_MAPS_API_KEY") ?? "").trim();
   if (!key) {
     throw new Error("Restaurant search isn't set up yet.");
   }
+  // The request body holds the client's point only inside locationBias.
+  // Log the status, never the body.
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": key,
-      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress",
+      "X-Goog-FieldMask": placesFieldMask(origin),
     },
-    body: JSON.stringify({
-      textQuery: query,
-      includedType: "restaurant",
-      pageSize: 5,
-    }),
+    body: JSON.stringify(placesSearchBody(query, origin)),
   });
   if (!res.ok) {
     console.error("places status", res.status);
@@ -57,11 +70,19 @@ async function searchPlaces(query: string): Promise<Place[]> {
   }
   const data = await res.json();
   const places = Array.isArray(data.places) ? data.places : [];
-  return places.map((p: { id?: string; displayName?: { text?: string }; formattedAddress?: string }) => ({
+  const raw = places.map((p: {
+    id?: string;
+    displayName?: { text?: string };
+    formattedAddress?: string;
+    location?: { latitude?: number; longitude?: number };
+  }) => ({
     id: String(p.id ?? ""),
     name: scrub(p.displayName?.text, 80),
     address: scrub(p.formattedAddress, 120),
-  })).filter((p: Place) => p.name);
+    lat: p.location?.latitude,
+    lng: p.location?.longitude,
+  })).filter((p: { name: string }) => p.name);
+  return publicPlaces(withMiles(raw, origin)) as Place[];
 }
 
 async function suggestItems(place: Place, slot: string, body: Record<string, unknown>) {
@@ -109,7 +130,8 @@ serve(async (req) => {
 
     const query = scrub(body.query, 80);
     if (query.length < 2) throw new Error("Type the restaurant's name.");
-    const places = await searchPlaces(query);
+    // Invalid coordinates are ignored. The point is not written to a log or a table.
+    const places = await searchPlaces(query, searchOrigin(body.lat, body.lng));
     if (places.length === 0) {
       return json({ ok: true, places: [], items: [] });
     }

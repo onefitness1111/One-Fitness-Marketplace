@@ -1,14 +1,16 @@
 // Drafts calorie and macro targets. Proposed replacement — not deployed
 // until you deploy this function.
 //
-// The only behavior change from the live function: only the owner can start
-// it. A client finishing an intake form, and a coach, are refused. Coaches
-// can still approve a draft that already exists. The draft shape written
+// Only the owner can start it. A client finishing an intake form, and a
+// coach, are refused. Coaches can still approve a draft that already
+// exists. A second build for the same client is refused, and success is
+// returned only after the draft is read back. The draft shape written
 // into client_records is unchanged.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildAttachmentBlocks } from "../_shared/intakeAttachments.ts";
 import { intakeForAi } from "../_shared/currentIntake.mjs";
+import { claimProgramBuild, releaseProgramBuild, saveProgramDraft } from "../_shared/programBuild.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -62,8 +64,14 @@ const NUTRITION_SCHEMA = {
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
 
+  let clientId = "";
+  let buildToken: string | null = null;
+  let admin: ReturnType<typeof createClient> | null = null;
+
   try {
-    const { clientId, forceRegenerate } = await req.json();
+    const body = await req.json();
+    clientId = body.clientId;
+    const forceRegenerate = body.forceRegenerate;
     if (!clientId) throw new Error("clientId is required");
 
     const authedClient = createClient(
@@ -74,7 +82,7 @@ serve(async (req) => {
     const { data: { user }, error: userErr } = await authedClient.auth.getUser();
     if (userErr || !user) throw new Error("Not signed in.");
 
-    const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
     const { data: callerProfile } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
     if (callerProfile?.role !== "owner") {
       throw new Error("Only the owner can generate a program.");
@@ -101,6 +109,14 @@ serve(async (req) => {
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
       });
     }
+
+    const token = await claimProgramBuild(admin, clientId, "nutrition");
+    if (!token) {
+      return new Response(JSON.stringify({ ok: false, reason: "already-building" }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+    buildToken = token;
 
     const extraContext: string[] = [];
     if (intake.personalTraining?.completed) {
@@ -244,14 +260,8 @@ serve(async (req) => {
       guidelines,
     };
 
-    const nextPrograms = forceRegenerate
-      // deno-lint-ignore no-explicit-any
-      ? [...savedNutritionPrograms.filter((p: any) => !(p.type === "nutrition" && p.source === "ai" && p.status === "draft")), entry]
-      : [...savedNutritionPrograms, entry];
-
-    const { error: upsertErr } = await admin.from("client_records")
-      .upsert({ profile_id: clientId, data: { ...record, savedNutritionPrograms: nextPrograms } });
-    if (upsertErr) throw upsertErr;
+    const saved = await saveProgramDraft(admin, clientId, "nutrition", entry);
+    if (!saved) throw new Error("The program didn't save. Please try again.");
 
     return new Response(JSON.stringify({ ok: true, programId: entry.id }), {
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -263,5 +273,7 @@ serve(async (req) => {
       status: 400,
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
     });
+  } finally {
+    if (admin && buildToken) await releaseProgramBuild(admin, clientId, buildToken);
   }
 });

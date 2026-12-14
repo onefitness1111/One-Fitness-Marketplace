@@ -17,10 +17,10 @@ import "../../../core/chat/coach_thread_scope.dart";
 import "../../../core/chat/owner_inbox.dart";
 import "../../../core/widgets/owner_chat_list.dart";
 import "../../../core/utils/chat_channels.dart";
-import "../../../core/utils/sms_outcome.dart";
+import "../../../core/utils/sms_delivery.dart";
 import "../../../data/providers/coach_permissions_provider.dart";
 import "../../../core/widgets/chat_gate.dart";
-import "../../../core/widgets/message_reactions.dart";
+import "coach_message_bubble.dart";
 import "../../../core/utils/coach_names.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/notification_triggers.dart";
@@ -113,10 +113,15 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   String? _messageSyncKey;
   void Function()? _surfaceReload;
 
-  /// Text outcomes for messages staff chose to also text (message id ->
-  /// outcome), so the sender sees when and why a text was skipped.
-  final Map<String, String> _smsOutcomes = {};
-  final Set<String> _smsOutcomesAsked = {};
+  /// Text outcomes for messages staff chose to also text, so the sender
+  /// sees when a text was skipped and, on the latest outgoing text, whether
+  /// the carrier delivered it.
+  final Map<String, ChatSmsRow> _smsRows = {};
+  final Set<String> _smsAsked = {};
+  List<String> _openSmsIds = const [];
+  String? _smsTail;
+  bool _smsRefreshQueued = false;
+  Timer? _smsPoll;
 
   /// Owner list: which coach's threads are showing, and the open thread.
   String _ownerFilter = kOwnerFilterAll;
@@ -324,8 +329,24 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         });
   }
 
+  /// Asks again while a 1:1 thread is on screen. The list, squad chat, and
+  /// staff chat do not poll. A repeating timer is not started until a
+  /// thread is open, so the rest of the shell can settle.
+  void _syncSmsPoll() {
+    if (_view != _ChatView.thread) {
+      _smsPoll?.cancel();
+      _smsPoll = null;
+      return;
+    }
+    _smsPoll ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted || _view != _ChatView.thread || _openSmsIds.isEmpty) return;
+      unawaited(_refreshSmsOutcomes(List<String>.from(_openSmsIds), force: true));
+    });
+  }
+
   @override
   void dispose() {
+    _smsPoll?.cancel();
     final reload = _surfaceReload;
     if (reload != null) unregisterMessageSurface(reload);
     OpenChatThread.shellKey = null;
@@ -659,6 +680,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _syncSmsPoll();
     ref.listen<String?>(pendingTeamChatProvider, (previous, next) {
       if (next == null) return;
       final key = next;
@@ -1011,26 +1033,50 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   }
 
   Future<void> _refreshSmsOutcomes(List<String> ids, {bool force = false}) async {
-    final ask = force ? ids : ids.where((id) => !_smsOutcomesAsked.contains(id)).toList();
+    final ask = force ? ids : ids.where((id) => !_smsAsked.contains(id)).toList();
     if (ask.isEmpty) return;
-    _smsOutcomesAsked.addAll(ask);
+    if (!force) _smsAsked.addAll(ask);
     final found = await SupabaseService.loadSmsOutcomes(ask);
     if (!mounted || found.isEmpty) return;
-    setState(() => _smsOutcomes.addAll(found));
+    var changed = false;
+    for (final entry in found.entries) {
+      final prev = _smsRows[entry.key];
+      if (prev == null || prev.outcome != entry.value.outcome || prev.smsStatus != entry.value.smsStatus) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    setState(() => _smsRows.addAll(found));
   }
 
   List<Widget> _buildBubbleList(List<CommMessage> thread, String clientId) {
-    final texted = [
+    final latestId = latestOneToOneOutgoingId(thread, pendingIds: _pendingIds);
+    final texted = <String>[
       for (final c in thread)
         if (c.who == "trainer" &&
             !_pendingIds.contains(c.id) &&
             c.channel != null &&
-            decodeChannels(c.channel!).contains(ChatChannel.sms) &&
-            !_smsOutcomesAsked.contains(c.id))
+            decodeChannels(c.channel!).contains(ChatChannel.sms))
           c.id,
     ];
-    if (texted.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshSmsOutcomes(texted));
+    _openSmsIds = texted;
+    final tail = thread.isEmpty ? null : thread.last.id;
+    final tailChanged = tail != _smsTail;
+    if (texted.isNotEmpty && (tailChanged || texted.any((id) => !_smsAsked.contains(id)))) {
+      final ids = List<String>.from(texted);
+      final force = tailChanged && _smsTail != null;
+      _smsTail = tail;
+      if (!_smsRefreshQueued) {
+        _smsRefreshQueued = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _smsRefreshQueued = false;
+          if (!mounted) return;
+          unawaited(_refreshSmsOutcomes(ids, force: force));
+        });
+      }
+    } else if (tailChanged) {
+      _smsTail = tail;
     }
     final items = <Widget>[];
     DateTime? lastDay;
@@ -1040,10 +1086,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         items.add(_DaySeparator(label: _dayLabel(day)));
         lastDay = day;
       }
-      items.add(_Bubble(
+      final row = _smsRows[c.id];
+      items.add(CoachMessageBubble(
         message: c,
         isPending: _pendingIds.contains(c.id),
-        smsNotice: c.who == "trainer" ? smsOutcomeNotice(_smsOutcomes[c.id]) : null,
+        smsNotice: coachSmsFootnote(
+          message: c,
+          latestOutgoingId: latestId,
+          outcome: row?.outcome,
+          smsStatus: row?.smsStatus,
+        ),
         onReact: _pendingIds.contains(c.id)
             ? null
             : (reaction) => _react(clientId: clientId, message: c, reaction: reaction),
@@ -1060,12 +1112,6 @@ String _dayLabel(DateTime day) {
   if (day == today) return "Today";
   if (day == yesterday) return "Yesterday";
   return niceDate(isoDate(day));
-}
-
-String _timeOnly(DateTime d) {
-  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-  final ampm = d.hour < 12 ? "AM" : "PM";
-  return "$h:${d.minute.toString().padLeft(2, '0')} $ampm";
 }
 
 /// Roster size at or below which every client is listed up front. Above it,
@@ -1389,106 +1435,6 @@ class _DaySeparator extends StatelessWidget {
           child: Text(label, style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w600)),
         ),
       ),
-    );
-  }
-}
-
-class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.isPending, this.onReact, this.smsNotice});
-  final CommMessage message;
-  final bool isPending;
-
-  /// "Not texted: they replied STOP" and the like, under the sender's own
-  /// message. Null when the text went (or wasn't asked for).
-  final String? smsNotice;
-  final void Function(String reaction)? onReact;
-
-  @override
-  Widget build(BuildContext context) {
-    final isMine = message.who == "trainer";
-    final radius = BorderRadius.only(
-      topLeft: const Radius.circular(14),
-      topRight: const Radius.circular(14),
-      bottomLeft: Radius.circular(isMine ? 14 : 4),
-      bottomRight: Radius.circular(isMine ? 4 : 14),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Column(
-        crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-            child: TapHighlight(
-              onTap: onReact == null ? null : () => onReact!("heart"),
-              onLongPress: () async {
-                final action = await showMessageActions(context, canReport: false);
-                if (!context.mounted || action == null) return;
-                if (action == "heart" || action == "thumb") onReact?.call(action);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                decoration: BoxDecoration(
-                  color: isMine ? AppColors.gold : AppColors.card,
-                  border: isMine ? null : Border.all(color: AppColors.line),
-                  borderRadius: radius,
-                ),
-                child: Text(
-                  message.text,
-                  style: TextStyle(color: isMine ? AppColors.onGold : AppColors.txt, fontSize: 14, height: 1.35),
-                ),
-              ),
-            ),
-          ),
-          ReactionMarks(reactions: message.reactions),
-          const SizedBox(height: 3),
-          isPending
-              ? Text("Sending…", style: TextStyle(fontSize: 10.5, color: AppColors.mute, fontStyle: FontStyle.italic))
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_timeOnly(message.sentAt), style: TextStyle(fontSize: 10.5, color: AppColors.mute)),
-                    if (message.channel != null) ...[
-                      const SizedBox(width: 4),
-                      _ChannelBadge(channel: message.channel!),
-                    ],
-                  ],
-                ),
-          if (!isPending && smsNotice != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(smsNotice!, style: TextStyle(fontSize: 10.5, color: AppColors.mute, fontStyle: FontStyle.italic)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChannelBadge extends StatelessWidget {
-  const _ChannelBadge({required this.channel});
-
-  /// As stored on the row: the comma-joined form, or one of the older
-  /// single values — including the "sms" that sms-inbound writes for a
-  /// client's texted reply. [decodeChannels] reads them all.
-  final String channel;
-
-  @override
-  Widget build(BuildContext context) {
-    final channels = decodeChannels(channel);
-    final icons = <IconData>[
-      if (channels.contains(ChatChannel.inapp)) LucideIcons.smartphone,
-      if (channels.contains(ChatChannel.sms)) LucideIcons.messageSquare,
-      if (channels.contains(ChatChannel.email)) LucideIcons.mail,
-    ];
-    if (icons.isEmpty) return const SizedBox.shrink();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final i in icons)
-          Padding(padding: const EdgeInsets.only(left: 2), child: Icon(i, size: 9, color: AppColors.mute)),
-      ],
     );
   }
 }

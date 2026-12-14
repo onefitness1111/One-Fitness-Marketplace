@@ -3,6 +3,7 @@ import "package:flutter/material.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
+import "../../../core/utils/nearest_location.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/food_log.dart";
@@ -83,6 +84,75 @@ List<FoodLogItem> sortRestaurantItems(
   return [for (final row in indexed) row.value];
 }
 
+/// "0.4 mi", "2.0 mi", "12 mi". Under a tenth of a mile is too small to
+/// show as 0.0. Empty when there is no distance.
+String restaurantMilesLabel(double? miles) {
+  if (miles == null || !miles.isFinite || miles < 0) return "";
+  if (miles < 0.1) return "< 0.1 mi";
+  if (miles < 10) return "${miles.toStringAsFixed(1)} mi";
+  return "${miles.round()} mi";
+}
+
+bool _pointOk(double? lat, double? lng) {
+  if (lat == null || lng == null) return false;
+  if (!lat.isFinite || !lng.isFinite) return false;
+  return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+/// The phone's position when it is usable, otherwise the home point the
+/// client already saved. Null when neither is available — the search then
+/// runs with no point, as it always has.
+({double lat, double lng})? restaurantOrigin({
+  ({double lat, double lng})? device,
+  double? homeLat,
+  double? homeLng,
+}) {
+  if (device != null && _pointOk(device.lat, device.lng)) {
+    return (lat: device.lat, lng: device.lng);
+  }
+  if (_pointOk(homeLat, homeLng)) return (lat: homeLat!, lng: homeLng!);
+  return null;
+}
+
+/// Lat and lng for one search, or nothing. A half point is never sent.
+Map<String, dynamic> restaurantLocationFields(({double lat, double lng})? origin) {
+  if (origin == null) return const {};
+  return {"lat": origin.lat, "lng": origin.lng};
+}
+
+/// Nearest first. A place with no usable distance stays after the ones
+/// that have one, in the order it arrived. Nothing is removed.
+List<T> sortByMiles<T>(List<T> items, double? Function(T item) miles) {
+  final indexed = <({int index, T item})>[
+    for (var i = 0; i < items.length; i++) (index: i, item: items[i]),
+  ];
+  indexed.sort((a, b) {
+    final da = miles(a.item);
+    final db = miles(b.item);
+    final aOk = da != null && da.isFinite && da >= 0;
+    final bOk = db != null && db.isFinite && db >= 0;
+    if (aOk && bOk) {
+      final byDistance = da.compareTo(db);
+      if (byDistance != 0) return byDistance;
+    } else if (aOk != bOk) {
+      return aOk ? -1 : 1;
+    }
+    return a.index.compareTo(b.index);
+  });
+  return [for (final row in indexed) row.item];
+}
+
+/// One row in the place list. Widget tests build the sheet from these
+/// so a screenshot does not call the restaurant search.
+@visibleForTesting
+class RestaurantPlacePreview {
+  const RestaurantPlacePreview({required this.name, this.address = "", this.miles});
+
+  final String name;
+  final String address;
+  final double? miles;
+}
+
 /// Search a restaurant by its map name and pick a suggestion that fits
 /// this meal. The numbers are labeled Estimate.
 ///
@@ -100,6 +170,8 @@ Future<FoodLogItem?> showRestaurantSheet(
   double? proteinTarget,
   bool nothingLeft = false,
   String? nothingLeftMessage,
+  double? homeLat,
+  double? homeLng,
 }) {
   return showModalBottomSheet<FoodLogItem>(
     context: context,
@@ -119,6 +191,8 @@ Future<FoodLogItem?> showRestaurantSheet(
           proteinTarget: proteinTarget,
           nothingLeft: nothingLeft,
           nothingLeftMessage: nothingLeftMessage,
+          homeLat: homeLat,
+          homeLng: homeLng,
         ),
       ),
     ),
@@ -140,6 +214,7 @@ class RestaurantSheetPreview extends StatelessWidget {
     this.placeName,
     this.placeAddress = "",
     this.items = const [],
+    this.places = const [],
   });
 
   final String slot;
@@ -151,6 +226,7 @@ class RestaurantSheetPreview extends StatelessWidget {
   final String? placeName;
   final String placeAddress;
   final List<FoodLogItem> items;
+  final List<RestaurantPlacePreview> places;
 
   @override
   Widget build(BuildContext context) {
@@ -165,15 +241,17 @@ class RestaurantSheetPreview extends StatelessWidget {
           ? null
           : _Place(id: "preview", name: placeName!, address: placeAddress),
       previewItems: items,
+      previewPlaces: places,
     );
   }
 }
 
 class _Place {
-  const _Place({required this.id, required this.name, required this.address});
+  const _Place({required this.id, required this.name, required this.address, this.miles});
   final String id;
   final String name;
   final String address;
+  final double? miles;
 }
 
 class _RestaurantBody extends StatefulWidget {
@@ -184,8 +262,11 @@ class _RestaurantBody extends StatefulWidget {
     this.proteinTarget,
     this.nothingLeft = false,
     this.nothingLeftMessage,
+    this.homeLat,
+    this.homeLng,
     this.previewPlace,
     this.previewItems = const [],
+    this.previewPlaces = const [],
   });
 
   final String slot;
@@ -194,8 +275,11 @@ class _RestaurantBody extends StatefulWidget {
   final double? proteinTarget;
   final bool nothingLeft;
   final String? nothingLeftMessage;
+  final double? homeLat;
+  final double? homeLng;
   final _Place? previewPlace;
   final List<FoodLogItem> previewItems;
+  final List<RestaurantPlacePreview> previewPlaces;
 
   @override
   State<_RestaurantBody> createState() => _RestaurantBodyState();
@@ -217,6 +301,17 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
       _picked = place;
       _items = List<FoodLogItem>.from(widget.previewItems);
     }
+    if (widget.previewPlaces.isNotEmpty) {
+      _places = [
+        for (final place in widget.previewPlaces)
+          _Place(
+            id: "preview-${place.name}",
+            name: place.name,
+            address: place.address,
+            miles: place.miles,
+          ),
+      ];
+    }
   }
 
   @override
@@ -234,6 +329,8 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   }
 
   List<FoodLogItem> get _shown => sortRestaurantItems(_items, _sortTarget);
+
+  List<_Place> get _shownPlaces => sortByMiles(_places, (place) => place.miles);
 
   Map<String, dynamic> get _budgetBody => restaurantBudgetBody(
     slot: widget.slot,
@@ -272,9 +369,18 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
       _items = const [];
     });
     try {
+      // The phone's position when the client allows it, otherwise the
+      // saved home point. A refusal or a failed fix does not stop the
+      // search and is not shown as an error. The point is not stored.
+      final origin = restaurantOrigin(
+        device: await devicePoint(timeLimit: const Duration(seconds: 15)),
+        homeLat: widget.homeLat,
+        homeLng: widget.homeLng,
+      );
       final res = await SupabaseService.recommendRestaurant({
         "query": name,
         ..._budgetBody,
+        ...restaurantLocationFields(origin),
       });
       if (res["ok"] != true) {
         throw Exception(res["error"] ?? "Couldn't search right now.");
@@ -327,8 +433,47 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
             id: row["id"]?.toString() ?? "",
             name: row["name"]?.toString() ?? "",
             address: row["address"]?.toString() ?? "",
+            miles: _milesFrom(row["miles"]),
           ),
     ].where((p) => p.name.isNotEmpty).toList();
+  }
+
+  double? _milesFrom(Object? raw) {
+    if (raw is! num) return null;
+    final miles = raw.toDouble();
+    if (!miles.isFinite || miles < 0) return null;
+    return miles;
+  }
+
+  Widget _placeCard(_Place place, {VoidCallback? onTap}) {
+    final miles = restaurantMilesLabel(place.miles);
+    return AppCard(
+      key: Key("restaurant-place-${place.name}-${place.address}"),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(place.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              if (miles.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  miles,
+                  key: Key("restaurant-miles-${place.name}-${place.address}"),
+                  style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ],
+          ),
+          if (place.address.isNotEmpty)
+            Text(place.address, style: TextStyle(fontSize: 12, color: AppColors.mute)),
+        ],
+      ),
+    );
   }
 
   List<FoodLogItem> _itemsFrom(dynamic raw) {
@@ -433,26 +578,10 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
             child: ListView(
               children: [
                 if (_picked == null)
-                  ..._places.map(
-                    (place) => AppCard(
+                  ..._shownPlaces.map(
+                    (place) => _placeCard(
+                      place,
                       onTap: _busy ? null : () => _choose(place),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            place.name,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          if (place.address.isNotEmpty)
-                            Text(
-                              place.address,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.mute,
-                              ),
-                            ),
-                        ],
-                      ),
                     ),
                   ),
                 if (_picked != null) ...[
@@ -467,6 +596,15 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
                     Text(
                       _picked!.address,
                       style: TextStyle(fontSize: 12, color: AppColors.mute),
+                    ),
+                  if (restaurantMilesLabel(_picked!.miles).isNotEmpty)
+                    Text(
+                      restaurantMilesLabel(_picked!.miles),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.gold,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   const SizedBox(height: 8),
                   Text(
