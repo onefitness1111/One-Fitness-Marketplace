@@ -6,6 +6,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:image/image.dart" as im;
+import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/core/utils/meal_resize.dart";
 import "package:onefitness/data/models/food_log.dart";
@@ -128,6 +129,74 @@ void main() {
     expect(find.textContaining("around 250 kcal"), findsOneWidget);
     await _save(tester, "restaurant-snacks.png", lastItem: "Side of fruit");
   });
+
+  testWidgets("matching places are nearest first and show miles", (tester) async {
+    // Passed out of distance order. The sheet sorts. One place has no
+    // distance and stays at the bottom.
+    await _pump(
+      tester,
+      RestaurantSheetPreview(
+        slot: "lunch",
+        label: "Lunch",
+        budget: const SlotBudget(
+          calories: 600,
+          protein: 50,
+          carbs: 60,
+          fats: 25,
+        ),
+        places: const [
+          RestaurantPlacePreview(
+            name: "Harbor Grill",
+            address: "120 Market Street",
+            miles: 2.1,
+          ),
+          RestaurantPlacePreview(
+            name: "Market Bowl",
+            address: "800 Olive Avenue",
+            miles: 6.8,
+          ),
+          RestaurantPlacePreview(
+            name: "Corner Tacos",
+            address: "15 Pine Street",
+            miles: 0.4,
+          ),
+          RestaurantPlacePreview(
+            name: "Night Noodles",
+            address: "400 Airport Way",
+          ),
+        ],
+      ),
+    );
+
+    _expectTopToBottom(tester, [
+      "Corner Tacos",
+      "Harbor Grill",
+      "Market Bowl",
+      "Night Noodles",
+    ]);
+    expect(find.text("0.4 mi"), findsOneWidget);
+    expect(find.text("2.1 mi"), findsOneWidget);
+    expect(find.text("6.8 mi"), findsOneWidget);
+    expect(find.text("Estimate"), findsNothing);
+    expect(
+      find.byKey(const Key("restaurant-miles-Night Noodles-400 Airport Way")),
+      findsNothing,
+    );
+
+    final miles = tester.widget<Text>(find.text("0.4 mi"));
+    expect(miles.style?.color, AppColors.gold);
+    expect(miles.style?.fontSize, 12);
+    expect(miles.style?.fontWeight, FontWeight.w700);
+    final address = tester.widget<Text>(find.text("15 Pine Street"));
+    expect(address.style?.color, AppColors.mute);
+
+    await _save(
+      tester,
+      "restaurant_nearby_results.png",
+      lastItem: "Night Noodles-400 Airport Way",
+      keyPrefix: "restaurant-place",
+    );
+  });
 }
 
 void _expectTopToBottom(WidgetTester tester, List<String> names) {
@@ -175,6 +244,7 @@ Future<void> _save(
   WidgetTester tester,
   String name, {
   required String lastItem,
+  String keyPrefix = "restaurant-item",
 }) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const Key("shot")),
@@ -183,7 +253,7 @@ Future<void> _save(
   if (!dir.existsSync()) dir.createSync(recursive: true);
   final path = "${dir.path}/$name";
   final origin = tester.getTopLeft(find.byKey(const Key("shot")));
-  final card = tester.getRect(find.byKey(Key("restaurant-item-$lastItem")));
+  final card = tester.getRect(find.byKey(Key("$keyPrefix-$lastItem")));
   final bottomLogical = card.bottom - origin.dy + 20;
   await tester.runAsync(() async {
     final rendered = await boundary.toImage(pixelRatio: _ratio);

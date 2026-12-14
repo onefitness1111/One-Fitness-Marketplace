@@ -359,6 +359,93 @@ void main() {
     },
   );
 
+  test("a search point prefers the phone, then the saved home, then nothing", () {
+    final phone = restaurantOrigin(
+      device: (lat: 34.1, lng: -118.3),
+      homeLat: 34.05,
+      homeLng: -118.25,
+    );
+    expect(phone?.lat, 34.1);
+    expect(phone?.lng, -118.3);
+    expect(restaurantLocationFields(phone), {"lat": 34.1, "lng": -118.3});
+
+    final home = restaurantOrigin(device: null, homeLat: 34.05, homeLng: -118.25);
+    expect(home?.lat, 34.05);
+    expect(home?.lng, -118.25);
+
+    // A latitude with no longitude is not a point, and neither is a
+    // coordinate off the map. The search then sends nothing.
+    expect(restaurantOrigin(homeLat: 34.05, homeLng: null), isNull);
+    final none = restaurantOrigin(
+      device: (lat: 120, lng: 10),
+      homeLat: null,
+      homeLng: -118.25,
+    );
+    expect(none, isNull);
+    expect(restaurantLocationFields(none), isEmpty);
+
+    final fellBack = restaurantOrigin(
+      device: (lat: 90.5, lng: 0),
+      homeLat: 34.05,
+      homeLng: -118.25,
+    );
+    expect(fellBack?.lat, 34.05);
+    expect(fellBack?.lng, -118.25);
+  });
+
+  test("places sort nearest first and keep one with no distance", () {
+    final ordered = sortByMiles<({String name, double? miles})>(
+      [
+        (name: "Far", miles: 12.2),
+        (name: "Missing", miles: null),
+        (name: "Here", miles: 0),
+        (name: "Near", miles: 0.4),
+        (name: "Bad", miles: -1),
+      ],
+      (item) => item.miles,
+    );
+    expect(ordered.map((place) => place.name).toList(), [
+      "Here",
+      "Near",
+      "Far",
+      "Missing",
+      "Bad",
+    ]);
+  });
+
+  test("the same distance keeps the original place order", () {
+    final ordered = sortByMiles<({String name, double? miles})>(
+      [
+        (name: "A", miles: 1.5),
+        (name: "B", miles: 1.5),
+        (name: "C", miles: 0.4),
+      ],
+      (item) => item.miles,
+    );
+    expect(ordered.map((place) => place.name).toList(), ["C", "A", "B"]);
+    expect(
+      sortByMiles<({String name, double? miles})>(
+        [
+          (name: "A", miles: null),
+          (name: "B", miles: null),
+        ],
+        (item) => item.miles,
+      ).map((place) => place.name).toList(),
+      ["A", "B"],
+    );
+  });
+
+  test("a distance reads as miles", () {
+    expect(restaurantMilesLabel(0.4), "0.4 mi");
+    expect(restaurantMilesLabel(0.04), "< 0.1 mi");
+    expect(restaurantMilesLabel(0), "< 0.1 mi");
+    expect(restaurantMilesLabel(2), "2.0 mi");
+    expect(restaurantMilesLabel(12.4), "12 mi");
+    expect(restaurantMilesLabel(null), "");
+    expect(restaurantMilesLabel(-3), "");
+    expect(restaurantMilesLabel(double.nan), "");
+  });
+
   test("the snacks row allotment is the two boxes added together", () {
     const budgets = {"snacks": "180", "smoothies": "120", "lunch": "600"};
     expect(
@@ -392,6 +479,9 @@ void main() {
       "No room left",
       "Search the restaurant by its map name. Suggestions stay around 400 kcal.",
       "Estimate",
+      restaurantMilesLabel(0.4),
+      restaurantMilesLabel(0.04),
+      restaurantMilesLabel(12.4),
     ];
     expect(lines.first, contains("today's calories"));
     expect(lines[1], contains("this day's calories"));

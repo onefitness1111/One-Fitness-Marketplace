@@ -326,6 +326,7 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         onSnap: () => _snap(ctx),
         onRestaurant: () {
           final request = _restaurantRequest(slot);
+          final home = ref.read(clientInfoProvider);
           return showRestaurantSheet(
             ctx,
             slot: slot,
@@ -334,6 +335,8 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
             proteinTarget: request.proteinTarget,
             nothingLeft: request.nothingLeft,
             nothingLeftMessage: restaurantRoomMessage(widget.day),
+            homeLat: home.homeLat,
+            homeLng: home.homeLng,
           );
         },
       ),
