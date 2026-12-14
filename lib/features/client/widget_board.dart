@@ -13,6 +13,9 @@ import "../../data/models/widget_board.dart";
 /// hide the block. A shared row has a Full width control that splits it
 /// again.
 class ClientWidgetBoard extends StatelessWidget {
+  /// The copy of the tile that follows the finger. Tests read its position.
+  static const dragFeedbackKey = Key("widget-board-drag-feedback");
+
   const ClientWidgetBoard({
     super.key,
     required this.units,
@@ -330,6 +333,7 @@ class _BlockState extends State<_Block> {
         ? _size.width
         : MediaQuery.sizeOf(context).width;
     return Material(
+      key: ClientWidgetBoard.dragFeedbackKey,
       color: Colors.transparent,
       child: SizedBox(
         width: width,
@@ -337,6 +341,13 @@ class _BlockState extends State<_Block> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.gold, width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x73000000),
+                blurRadius: 14,
+                offset: Offset(0, 4),
+              ),
+            ],
           ),
           child: _body(),
         ),
@@ -404,7 +415,10 @@ class _BlockState extends State<_Block> {
             key: widget.dragKey,
             data: widget.id,
             delay: kLongPressTimeout,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
+            // The grabbed point stays under the finger. Anchoring on the
+            // pointer instead pins the tile's top-left corner there, so the
+            // rest of a full-width tile jumps away.
+            dragAnchorStrategy: childDragAnchorStrategy,
             hapticFeedbackOnStart: false,
             onDragStarted: _onDragStarted,
             feedback: _feedback(),
