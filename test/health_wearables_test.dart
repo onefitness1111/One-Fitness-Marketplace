@@ -26,25 +26,16 @@ void main() {
   final today = DateTime(2026, 11, 21);
 
   HealthDay day(int ago, {int? sleep, double? weight}) => HealthDay(
-        day: today.subtract(Duration(days: ago)),
-        sleepMinutes: sleep,
-        weightLb: weight,
-      );
+    day: today.subtract(Duration(days: ago)),
+    sleepMinutes: sleep,
+    weightLb: weight,
+  );
 
   group("consent", () {
     test("a coach sees shared stats only after the client turns sharing on", () {
-      expect(
-        coachShouldShowHealth(shareWithCoach: false, storageUnavailable: false, hasAnyStat: true),
-        isFalse,
-      );
-      expect(
-        coachShouldShowHealth(shareWithCoach: true, storageUnavailable: false, hasAnyStat: true),
-        isTrue,
-      );
-      expect(
-        coachShouldShowHealth(shareWithCoach: true, storageUnavailable: false, hasAnyStat: false),
-        isFalse,
-      );
+      expect(coachShouldShowHealth(shareWithCoach: false, storageUnavailable: false, hasAnyStat: true), isFalse);
+      expect(coachShouldShowHealth(shareWithCoach: true, storageUnavailable: false, hasAnyStat: true), isTrue);
+      expect(coachShouldShowHealth(shareWithCoach: true, storageUnavailable: false, hasAnyStat: false), isFalse);
     });
 
     test("the share line uses the coach name and not a legal name, phone, or address", () {
@@ -68,21 +59,25 @@ void main() {
 
     test("a missing table is storage, and sharing does not turn on", () {
       expect(healthStorageUnavailable(missing), isTrue);
-      expect(healthStorageUnavailable(PostgrestException(message: "relation \"health_connections\" does not exist", code: "42P01")), isTrue);
-      expect(healthStorageUnavailable(PostgrestException(message: "new row violates row-level security policy", code: "42501")), isFalse);
+      expect(
+        healthStorageUnavailable(
+          PostgrestException(message: "relation \"health_connections\" does not exist", code: "42P01"),
+        ),
+        isTrue,
+      );
+      expect(
+        healthStorageUnavailable(
+          PostgrestException(message: "new row violates row-level security policy", code: "42501"),
+        ),
+        isFalse,
+      );
 
       final outcome = persistOutcome(error: missing, requestedShare: true);
       expect(outcome.saved, isFalse);
       expect(outcome.storageUnavailable, isTrue);
       expect(outcome.shareApplied, isFalse);
-      expect(
-        coachShouldShowHealth(shareWithCoach: true, storageUnavailable: true, hasAnyStat: true),
-        isFalse,
-      );
-      expect(
-        healthSaveNote(outcome: outcome, coachName: "Coach Chris"),
-        contains("stay on this phone"),
-      );
+      expect(coachShouldShowHealth(shareWithCoach: true, storageUnavailable: true, hasAnyStat: true), isFalse);
+      expect(healthSaveNote(outcome: outcome, coachName: "Coach Chris"), contains("stay on this phone"));
     });
 
     test("the migration file is in the repo and keeps coach reads behind consent", () {
@@ -94,7 +89,9 @@ void main() {
       expect(sql, contains("enable row level security"));
       expect(sql, contains("primary_trainer_id"));
       expect(sql, contains("health_shared_with_me"));
-      final opened = File("supabase/migrations/20261121180000_open_coach_client_access.sql").readAsStringSync().toLowerCase();
+      final opened = File(
+        "supabase/migrations/20261121180000_open_coach_client_access.sql",
+      ).readAsStringSync().toLowerCase();
       expect(opened, contains("health_shared_with_me"));
       expect(opened, contains("current_user_role() = 'coach'"));
       expect(opened, isNot(contains("c.primary_trainer_id = uid")));
@@ -107,11 +104,11 @@ void main() {
     test("sleep stages win over a session that includes time awake", () {
       final wake = DateTime(2026, 11, 21, 7);
       NormalizedSample stage(int minutes) => NormalizedSample(
-            kind: SampleKind.sleepStage,
-            from: wake.subtract(Duration(minutes: minutes)),
-            to: wake,
-            value: minutes.toDouble(),
-          );
+        kind: SampleKind.sleepStage,
+        from: wake.subtract(Duration(minutes: minutes)),
+        to: wake,
+        value: minutes.toDouble(),
+      );
       final reading = aggregateHealth(
         now: wake,
         sourceId: "apple_health",
@@ -150,12 +147,7 @@ void main() {
         ],
         samples: [
           NormalizedSample(kind: SampleKind.steps, from: now, to: now, value: 100),
-          NormalizedSample(
-            kind: SampleKind.weight,
-            from: now,
-            to: now,
-            value: poundsFrom(70, "KILOGRAM")!,
-          ),
+          NormalizedSample(kind: SampleKind.weight, from: now, to: now, value: poundsFrom(70, "KILOGRAM")!),
         ],
       );
       expect(reading.dayOn(now)!.steps, 8432);
@@ -177,11 +169,7 @@ void main() {
       expect(flags.last.detail, contains("down 3.8 lb"));
       expect(flags.last.detail, contains("toward 165"));
 
-      final away = healthFlags(
-        days: [day(30, weight: 170), day(0, weight: 174)],
-        today: today,
-        weightGoalLb: 165,
-      );
+      final away = healthFlags(days: [day(30, weight: 170), day(0, weight: 174)], today: today, weightGoalLb: 165);
       expect(away.single.title, "Weight is moving away from the goal");
       expect(away.single.onTarget, isFalse);
     });
@@ -191,10 +179,11 @@ void main() {
       final fitbit = ios.singleWhere((option) => option.id == "fitbit");
       expect(fitbit.comingSoon, isTrue);
       expect(fitbit.canConnect, isFalse);
-      expect(ios.where((option) => option.canConnect).map((option) => option.id), ["apple_health"]);
+      expect(ios.where((option) => option.canConnect).map((option) => option.id), ["apple_health", "whoop"]);
+      expect(ios.singleWhere((option) => option.id == "whoop").body, contains("only if you turn sharing on"));
 
       final android = connectOptions(HealthPlatform.android);
-      expect(android.where((option) => option.canConnect).map((option) => option.id), ["health_connect"]);
+      expect(android.where((option) => option.canConnect).map((option) => option.id), ["health_connect", "whoop"]);
       final text = android.map((option) => "${option.title} ${option.body}").join(" ").toLowerCase();
       expect(text, contains("fitbit"));
       expect(text, contains("oura"));
@@ -207,6 +196,8 @@ void main() {
     final policy = kPrivacyPolicy.replaceAll(RegExp(r"\s+"), " ");
     expect(policy, contains("does not write anything back"));
     expect(policy, contains("only if you turn on sharing"));
+    expect(policy, contains("WHOOP"));
+    expect(policy, contains("does not ask WHOOP for your name or email"));
     expect(policy, contains("No mobile information will be shared with third parties"));
   });
 
@@ -217,18 +208,18 @@ void main() {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(
-        home: Scaffold(
-          body: SwipeableTabView(
-            labels: ["Overview", "Body", "Lifts", "Photos"],
-            children: [
-              Center(child: Text("page-overview")),
-              Center(child: Text("page-body")),
-              Center(child: Text("page-lifts")),
-              Center(child: Text("page-photos")),
-            ],
+          home: Scaffold(
+            body: SwipeableTabView(
+              labels: ["Overview", "Body", "Lifts", "Photos"],
+              children: [
+                Center(child: Text("page-overview")),
+                Center(child: Text("page-body")),
+                Center(child: Text("page-lifts")),
+                Center(child: Text("page-photos")),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
     await tester.pump();
@@ -258,7 +249,11 @@ void main() {
     tester.view.physicalSize = const Size(400, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: Scaffold(body: LogProgressScreen()))));
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: Scaffold(body: LogProgressScreen())),
+      ),
+    );
     await tester.pump();
 
     expect(_onScreen(tester, "Connect a device"), isTrue);
@@ -300,7 +295,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: Scaffold(body: ProgressTab(clientId: "demo-alex")))),
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: ProgressTab(clientId: "demo-alex")),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 

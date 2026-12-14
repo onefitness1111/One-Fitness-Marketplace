@@ -74,3 +74,27 @@ verify_jwt = true
 
 [functions.notify-moderation]
 verify_jwt = true
+
+# WHOOP OAuth start. Signed-in clients only.
+[functions.wearable-connect-start]
+verify_jwt = true
+
+# WHOOP's browser redirect. No user JWT. The state row is the check.
+[functions.wearable-callback]
+verify_jwt = false
+
+# Signed-in client pulls WHOOP, or asks whether it is connected.
+[functions.wearable-sync]
+verify_jwt = true
+
+# Signed-in client revokes WHOOP and drops the stored tokens.
+[functions.wearable-disconnect]
+verify_jwt = true
+
+# WHOOP posts webhooks with no JWT. The signature check is the gate.
+[functions.whoop-webhook]
+verify_jwt = false
+
+# Catch-up sync. No cron is enabled. A timer would send no JWT.
+[functions.wearable-sync-daily]
+verify_jwt = false

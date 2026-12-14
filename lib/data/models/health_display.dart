@@ -41,11 +41,7 @@ class HealthDisplay {
     return HealthDisplay(
       widgetOrder: HealthWidgets.orderFrom(layout),
       hiddenWidgets: HealthWidgets.hiddenFrom(layout),
-      rowPairs: pairsFrom(
-        layout,
-        known: HealthWidgets.known,
-        canShare: HealthWidgets.canShareRow,
-      ),
+      rowPairs: pairsFrom(layout, known: HealthWidgets.known, canShare: HealthWidgets.canShareRow),
     );
   }
 
@@ -55,22 +51,15 @@ class HealthDisplay {
   /// server replaces `healthDisplay` rather than merging inside it.
   Map<String, dynamic> toJson() => {
     if (!layoutIsDefault)
-      "layout": {
-        "order": widgetOrder,
-        "hidden": hiddenWidgets,
-        if (rowPairs.isNotEmpty) "pairs": rowPairs,
-      },
+      "layout": {"order": widgetOrder, "hidden": hiddenWidgets, if (rowPairs.isNotEmpty) "pairs": rowPairs},
   };
 
-  HealthDisplay copyWith({
-    List<String>? widgetOrder,
-    List<String>? hiddenWidgets,
-    List<List<String>>? rowPairs,
-  }) => HealthDisplay(
-    widgetOrder: widgetOrder ?? this.widgetOrder,
-    hiddenWidgets: hiddenWidgets ?? this.hiddenWidgets,
-    rowPairs: rowPairs ?? this.rowPairs,
-  );
+  HealthDisplay copyWith({List<String>? widgetOrder, List<String>? hiddenWidgets, List<List<String>>? rowPairs}) =>
+      HealthDisplay(
+        widgetOrder: widgetOrder ?? this.widgetOrder,
+        hiddenWidgets: hiddenWidgets ?? this.hiddenWidgets,
+        rowPairs: rowPairs ?? this.rowPairs,
+      );
 
   HealthDisplay hiding(String id) {
     if (!HealthWidgets.known.contains(id)) return this;
@@ -94,6 +83,9 @@ abstract final class HealthWidgets {
   static const activeCal = "activeCal";
   static const restingHr = "restingHr";
   static const sleep = "sleep";
+  static const recovery = "recovery";
+  static const strain = "strain";
+  static const sleepPerformance = "sleepPerformance";
   static const hrv = "hrv";
   static const heartRate = "heartRate";
   static const trends = "trends";
@@ -105,6 +97,9 @@ abstract final class HealthWidgets {
     activeCal,
     restingHr,
     sleep,
+    recovery,
+    strain,
+    sleepPerformance,
     hrv,
     heartRate,
     trends,
@@ -119,6 +114,9 @@ abstract final class HealthWidgets {
     activeCal,
     restingHr,
     sleep,
+    recovery,
+    strain,
+    sleepPerformance,
     hrv,
     heartRate,
     trends,
@@ -131,6 +129,9 @@ abstract final class HealthWidgets {
     activeCal => "Active cal",
     restingHr => "Resting HR",
     sleep => "Sleep",
+    recovery => "Recovery",
+    strain => "Strain",
+    sleepPerformance => "Sleep performance",
     hrv => "HRV",
     heartRate => "Heart rate",
     trends => "Trends",

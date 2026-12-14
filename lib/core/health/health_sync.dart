@@ -57,7 +57,11 @@ class HealthSync {
   /// False when the row is missing, null when storage could not be read.
   Future<bool?> loadShare(String accountId) async {
     try {
-      final row = await _db.from("health_connections").select("share_with_coach").eq("client_id", accountId).maybeSingle();
+      final row = await _db
+          .from("health_connections")
+          .select("share_with_coach")
+          .eq("client_id", accountId)
+          .maybeSingle();
       if (row == null) return false;
       return row["share_with_coach"] == true;
     } catch (_) {
@@ -77,7 +81,12 @@ class HealthSync {
           .maybeSingle();
       if (conn == null || conn["share_with_coach"] != true) return null;
       final since = isoDay(DateTime.now().subtract(const Duration(days: 90)));
-      final dayRows = await db.from("health_daily_stats").select().eq("client_id", clientId).gte("day", since).order("day");
+      final dayRows = await db
+          .from("health_daily_stats")
+          .select()
+          .eq("client_id", clientId)
+          .gte("day", since)
+          .order("day");
       final workoutRows = await db
           .from("health_workouts")
           .select()
@@ -99,7 +108,7 @@ class HealthSync {
         workouts: workouts,
         syncedAt: synced,
         sourceId: source,
-        sourceLabel: source == "health_connect" ? "Health Connect" : "Apple Health",
+        sourceLabel: coachSourceLabel(source, days),
       );
       if (!coachShouldShowHealth(shareWithCoach: true, storageUnavailable: false, hasAnyStat: reading.hasAny)) {
         return null;

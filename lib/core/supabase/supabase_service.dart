@@ -4966,6 +4966,11 @@ class SupabaseService {
     }
   }
 
+  /// Edge function call for a signed-in client. Errors surface as [Exception]
+  /// with the function's own message when it sent one.
+  static Future<Map<String, dynamic>> invokeFunction(String name, Map<String, dynamic> body) =>
+      _invokeFunction(name, body);
+
   /// Coach/owner discretionary grant — amount must be 1, 3, or 5; reason
   /// required (min 5 chars). Server enforces the 5/month/coach/client cap.
   static Future<void> grantPoints(String clientId, int amount, String reason) =>

@@ -10,7 +10,7 @@
 /// brackets rather than invented: [WEBSITE].
 library;
 
-const String kPrivacyPolicyEffectiveDate = "4 December 2026";
+const String kPrivacyPolicyEffectiveDate = "14 December 2026";
 
 const String kPrivacyPolicy = """
 One Fitness Workout d/b/a ONE Fitness Marketplace ("ONE Fitness," "we,"
@@ -38,6 +38,12 @@ to this policy.
   to Apple Health or Health Connect. Your coach can see these stats only
   if you turn on sharing. Your phone number, billing address, and legal
   name are not included.
+• Health data from WHOOP, only if you choose Connect WHOOP and sign in:
+  recovery, day strain, sleep performance, sleep, heart rate, resting
+  heart rate, heart rate variability, workouts, steps, active energy, and
+  weight. ONE Fitness does not write anything back to WHOOP, and does not
+  ask WHOOP for your name or email. Your coach can see these stats only
+  if you turn on sharing.
 • Technical information: basic website data such as browser type, pages
   visited and cookies.
 
@@ -86,8 +92,8 @@ our business:
   its own marketing.
 • Our coaches and the facility where you train, limited to what is needed to
   schedule and run your sessions (for example, your name for check-in).
-  Health stats from a connected device are shared with the coaches
-  only if you turn on sharing in the app.
+  Health stats from a connected device, including WHOOP, are shared with
+  the coaches only if you turn on sharing in the app.
 • Legal and safety reasons: to comply with law, respond to lawful requests,
   or protect the safety and rights of clients, staff and the public.
 • Business transfer: if ONE Fitness is sold or merged, information may
