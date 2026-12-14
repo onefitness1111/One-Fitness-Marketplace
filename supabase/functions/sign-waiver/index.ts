@@ -14,6 +14,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { EMAIL_SIGNOFF } from "../_shared/businessName.mjs";
+import { businessName } from "../_shared/emailTemplates.ts";
+import { planAgreementTokens } from "../_shared/waiverMerge.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -152,11 +154,22 @@ serve(async (req) => {
     const missing = sectionRecords.filter((_, i) => !flags[i]).map((s) => s.title);
     if (missing.length) throw new Error(`Please initial every section — missing: ${missing.join(", ")}.`);
 
-    const [{ data: profile }, { data: clientRow }, { data: recordRow }] = await Promise.all([
+    // Prices and dates are read here, from the plan and this client's
+    // enrollment. The request body is not a source for them.
+    const planId = waiver.scope === "plan" && waiver.planId ? String(waiver.planId) : "";
+    const [{ data: profile }, { data: clientRow }, { data: recordRow }, planResult, configuredBusiness] = await Promise.all([
       admin.from("profiles").select("name, first_name, last_name, email").eq("id", clientId).maybeSingle(),
-      admin.from("clients").select("birthday, emergency_contact_name, emergency_contact_phone").eq("profile_id", clientId).maybeSingle(),
+      admin.from("clients").select("birthday, emergency_contact_name, emergency_contact_phone, plans, billing_anchor_day").eq("profile_id", clientId).maybeSingle(),
       admin.from("client_records").select("data").eq("profile_id", clientId).maybeSingle(),
+      planId
+        ? admin.from("membership_plans").select("id, data").eq("id", planId).maybeSingle()
+        : Promise.resolve({ data: null }),
+      businessName(admin),
     ]);
+    const planRow = planResult?.data ?? null;
+    const plan = planRow?.data
+      ? { ...planRow.data, id: String(planRow.data.id || planRow.id || planId) }
+      : null;
     if (!profile) throw new Error("Your account couldn't be found.");
     const record = (recordRow?.data as Record<string, any>) || {};
 
@@ -195,9 +208,20 @@ serve(async (req) => {
       signature_date: signatureDate,
       guardian_name: isMinor ? String(guardianName).trim() : "",
       guardian_signature: isMinor ? "[guardian signature below]" : "",
+      ...planAgreementTokens({
+        plan,
+        enrollments: clientRow?.plans,
+        billingAnchorDay: clientRow?.billing_anchor_day,
+        businessName: configuredBusiness,
+        now: new Date(receivedAt),
+      }),
     };
 
     const rawBody = String(waiver.body || "");
+    // Hash the raw template before any {{token}} is filled in. The hash
+    // identifies the policy wording. Prices and dates are substituted
+    // below and must not be part of it — including them would make every
+    // client re-sign whenever a price changed.
     const documentVersionHash = await sha256Text(rawBody);
     // The owner's waiver marks where each clause is initialled with
     // {{initial_1}} … {{initial_5}}. Those markers are kept in the working
