@@ -163,6 +163,7 @@ class PlanDaysBanner extends StatelessWidget {
     required this.owner,
     this.onCreateDraft,
     this.busy = false,
+    this.busyLabel = "Creating draft…",
   });
 
   final int supported;
@@ -170,6 +171,7 @@ class PlanDaysBanner extends StatelessWidget {
   final bool owner;
   final VoidCallback? onCreateDraft;
   final bool busy;
+  final String busyLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -204,7 +206,7 @@ class PlanDaysBanner extends StatelessWidget {
             const SizedBox(height: 8),
             BtnGold(
               onPressed: busy ? null : onCreateDraft,
-              child: Text(busy ? "Creating draft…" : "Create draft"),
+              child: Text(busy ? busyLabel : "Create draft"),
             ),
           ],
         ],
