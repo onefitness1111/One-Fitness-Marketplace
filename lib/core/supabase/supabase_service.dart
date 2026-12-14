@@ -18,6 +18,7 @@ import "../coach/review_prompt.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
 import "../utils/date_utils.dart";
+import "../utils/sms_delivery.dart";
 import "../../data/models/activity_entry.dart";
 import "../../data/models/availability_block.dart";
 import "../../data/models/live_session.dart";
@@ -3473,19 +3474,39 @@ class SupabaseService {
   }
 
   /// Text outcomes for messages the signed-in person sent (the owner sees
-  /// all). Message id -> chat_auto_reply_sms.outcome. Empty on any error.
-  static Future<Map<String, String>> loadSmsOutcomes(List<String> messageIds) async {
+  /// all). Includes the carrier delivery status when that column exists.
+  /// Empty on any error. A database that does not have the status column
+  /// yet still returns the outcome, so a "Not texted" note keeps working.
+  static Future<Map<String, ChatSmsRow>> loadSmsOutcomes(List<String> messageIds) async {
     final ids = messageIds.where(_looksLikeUuid).toList();
     if (ids.isEmpty) return {};
     try {
-      final rows = await client.from("chat_auto_reply_sms").select("message_id, outcome").inFilter("message_id", ids);
-      return {
-        for (final r in (rows as List).cast<Map<String, dynamic>>())
-          if (r["message_id"] is String && r["outcome"] is String) r["message_id"] as String: r["outcome"] as String,
-      };
+      final rows = await client.from("chat_auto_reply_sms").select("message_id, outcome, sms_status").inFilter("message_id", ids);
+      return _smsRowsFrom(rows);
     } catch (_) {
-      return {};
+      try {
+        final rows = await client.from("chat_auto_reply_sms").select("message_id, outcome").inFilter("message_id", ids);
+        return _smsRowsFrom(rows);
+      } catch (_) {
+        return {};
+      }
     }
+  }
+
+  static Map<String, ChatSmsRow> _smsRowsFrom(dynamic rows) {
+    final out = <String, ChatSmsRow>{};
+    for (final raw in (rows as List)) {
+      if (raw is! Map) continue;
+      final id = raw["message_id"];
+      if (id is! String) continue;
+      final outcome = raw["outcome"];
+      final status = raw["sms_status"];
+      out[id] = ChatSmsRow(
+        outcome: outcome is String ? outcome : null,
+        smsStatus: status is String ? status : null,
+      );
+    }
+    return out;
   }
 
   static Map<String, dynamic> _trainerNoteToJson(TrainerNote n) => {

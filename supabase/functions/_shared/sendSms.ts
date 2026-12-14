@@ -13,11 +13,14 @@
 // - the message SID is logged in sms_log (no phone number, no text) so the
 //   twilio-status endpoint can record delivered / failed later.
 //
-// Delivery reports are opt-in: they are requested only when the secret
-// TWILIO_STATUS_CALLBACK_URL is set (Coach Chris has to okay that first).
+// Delivery reports are off until SMS_STATUS_CALLBACK_ENABLED is turned on.
+// When it is on, each text asks Twilio to call
+// ${SUPABASE_URL}/functions/v1/twilio-status. No Twilio console change.
+// Until that flag is on, an https TWILIO_STATUS_CALLBACK_URL is still
+// honored. Coach Chris has to okay the flag first.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { phoneTail, TWILIO_OPTED_OUT, TWILIO_UNDELIVERABLE } from "./phoneRules.mjs";
-import { smsOutboundFields } from "./smsOutbound.mjs";
+import { smsOutboundFields, smsStatusCallbackUrl } from "./smsOutbound.mjs";
 
 export type SmsResult = {
   ok: boolean;
@@ -65,11 +68,35 @@ export async function markPhone(e164: string, kind: "stop" | "undeliverable"): P
   else console.log(`sendSms: marked …${phoneTail(e164)} ${kind}`);
 }
 
-async function logSid(sid: string, kind: string): Promise<void> {
+const MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function cleanMessageId(value: string | undefined): string | undefined {
+  const id = (value ?? "").trim();
+  return MESSAGE_ID.test(id) ? id : undefined;
+}
+
+async function logSid(sid: string, kind: string, messageId?: string): Promise<void> {
   const admin = serviceClient();
   if (!admin || !sid) return;
-  const { error } = await admin.from("sms_log").insert({ sid, kind, status: "queued" });
-  if (error) console.warn(`sendSms: sms_log insert failed: ${error.message}`);
+  const base = { sid, kind, status: "queued" };
+  const row = messageId ? { ...base, message_id: messageId } : base;
+  const { error } = await admin.from("sms_log").insert(row);
+  if (!error) return;
+  // A delivery report can insert this sid before we do. Attach the chat
+  // message id when the row is already there. If the column is not there
+  // yet, fall back to the sid-only row so the text is still logged.
+  if (messageId && (error as { code?: string }).code === "23505") {
+    const patched = await admin.from("sms_log").update({ message_id: messageId }).eq("sid", sid).is("message_id", null);
+    if (patched.error) console.warn(`sendSms: sms_log message link failed: ${patched.error.message}`);
+    return;
+  }
+  if (messageId) {
+    const retry = await admin.from("sms_log").insert(base);
+    if (!retry.error) return;
+    console.warn(`sendSms: sms_log insert failed: ${retry.error.message}`);
+    return;
+  }
+  console.warn(`sendSms: sms_log insert failed: ${error.message}`);
 }
 
 async function logFailure(kind: string, code: number | undefined): Promise<void> {
@@ -83,7 +110,11 @@ async function logFailure(kind: string, code: number | undefined): Promise<void>
   });
 }
 
-export async function sendSmsDetailed(to: string, body: string, opts: { kind?: string } = {}): Promise<SmsResult> {
+export async function sendSmsDetailed(
+  to: string,
+  body: string,
+  opts: { kind?: string; messageId?: string } = {},
+): Promise<SmsResult> {
   const sid = Deno.env.get("TWILIO_ACCOUNT_SID");
   const token = Deno.env.get("TWILIO_AUTH_TOKEN");
   const from = Deno.env.get("TWILIO_FROM_NUMBER");
@@ -94,7 +125,11 @@ export async function sendSmsDetailed(to: string, body: string, opts: { kind?: s
     to,
     from,
     body,
-    statusCallback: Deno.env.get("TWILIO_STATUS_CALLBACK_URL") ?? "",
+    statusCallback: smsStatusCallbackUrl({
+      enabled: Deno.env.get("SMS_STATUS_CALLBACK_ENABLED") ?? "",
+      supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",
+      legacyUrl: Deno.env.get("TWILIO_STATUS_CALLBACK_URL") ?? "",
+    }),
   });
   if (!fields) {
     console.log(`sendSms: skipped …${phoneTail(to)} (not a textable number)`);
@@ -138,7 +173,7 @@ export async function sendSmsDetailed(to: string, body: string, opts: { kind?: s
     return { ok: false, errorCode: code, skipped: "twilio error" };
   }
   const messageSid = String(data?.sid ?? "");
-  await logSid(messageSid, kind);
+  await logSid(messageSid, kind, cleanMessageId(opts.messageId));
   return { ok: true, sid: messageSid };
 }
 
