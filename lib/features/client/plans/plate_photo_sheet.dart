@@ -89,24 +89,14 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
                 style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),
               ),
               const SizedBox(height: 14),
-              Text(
-                plateNoteLabel,
-                key: const Key("plate-note-label"),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                plateNoteHint,
-                key: const Key("plate-note-hint"),
-                style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),
-              ),
-              const SizedBox(height: 8),
+              const SectionLabel(plateNoteLabel, key: Key("plate-note-label")),
               AppField(
                 key: const Key("plate-note"),
                 controller: _note,
                 minLines: 3,
                 maxLines: 4,
                 maxLength: plateNoteMaxChars,
+                placeholder: plateNoteHint,
               ),
               const SizedBox(height: 14),
               Text(

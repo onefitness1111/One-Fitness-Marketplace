@@ -13,8 +13,8 @@ const platePhotoVisibilityHint = "Make sure all foods are visible, best if separ
 /// Under the weight field. Blank stays the estimate the photo would get today.
 const plateWeightOptionalHint = "Optional. Use the total on the container sticker.";
 
-/// Under the plate photo. Blank is left off the estimate request.
-const plateNoteLabel = "Anything we can't see?";
+/// Section heading under the plate photo. Blank is left off the estimate request.
+const plateNoteLabel = "Anything we can't see? (optional)";
 const plateNoteHint = "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken";
 
 /// Keep in step with `PLATE_NOTE_MAX` in `supabase/functions/_shared/plateNote.mjs`.

@@ -81,7 +81,7 @@ void main() {
     await tester.runAsync(() => precacheImage(MemoryImage(plate), tester.element(find.byType(PlatePhotoSheet))));
     await tester.pumpAndSettle();
     await _shot(tester, "plate-note-empty.png", const [
-      "Anything we can't see?",
+      "ANYTHING WE CAN'T SEE? (OPTIONAL)",
       "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken",
       "Total weight",
       "Estimate plate",
@@ -98,7 +98,7 @@ void main() {
     ));
     expect(noteField.controller!.text, "6 oz chicken, 2 tbsp ranch, rice under the chicken");
     await _shot(tester, "plate-note-filled.png", const [
-      "Anything we can't see?",
+      "ANYTHING WE CAN'T SEE? (OPTIONAL)",
       "6 oz chicken, 2 tbsp ranch, rice under the chicken",
       "Estimate plate",
     ], height: 780);

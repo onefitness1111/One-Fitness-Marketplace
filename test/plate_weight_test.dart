@@ -31,7 +31,7 @@ void main() {
       expect(line.toLowerCase().contains("generat"), isFalse);
       expect(line.toLowerCase().contains("automatic"), isFalse);
     }
-    expect(plateNoteLabel, "Anything we can't see?");
+    expect(plateNoteLabel, "Anything we can't see? (optional)");
     expect(plateNoteHint, "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken");
     expect(plateNoteMaxChars, 300);
   });
@@ -196,8 +196,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(platePhotoVisibilityHint), findsOneWidget);
-      expect(find.text(plateNoteLabel), findsOneWidget);
+      expect(find.text(plateNoteLabel.toUpperCase()), findsOneWidget);
       expect(find.text(plateNoteHint), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.descendant(of: find.byKey(const Key("plate-note")), matching: find.byType(TextField))).decoration?.hintText,
+        plateNoteHint,
+      );
       expect(find.byKey(const Key("plate-note")), findsOneWidget);
       expect(find.text("Total weight"), findsOneWidget);
       expect(find.text(plateWeightOptionalHint), findsOneWidget);
