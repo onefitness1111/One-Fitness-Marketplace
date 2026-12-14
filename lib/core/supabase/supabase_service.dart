@@ -77,6 +77,7 @@ import "../../data/models/waiver_signature_record.dart";
 import "../../data/models/workout_log.dart";
 import "../legal/sms_consent.dart";
 import "../../data/providers/platform_settings_provider.dart";
+import "../utils/gym_membership_notice.dart";
 import "../utils/package_renewal.dart";
 import "contact_reads.dart";
 import "supabase_config.dart";
@@ -2525,6 +2526,73 @@ class SupabaseService {
   /// started yet.
   static Future<Map<String, dynamic>> unfreezeMembership(String clientId) =>
       _invokeFunction("unfreeze-membership", {"clientId": clientId});
+
+  /// Owner-only addresses for the gym membership note. Empty strings mean
+  /// the owner has not saved one yet. Coaches are not granted a row.
+  static Future<GymMembershipMail> loadGymMembershipMail() async {
+    final row = await client
+        .from("gym_membership_mail")
+        .select("gym_email, cc_email")
+        .eq("id", "enrichfit")
+        .maybeSingle();
+    if (row == null) return const GymMembershipMail(gymEmail: "", ccEmail: "");
+    return GymMembershipMail(
+      gymEmail: (row["gym_email"] as String?)?.trim() ?? "",
+      ccEmail: (row["cc_email"] as String?)?.trim() ?? "",
+    );
+  }
+
+  static Future<void> saveGymMembershipMail({
+    required String gymEmail,
+    required String ccEmail,
+  }) async {
+    final gym = gymEmail.trim();
+    final cc = ccEmail.trim();
+    if (gym.isNotEmpty && !looksLikeEmail(gym)) {
+      throw Exception("Enter a full email address, or leave it blank.");
+    }
+    if (cc.isNotEmpty && !looksLikeEmail(cc)) {
+      throw Exception("Enter a full email address, or leave it blank.");
+    }
+    await client.from("gym_membership_mail").update({
+      "gym_email": gym,
+      "cc_email": cc,
+    }).eq("id", "enrichfit");
+  }
+
+  /// Notes already sent for this client, newest first. Owner only.
+  static Future<List<GymMembershipNotice>> loadGymMembershipNotices(String clientId) async {
+    final rows = await client
+        .from("gym_membership_notices")
+        .select("kind, sent_at")
+        .eq("client_id", clientId)
+        .order("sent_at", ascending: false);
+    return [
+      for (final row in rows)
+        if (row is Map)
+          if (GymMembershipNotice.fromJson(row.cast<String, dynamic>()) case final notice?) notice,
+    ];
+  }
+
+  /// Sends the note the owner reviewed. The server chooses To and CC from
+  /// the saved settings. [kind] is "freeze" or "resume".
+  static Future<Map<String, dynamic>> sendGymMembershipNotice({
+    required String clientId,
+    required String kind,
+    required String startOn,
+    required String endOn,
+    String? resumeOn,
+    required String subject,
+    required String text,
+  }) => _invokeFunction("send-gym-membership-notice", {
+    "clientId": clientId,
+    "kind": kind,
+    "startOn": startOn,
+    "endOn": endOn,
+    if (resumeOn != null) "resumeOn": resumeOn,
+    "subject": subject,
+    "text": text,
+  });
 
   /// How many free session-adds the signed-in coach has used this week.
   static Future<int> coachFreeAddsUsed() async {
