@@ -188,9 +188,12 @@ void main() {
     await tester.tap(find.byKey(const Key("meal-fold-meals-breakfast")));
     await tester.pumpAndSettle();
     expect(find.text("Portion sized to your plan"), findsNWidgets(2));
-    expect(find.text("519"), findsOneWidget);
+    expect(find.text("217"), findsOneWidget);
     expect(find.text("381"), findsOneWidget);
-    expect(find.text("7 whole"), findsOneWidget);
+    expect(find.text("1 whole"), findsOneWidget);
+    expect(find.text("0.5 tsp"), findsOneWidget);
+    expect(find.text("0 cup"), findsNothing);
+    expect(find.text("0 tsp"), findsNothing);
     expect(find.text("1.75 cup"), findsOneWidget);
     await _save(tester, "meal-fitted-before-after.png", bottomText: "Fit a serving to my budget");
   });

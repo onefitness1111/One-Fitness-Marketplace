@@ -98,7 +98,7 @@ Ingredient oil() => const Ingredient(
     );
 
 void main() {
-  test("protein foods stay up while fatty extras shrink to the fat room", () {
+  test("veggie egg scramble stays in proportion, keeps every ingredient, and respects the fat cap", () {
     final base = [eggs(3), spinach(), pepper(), cheddar(), oil()];
     final resized = resizePortions(
       ingredients: base,
@@ -108,19 +108,22 @@ void main() {
       statedFats: 28.3,
       budget: breakfast550(),
     );
+    final fatCap = 550 * 0.25 / 9;
 
     expect(resized.fits, isTrue);
-    expect(resized.ingredients[0].qty, 7);
-    expect(resized.ingredients[1].qty, 1);
+    expect(resized.ingredients[0].qty, 1);
+    expect(resized.ingredients[0].qty! <= 6, isTrue);
+    expect(resized.ingredients[1].qty, 0.5);
     expect(resized.ingredients[2].qty, 0.25);
-    expect(resized.ingredients[3].qty, 0);
-    expect(resized.ingredients[4].qty, 0);
-    expect(resized.macros.calories, lessThanOrEqualTo(550));
-    expect(resized.macros.calories, 519);
-    expect(resized.macros.protein, 45.3);
-    expect(resized.macros.carbs, 5.7);
-    expect(resized.macros.fats, 33.8);
-    expect(resized.macros.protein, greaterThan(27));
+    expect(resized.ingredients[3].qty, 0.25);
+    expect(resized.ingredients[4].qty, 0.5);
+    for (final ing in resized.ingredients) {
+      expect(ing.qty! > 0, isTrue, reason: ing.item);
+    }
+    expect(resized.macros.calories, 217);
+    expect(resized.macros.calories, lessThanOrEqualTo(550 * portionCapTolerance));
+    expect(resized.macros.fats, 16.4);
+    expect(resized.macros.fats, lessThanOrEqualTo(fatCap * portionCapTolerance + 0.05));
     expect(base[0].qty, 3);
   });
 
@@ -212,7 +215,18 @@ void main() {
   });
 
   test("scale-up stops at 3x and a meal with no calorie box stays as written", () {
-    final grown = resizePortions(
+    final even = resizePortions(
+      ingredients: [steak(1)],
+      statedCalories: 55,
+      statedProtein: 7.7,
+      statedCarbs: 0,
+      statedFats: 2.5,
+      budget: const SlotBudget(calories: 5000),
+    );
+    expect(even.ingredients.single.qty, 3);
+    expect(even.fits, isTrue);
+
+    final boosted = resizePortions(
       ingredients: [steak(1)],
       statedCalories: 55,
       statedProtein: 7.7,
@@ -220,8 +234,8 @@ void main() {
       statedFats: 2.5,
       budget: const SlotBudget(calories: 5000, protein: 200),
     );
-    expect(grown.ingredients.single.qty, 3);
-    expect(grown.fits, isTrue);
+    expect(boosted.ingredients.single.qty, 2);
+    expect(boosted.fits, isTrue);
 
     final asWritten = resizePortions(
       ingredients: [eggs(3), oil()],
