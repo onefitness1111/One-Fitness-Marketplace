@@ -332,7 +332,8 @@ void main() {
     await _saveShot(tester, "enrichfit-templates-freeze");
 
     await tester.tap(find.text("Cancellation"));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining("{{cancellation_date}}"), findsWidgets);
     await _saveShot(tester, "enrichfit-templates-cancel");
 
