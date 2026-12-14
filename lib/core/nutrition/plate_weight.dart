@@ -10,11 +10,14 @@ const hotBarPhotoTip =
 /// Shown beside the optional weight on the plate photo screen.
 const platePhotoVisibilityHint = "Make sure all foods are visible, best if separated.";
 
-/// Under the weight field. Blank stays the estimate the photo would get today.
-const plateWeightOptionalHint = "Optional. Use the total on the container sticker.";
+/// Section heading for the sticker weight. Same style as the plate photo heading.
+const plateWeightLabel = "(Optional) Total weight";
+
+/// Under the weight field. The heading already says this is optional.
+const plateWeightOptionalHint = "Use the total on the container sticker.";
 
 /// Section heading under the plate photo. Blank is left off the estimate request.
-const plateNoteLabel = "Anything we can't see? (optional)";
+const plateNoteLabel = "(Optional) Anything we can't see? / Anything we should know?";
 const plateNoteHint = "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken";
 
 /// Keep in step with `PLATE_NOTE_MAX` in `supabase/functions/_shared/plateNote.mjs`.

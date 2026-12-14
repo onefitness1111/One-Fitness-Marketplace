@@ -24,6 +24,7 @@ void main() {
       platePhotoVisibilityHint,
       plateWeightOptionalHint,
       plateWeightInvalidMessage,
+      plateWeightLabel,
       plateNoteLabel,
       plateNoteHint,
     ]) {
@@ -31,7 +32,9 @@ void main() {
       expect(line.toLowerCase().contains("generat"), isFalse);
       expect(line.toLowerCase().contains("automatic"), isFalse);
     }
-    expect(plateNoteLabel, "Anything we can't see? (optional)");
+    expect(plateNoteLabel, "(Optional) Anything we can't see? / Anything we should know?");
+    expect(plateWeightLabel, "(Optional) Total weight");
+    expect(plateWeightOptionalHint, "Use the total on the container sticker.");
     expect(plateNoteHint, "e.g. 6 oz chicken, 2 tbsp ranch, rice under the chicken");
     expect(plateNoteMaxChars, 300);
   });
@@ -197,13 +200,20 @@ void main() {
 
       expect(find.text(platePhotoVisibilityHint), findsOneWidget);
       expect(find.text(plateNoteLabel.toUpperCase()), findsOneWidget);
+      expect(find.text(plateWeightLabel.toUpperCase()), findsOneWidget);
       expect(find.text(plateNoteHint), findsOneWidget);
+      final noteLabel = tester.getRect(find.descendant(
+        of: find.byKey(const Key("plate-note-label")),
+        matching: find.byType(Text),
+      ));
+      expect(noteLabel.left, greaterThanOrEqualTo(0));
+      expect(noteLabel.right, lessThanOrEqualTo(width));
+      if (width <= 320) expect(noteLabel.height, greaterThan(18), reason: "the long heading wraps");
       expect(
         tester.widget<TextField>(find.descendant(of: find.byKey(const Key("plate-note")), matching: find.byType(TextField))).decoration?.hintText,
         plateNoteHint,
       );
       expect(find.byKey(const Key("plate-note")), findsOneWidget);
-      expect(find.text("Total weight"), findsOneWidget);
       expect(find.text(plateWeightOptionalHint), findsOneWidget);
       expect(find.text("oz"), findsWidgets);
       expect(tester.takeException(), isNull);

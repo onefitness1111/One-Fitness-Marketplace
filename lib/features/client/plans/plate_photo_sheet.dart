@@ -99,12 +99,7 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
                 placeholder: plateNoteHint,
               ),
               const SizedBox(height: 14),
-              Text(
-                "Total weight",
-                key: const Key("plate-weight-label"),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
-              ),
-              const SizedBox(height: 4),
+              const SectionLabel(plateWeightLabel, key: Key("plate-weight-label")),
               Text(
                 plateWeightOptionalHint,
                 style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mute),
