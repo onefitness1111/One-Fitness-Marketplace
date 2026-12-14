@@ -86,9 +86,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     if (oldWidget.clientId != widget.clientId) {
       _stripeAskedFor = null;
       _stripeRenewalCents = null;
-      _gymNotices = const [];
       _gymDraft = null;
-      _loadGymNotices();
     }
   }
 
@@ -136,7 +134,6 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       final phone = await SupabaseService.loadEmergencyPhone(widget.clientId);
       if (mounted) setState(() => _emergencyPhone = phone);
     });
-    _loadGymNotices();
   }
 
   bool _editing = false;
@@ -153,15 +150,34 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   final _freezeEnd = TextEditingController();
   final _freezeReason = TextEditingController();
   String? _freezeErr;
-  List<GymMembershipNotice> _gymNotices = const [];
   GymMembershipNoticeDraft? _gymDraft;
 
-  Future<void> _loadGymNotices() async {
-    if (ref.read(trainerAuthProvider) != "owner") return;
+  Future<void> _finishGymReview({required bool dismiss}) async {
+    final pendingId = _gymDraft?.pendingId;
+    setState(() => _gymDraft = null);
+    if (dismiss && pendingId != null) {
+      try {
+        await SupabaseService.dismissGymPendingNotice(pendingId);
+      } catch (_) {}
+    }
+  }
+
+  Future<GymEmailTemplates> _gymTemplates() async {
     try {
-      final rows = await SupabaseService.loadGymMembershipNotices(widget.clientId);
-      if (mounted) setState(() => _gymNotices = rows);
+      return await SupabaseService.loadGymEmailTemplates();
+    } catch (_) {
+      return GymEmailTemplates.defaults;
+    }
+  }
+
+  Future<GymPendingNotice?> _pendingCancelFor(String clientId) async {
+    try {
+      final rows = await SupabaseService.loadGymPendingNotices();
+      for (final row in rows) {
+        if (row.clientId == clientId) return row;
+      }
     } catch (_) {}
+    return null;
   }
 
   /// Opens the review after a successful owner freeze, or after the owner
@@ -241,10 +257,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     if (draft != null && ref.watch(trainerAuthProvider) == "owner") {
       return LocalBackScope(
         isOpen: true,
-        onBack: () => setState(() => _gymDraft = null),
+        onBack: () => _finishGymReview(dismiss: false),
         child: GymMembershipNoticeScreen(
           draft: draft,
-          onClose: () => setState(() => _gymDraft = null),
+          onClose: () => _finishGymReview(dismiss: false),
+          onSkip: () => _finishGymReview(dismiss: true),
           onSend: (subject, body) async {
             await SupabaseService.sendGymMembershipNotice(
               clientId: draft.clientId,
@@ -252,10 +269,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               startOn: draft.startOn,
               endOn: draft.endOn,
               resumeOn: draft.resumeOn,
+              pendingId: draft.pendingId,
+              manual: draft.manual,
               subject: subject,
               text: body,
             );
-            await _loadGymNotices();
           },
         ),
       );
@@ -612,12 +630,6 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                 ),
                               ),
                             ),
-                          if (ref.watch(trainerAuthProvider) == "owner")
-                            for (final notice in _gymNotices)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: EnrichFitNotifiedText(notice: notice),
-                              ),
                           if ((plan == null ? null : heldSessionsLeft(info, plan, bookings)) case final held?)
                             Padding(
                               padding: const EdgeInsets.only(top: 3),
@@ -1395,6 +1407,17 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               clearMembershipCancelsAt: true,
             ));
       }
+      if (ref.read(trainerAuthProvider) == "owner" && plan.kind == PlanKind.membership) {
+        final pending = await _pendingCancelFor(info.id);
+        final ends = calendarDay(cancelsAt).isEmpty ? (pending?.endsOn ?? isoTodayPacific()) : calendarDay(cancelsAt);
+        final templates = await _gymTemplates();
+        await _openGymNotice(templates.cancelNote(
+          clientId: info.id,
+          clientName: info.name,
+          endsOn: ends,
+          pendingId: pending?.id,
+        ));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1460,7 +1483,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         );
       }
       if (mounted) setState(() => _freezing = false);
-      await _openGymNotice(gymFreezeDraft(
+      final templates = await _gymTemplates();
+      await _openGymNotice(templates.freezeNote(
         clientId: info.id,
         clientName: info.name,
         startOn: start,

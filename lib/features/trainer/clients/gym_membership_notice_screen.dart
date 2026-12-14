@@ -11,11 +11,16 @@ class GymMembershipNoticeScreen extends StatefulWidget {
     required this.draft,
     required this.onSend,
     required this.onClose,
+    this.onSkip,
   });
 
   final GymMembershipNoticeDraft draft;
   final Future<void> Function(String subject, String body) onSend;
   final VoidCallback onClose;
+
+  /// Skip. When omitted, it only closes. A waiting cancel note passes a
+  /// callback that also removes that note.
+  final VoidCallback? onSkip;
 
   @override
   State<GymMembershipNoticeScreen> createState() =>
@@ -73,9 +78,15 @@ class _GymMembershipNoticeScreenState extends State<GymMembershipNoticeScreen> {
   Widget build(BuildContext context) {
     final draft = widget.draft;
     final missingGym = !draft.canSend;
-    final title = draft.kind == "resume"
-        ? "Review unfreeze email"
-        : "Review freeze email";
+    final early = draft.kind == "resume" &&
+        draft.resumeOn != null &&
+        draft.resumeOn!.compareTo(draft.endOn) < 0;
+    final title = switch (draft.kind) {
+      "pause" => "Review pause email",
+      "cancel" => "Review cancel email",
+      "resume" => early ? "Review unfreeze email" : "Review resume email",
+      _ => "Review freeze email",
+    };
     return ColoredBox(
       color: AppColors.bg,
       child: ListView(
@@ -164,7 +175,7 @@ class _GymMembershipNoticeScreenState extends State<GymMembershipNoticeScreen> {
           const SizedBox(height: 8),
           BtnGhost(
             full: true,
-            onPressed: _busy ? null : widget.onClose,
+            onPressed: _busy ? null : (widget.onSkip ?? widget.onClose),
             child: const Text("Skip"),
           ),
         ],
@@ -231,7 +242,7 @@ class EnrichFitNotifiedText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      enrichFitNotifiedLabel(notice),
+      enrichFitHistoryLabel(notice),
       style: TextStyle(
         fontSize: 11,
         color: AppColors.gold,

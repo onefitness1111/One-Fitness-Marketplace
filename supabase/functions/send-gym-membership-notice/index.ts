@@ -39,21 +39,32 @@ serve(async (req) => {
   try {
     const body = await req.json();
     const clientId = String(body.clientId ?? "").trim();
-    const kind = body.kind === "freeze" || body.kind === "resume" ? body.kind : "";
+    const pendingId = String(body.pendingId ?? "").trim();
+    const kind = ["freeze", "resume", "pause", "cancel"].includes(body.kind) ? body.kind : "";
     const startOn = String(body.startOn ?? "").trim();
     const endOn = String(body.endOn ?? "").trim();
     const resumeOn = String(body.resumeOn ?? "").trim();
+    const manual = body.manual === true;
     const subject = clip(body.subject, 200, "Subject");
     const text = clip(body.text, 4000, "Message");
-    if (!clientId) throw new Error("clientId is required");
-    if (!kind) throw new Error("This note has to be a freeze or an early unfreeze.");
+    if (!clientId && !pendingId) throw new Error("clientId is required");
+    if (!kind) throw new Error("This note has to be a freeze, a pause, a resume, or a cancel.");
     if (!isIsoDay(startOn) || !isIsoDay(endOn) || startOn > endOn) {
       throw new Error("Dates must be YYYY-MM-DD, and the end date has to be on or after the start.");
     }
-    if (kind === "resume") {
+    if (kind === "cancel" && startOn !== endOn) {
+      throw new Error("A cancel note uses the date the membership ends.");
+    }
+    if (kind === "resume" && !manual) {
       if (!isIsoDay(resumeOn) || !unfreezeIsEarly(resumeOn, endOn)) {
         throw new Error("A freeze that ends on its scheduled date is not emailed. This note is only for ending one early.");
       }
+    }
+    if (kind === "resume" && manual && resumeOn !== endOn) {
+      throw new Error("A resume note uses one date.");
+    }
+    if ((kind === "freeze" || kind === "pause") && resumeOn) {
+      throw new Error("That note does not take a separate resume field.");
     }
 
     const user = await callerUser(req);
@@ -73,28 +84,45 @@ serve(async (req) => {
     }
     const cc = looksLikeEmail(ccEmail) ? [ccEmail] : [];
 
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("role, email, phone")
-      .eq("id", clientId)
-      .maybeSingle();
-    if (profile?.role !== "client") throw new Error("Couldn't find this client.");
-    if (noticeLeaksPrivate(`${subject}\n${text}`, { email: profile.email, phone: profile.phone })) {
+    let pending: { id: string; client_id: string | null; client_name: string; ends_on: string } | null = null;
+    if (pendingId) {
+      const { data } = await admin
+        .from("gym_membership_pending")
+        .select("id, client_id, client_name, kind, ends_on")
+        .eq("id", pendingId)
+        .maybeSingle();
+      if (!data || data.kind !== "cancel") throw new Error("That note is no longer waiting.");
+      if (dayOf(data.ends_on) !== endOn) throw new Error("That note's date does not match.");
+      pending = data;
+    }
+
+    const profileId = clientId || String(pending?.client_id ?? "");
+    const { data: profile } = profileId
+      ? await admin.from("profiles").select("role, name, email, phone").eq("id", profileId).maybeSingle()
+      : { data: null };
+    if (profile && profile.role !== "client") throw new Error("Couldn't find this client.");
+    if (!profile && !pending) throw new Error("Couldn't find this client.");
+    if (noticeLeaksPrivate(`${subject}\n${text}`, { email: profile?.email, phone: profile?.phone })) {
       throw new Error(PRIVATE_NOTICE_ERROR);
     }
 
-    const { data: client } = await admin
-      .from("clients")
-      .select("membership_paused, membership_paused_at, membership_freeze_ends_at")
-      .eq("profile_id", clientId)
-      .maybeSingle();
-    if (kind === "freeze") {
-      if (dayOf(client?.membership_paused_at) !== startOn || dayOf(client?.membership_freeze_ends_at) !== endOn) {
-        throw new Error("Those dates don't match the freeze on this membership.");
+    if (!manual && (kind === "freeze" || kind === "resume")) {
+      const { data: client } = await admin
+        .from("clients")
+        .select("membership_paused, membership_paused_at, membership_freeze_ends_at")
+        .eq("profile_id", profileId)
+        .maybeSingle();
+      if (kind === "freeze") {
+        if (dayOf(client?.membership_paused_at) !== startOn || dayOf(client?.membership_freeze_ends_at) !== endOn) {
+          throw new Error("Those dates don't match the freeze on this membership.");
+        }
+      } else if (client?.membership_paused === true || dayOf(client?.membership_freeze_ends_at)) {
+        throw new Error("End the freeze before asking the gym to resume it.");
       }
-    } else if (client?.membership_paused === true || dayOf(client?.membership_freeze_ends_at)) {
-      throw new Error("End the freeze before asking the gym to resume it.");
     }
+
+    const rawName = String(pending?.client_name || profile?.name || "").replace(/\s+/g, " ").trim();
+    const loggedName = !rawName || rawName.includes("@") ? "this client" : rawName.slice(0, 120);
 
     await enforceRateLimit(admin, user.id, "email");
     const business = await businessName(admin);
@@ -107,13 +135,17 @@ serve(async (req) => {
 
     const sentAt = new Date().toISOString();
     const { error: logError } = await admin.from("gym_membership_notices").insert({
-      client_id: clientId,
+      client_id: profileId || null,
+      client_name: loggedName || null,
       kind,
       start_on: startOn,
       end_on: endOn,
       resume_on: kind === "resume" ? resumeOn : null,
       sent_at: sentAt,
     });
+    if (pending) {
+      await admin.from("gym_membership_pending").delete().eq("id", pending.id);
+    }
     if (logError) {
       console.error("send-gym-membership-notice log failed:", logError.message);
       return json({
