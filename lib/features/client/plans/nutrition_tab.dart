@@ -166,6 +166,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
 
   Future<void> _restaurant(String category, String label) async {
     final request = _restaurantRequest(category);
+    final home = ref.read(clientInfoProvider);
     final item = await showRestaurantSheet(
       context,
       slot: category,
@@ -174,6 +175,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
       proteinTarget: request.proteinTarget,
       nothingLeft: request.nothingLeft,
       nothingLeftMessage: restaurantRoomMessage(DateTime.now()),
+      homeLat: home.homeLat,
+      homeLng: home.homeLng,
     );
     if (item == null) return;
     final id = ref.read(clientInfoProvider).id;

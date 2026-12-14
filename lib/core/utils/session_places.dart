@@ -111,23 +111,10 @@ final coachSetPlacesProvider = Provider<List<SessionPlace>>((ref) {
 /// Returns null only when neither is available, in which case distances are
 /// left off rather than guessed.
 final clientOriginProvider = FutureProvider<({double lat, double lng})?>((ref) async {
-  try {
-    if (await Geolocator.isLocationServiceEnabled()) {
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
-      }
-      if (perm == LocationPermission.always || perm == LocationPermission.whileInUse) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium),
-        );
-        return (lat: pos.latitude, lng: pos.longitude);
-      }
-    }
-  } catch (_) {
-    // Fall through to the profile place — a refused or failed fix is an
-    // ordinary outcome here, not an error worth surfacing.
-  }
+  // Same permission check as the nearest-gym list. A refusal or a failed
+  // fix falls through; it is not shown as an error.
+  final device = await devicePoint();
+  if (device != null) return device;
 
   // The point the client set for themselves, kept from the last time they
   // used their position or dropped a pin.
