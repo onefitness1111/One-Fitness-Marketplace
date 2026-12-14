@@ -9,6 +9,7 @@ import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
+import "../../../data/providers/program_build.dart";
 import "../../../data/providers/program_draft_request.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../chat/coach_chat_screen.dart";
@@ -21,6 +22,7 @@ import "intake_tab.dart";
 import "logged_tab.dart";
 import "notes_tab.dart";
 import "plans_tab.dart";
+import "program_build_banner.dart";
 import "merit_badges_tab.dart";
 import "points_tab.dart";
 import "profile_tab.dart";
@@ -233,6 +235,7 @@ class _TrainerViewState extends ConsumerState<TrainerView> {
               onChanged: (i) => _goTab(i >= _primary.length ? "more" : _primary[i].key),
             ),
           ),
+          ProgramBuildBanner(clientId: widget.clientId),
           Expanded(
             child: AnimatedScreenSwitcher(
               screenKey: _tab,
@@ -256,6 +259,18 @@ class _TrainerViewState extends ConsumerState<TrainerView> {
           clientId: widget.clientId,
           onGoToIntake: _goToIntakeForm,
           onRequestProgram: (kind) {
+            final record = ref.read(trainerClientRecordsProvider)[widget.clientId];
+            final hasProgram = kind == "nutrition"
+                ? (record?.savedNutritionPrograms.isNotEmpty ?? false)
+                : (record?.savedPrograms.isNotEmpty ?? false);
+            // Set the in-progress state before the Plans screen builds, so
+            // the buttons are already disabled on the first frame.
+            ref.read(programBuildProvider.notifier).start(
+                  clientId: widget.clientId,
+                  kind: kind,
+                  forceRegenerate: hasProgram,
+                  clearRefresh: true,
+                );
             ref.read(programDraftRequestProvider.notifier).ask(widget.clientId, kind);
             _visit("plans", "programs");
           },

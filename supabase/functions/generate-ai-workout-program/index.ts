@@ -1,5 +1,7 @@
 // Proposed replacement. Not deployed until you deploy this function.
-// Only the owner can start generation. The rest of this file is the live function.
+// Only the owner can start generation. A second build for the same client
+// is refused, and success is returned only after the draft is read back.
+// The draft itself is unchanged.
 // Drafts a client's first workout program with Claude once both intake
 // forms (Personal Training + Physical Assessment) are complete. Called
 // fire-and-forget from IntakeArea.jsx's saveAssessment the moment the
@@ -38,6 +40,7 @@ import { deriveClientGoal, formatClientGoal, repMismatchWarning, repsFromModel }
 import { workoutProgramSystemPrompt } from "./system_prompt.mjs";
 import { buildAttachmentBlocks } from "../_shared/intakeAttachments.ts";
 import { intakeForAi } from "../_shared/currentIntake.mjs";
+import { claimProgramBuild, releaseProgramBuild, saveProgramDraft } from "../_shared/programBuild.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -157,9 +160,14 @@ const PROGRAM_SCHEMA = {
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
 
+  let clientId = "";
+  let buildToken: string | null = null;
+  let admin: ReturnType<typeof createClient> | null = null;
+
   try {
     const body = await req.json();
-    const { clientId, forceRegenerate } = body;
+    clientId = body.clientId;
+    const forceRegenerate = body.forceRegenerate;
     const mode = body.mode === "resize" || body.mode === "suggestions" ? body.mode : "full";
     if (!clientId) throw new Error("clientId is required");
 
@@ -171,7 +179,8 @@ serve(async (req) => {
     const { data: { user }, error: userErr } = await authedClient.auth.getUser();
     if (userErr || !user) throw new Error("Not signed in.");
 
-    const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    const db = admin;
     const { data: callerProfile } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
     // Only the owner may start a draft. Coaches can still review and approve
     // one that already exists; a client cannot generate one.
@@ -252,6 +261,12 @@ serve(async (req) => {
       return new Response(JSON.stringify({ ok: false, reason: "program-missing" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
     }
 
+    const token = await claimProgramBuild(db, clientId, "training");
+    if (!token) {
+      return new Response(JSON.stringify({ ok: false, reason: "already-building" }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+    }
+    buildToken = token;
+
     // A first program always needs the model, even when a safety stop means
     // there are no suggested slots. The other modes call it only for days
     // that cannot be copied from the program the client already has.
@@ -267,13 +282,8 @@ serve(async (req) => {
     }
 
     async function writeDraft(entry: any) {
-      const nextPrograms = [
-        ...savedPrograms.filter((p: any) => !(p.source === "ai" && p.status === "draft")),
-        entry,
-      ];
-      const { error: upsertErr } = await admin.from("client_records")
-        .upsert({ profile_id: clientId, data: { ...record, savedPrograms: nextPrograms } });
-      if (upsertErr) throw upsertErr;
+      const saved = await saveProgramDraft(db, clientId, "training", entry);
+      if (!saved) throw new Error("The program didn't save. Please try again.");
       return new Response(JSON.stringify({ ok: true, programId: entry.id, repGoalWarning: entry.repGoalWarning ?? null }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
     }
 
@@ -574,5 +584,7 @@ serve(async (req) => {
     const message = e instanceof Error ? e.message : String(e);
     console.error("generate-ai-workout-program failed:", message);
     return new Response(JSON.stringify({ error: message }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+  } finally {
+    if (admin && buildToken) await releaseProgramBuild(admin, clientId, buildToken);
   }
 });

@@ -19,6 +19,7 @@ import "../../../data/models/nutrition_plan.dart";
 import "../../../data/models/program_day.dart";
 import "../../../data/models/saved_program.dart";
 import "../../../data/providers/platform_settings_provider.dart";
+import "../../../data/providers/program_build.dart";
 import "../../../data/providers/program_draft_request.dart";
 import "../../../data/providers/program_edit_focus.dart";
 import "../../../data/providers/trainer_providers.dart";
@@ -253,10 +254,6 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     });
   }
 
-  bool _generatingWorkoutDraft = false;
-  bool _regeneratingWorkoutDraft = false;
-  bool _generatingNutritionDraft = false;
-  bool _regeneratingNutritionDraft = false;
   bool _busy = false;
   String? _error;
   String _libraryTab = "training";
@@ -266,20 +263,6 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   final List<String> _libraryTabHistory = [];
 
   ClientRecord get _record => ref.watch(trainerClientRecordsProvider)[widget.clientId] ?? widget.record;
-
-  String _staffText(String message) =>
-      staffDraftText(message, isOwner: ref.read(trainerAuthProvider) == "owner");
-
-  void _showAlert(String message) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        content: Text(message),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text("OK"))],
-      ),
-    );
-  }
 
   Future<bool> _confirm(String message, {String confirmLabel = "Confirm"}) async {
     final result = await showDialog<bool>(
@@ -296,13 +279,6 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
     return result ?? false;
   }
 
-  Future<void> _refreshClient() async {
-    try {
-      final fresh = await SupabaseService.loadClientRecord(widget.clientId);
-      ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (_) => fresh);
-    } catch (_) {}
-  }
-
   // ── Workout AI draft ────────────────────────────────────────────────
 
   /// O3: rebuild the program from the newest intake. Owner only, here and
@@ -310,42 +286,23 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   Future<void> _draftFromRefresh(String kind) async {
     if (ref.read(trainerAuthProvider) != "owner") return;
     final nutrition = kind == "nutrition";
+    final record = ref.read(trainerClientRecordsProvider)[widget.clientId] ?? widget.record;
     final hasProgram = nutrition
-        ? _record.savedNutritionPrograms.isNotEmpty
-        : _record.savedPrograms.isNotEmpty;
-    try {
-      final res = nutrition
-          ? await SupabaseService.generateAiNutritionProgram(widget.clientId, forceRegenerate: hasProgram)
-          : await SupabaseService.generateAiWorkoutProgram(widget.clientId, forceRegenerate: hasProgram);
-      if (res["ok"] == false) {
-        _showAlert(res["reason"] == "intakes-incomplete" || res["reason"] == "nutrition-intake-incomplete"
-            ? "That intake isn't marked complete yet."
-            : "Couldn't rebuild the program from the new intake.");
-        return;
-      }
-      await SupabaseService.clearProgramRefresh(widget.clientId, kind);
-      ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (r) {
-        final flags = Map<String, String>.from(r.programRefresh)..remove(kind);
-        return r.copyWith(programRefresh: flags);
-      });
-    } catch (e) {
-      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
-    }
-    await _refreshClient();
+        ? record.savedNutritionPrograms.isNotEmpty
+        : record.savedPrograms.isNotEmpty;
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: kind,
+          forceRegenerate: hasProgram,
+          clearRefresh: true,
+        );
   }
 
-  Future<void> _generateWorkoutDraft() async {
-    setState(() => _generatingWorkoutDraft = true);
-    try {
-      final res = await SupabaseService.generateAiWorkoutProgram(widget.clientId);
-      if (res["ok"] == false) {
-        _showAlert(res["reason"] == "intakes-incomplete" ? "The Personalized Training Intake isn't marked complete yet." : "A workout program already exists for this client.");
-      }
-    } catch (e) {
-      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _generatingWorkoutDraft = false);
+  void _generateWorkoutDraft() {
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "training",
+        );
   }
 
   Future<void> _regenerateWorkoutDraft() async {
@@ -354,14 +311,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       confirmLabel: "Draft fresh workout",
     );
     if (!ok) return;
-    setState(() => _regeneratingWorkoutDraft = true);
-    try {
-      await SupabaseService.generateAiWorkoutProgram(widget.clientId, forceRegenerate: true);
-    } catch (e) {
-      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _regeneratingWorkoutDraft = false);
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "training",
+          forceRegenerate: true,
+        );
   }
 
   Future<void> _approveWorkoutDraft(SavedProgram draft) async {
@@ -514,18 +468,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   // ── Nutrition AI draft ──────────────────────────────────────────────
 
-  Future<void> _generateNutritionDraft() async {
-    setState(() => _generatingNutritionDraft = true);
-    try {
-      final res = await SupabaseService.generateAiNutritionProgram(widget.clientId);
-      if (res["ok"] == false) {
-        _showAlert(res["reason"] == "nutrition-intake-incomplete" ? "The Nutrition Intake isn't marked complete yet." : "A draft already exists for this client.");
-      }
-    } catch (e) {
-      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _generatingNutritionDraft = false);
+  void _generateNutritionDraft() {
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "nutrition",
+        );
   }
 
   Future<void> _regenerateNutritionDraft() async {
@@ -534,14 +481,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       confirmLabel: "Draft fresh targets",
     );
     if (!ok) return;
-    setState(() => _regeneratingNutritionDraft = true);
-    try {
-      await SupabaseService.generateAiNutritionProgram(widget.clientId, forceRegenerate: true);
-    } catch (e) {
-      _showAlert(_staffText(e.toString().replaceFirst("Exception: ", "")));
-    }
-    await _refreshClient();
-    if (mounted) setState(() => _regeneratingNutritionDraft = false);
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "nutrition",
+          forceRegenerate: true,
+        );
   }
 
   Future<void> _approveNutritionDraft(NutritionProgramEntry draft) async {
@@ -727,6 +671,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   @override
   Widget build(BuildContext context) {
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
     final record = _record;
     final workoutDrafts = record.savedPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
     final nutritionDrafts = record.savedNutritionPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
@@ -770,9 +715,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 if (isOwner)
                   BtnGold(
                     full: true,
-                    onPressed: (_generatingWorkoutDraft || _regeneratingWorkoutDraft) ? null : (hasAnyAiWorkout ? _regenerateWorkoutDraft : _generateWorkoutDraft),
-                    child: Text(_generatingWorkoutDraft || _regeneratingWorkoutDraft
-                        ? "Generating…"
+                    onPressed: building ? null : (hasAnyAiWorkout ? _regenerateWorkoutDraft : _generateWorkoutDraft),
+                    child: Text(building
+                        ? programBuildButtonLabel
                         : hasAnyAiWorkout
                             ? "Regenerate draft"
                             : "Draft a workout"),
@@ -850,8 +795,8 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                     if (isOwner) ...[
                       Expanded(
                         child: BtnGhost(
-                          onPressed: _regeneratingWorkoutDraft ? null : _regenerateWorkoutDraft,
-                          child: Text(_regeneratingWorkoutDraft ? "Regenerating…" : "Regenerate"),
+                          onPressed: building ? null : _regenerateWorkoutDraft,
+                          child: Text(building ? programBuildButtonLabel : "Regenerate"),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -890,9 +835,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 if (isOwner)
                   BtnGold(
                     full: true,
-                    onPressed: (_generatingNutritionDraft || _regeneratingNutritionDraft) ? null : (hasAnyAiNutrition ? _regenerateNutritionDraft : _generateNutritionDraft),
-                    child: Text(_generatingNutritionDraft || _regeneratingNutritionDraft
-                        ? "Generating…"
+                    onPressed: building ? null : (hasAnyAiNutrition ? _regenerateNutritionDraft : _generateNutritionDraft),
+                    child: Text(building
+                        ? programBuildButtonLabel
                         : hasAnyAiNutrition
                             ? "Regenerate targets"
                             : "Draft nutrition targets"),
@@ -935,8 +880,8 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                     if (isOwner) ...[
                       Expanded(
                         child: BtnGhost(
-                          onPressed: _regeneratingNutritionDraft ? null : _regenerateNutritionDraft,
-                          child: Text(_regeneratingNutritionDraft ? "Regenerating…" : "Regenerate"),
+                          onPressed: building ? null : _regenerateNutritionDraft,
+                          child: Text(building ? programBuildButtonLabel : "Regenerate"),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -1230,26 +1175,13 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     });
   }
 
-  Future<void> _reloadRecord() async {
-    final fresh = await SupabaseService.loadClientRecord(widget.clientId);
-    if (!mounted) return;
-    ref.read(trainerClientRecordsProvider.notifier).update(widget.clientId, (_) => fresh);
-  }
-
-  Future<void> _createDaysDraft() async {
-    await _run(() async {
-      final res = await SupabaseService.generateAiWorkoutProgram(
-        widget.clientId,
-        forceRegenerate: true,
-        mode: "resize",
-      );
-      if (res["ok"] == false) {
-        throw Exception(res["reason"] == "not-an-upgrade"
-            ? "This program already has as many days as the plan supports."
-            : "Couldn't create the draft.");
-      }
-      await _reloadRecord();
-    }, whatFailed: "Couldn't create the draft");
+  void _createDaysDraft() {
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "training",
+          forceRegenerate: true,
+          mode: "resize",
+        );
   }
 
   Future<void> _refreshSuggestions() async {
@@ -1258,17 +1190,12 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
       confirmLabel: "Create draft",
     );
     if (!ok) return;
-    await _run(() async {
-      final res = await SupabaseService.generateAiWorkoutProgram(
-        widget.clientId,
-        forceRegenerate: true,
-        mode: "suggestions",
-      );
-      if (res["ok"] == false) {
-        throw Exception("Couldn't refresh the suggested days.");
-      }
-      await _reloadRecord();
-    }, whatFailed: "Couldn't refresh the suggested days");
+    ref.read(programBuildProvider.notifier).start(
+          clientId: widget.clientId,
+          kind: "training",
+          forceRegenerate: true,
+          mode: "suggestions",
+        );
   }
 
   Future<void> _startFromTemplate() async {
@@ -1517,6 +1444,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final record = _record;
     if (record == null) return const SizedBox.shrink();
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
     final current = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
     // Same days the client trains from when a program is assigned. The live
     // split is shown only when nothing is assigned (a draft or unsaved work).
@@ -1567,7 +1495,8 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           supported: supported,
           programmed: committedN,
           owner: isOwner,
-          busy: _busy,
+          busy: _busy || building,
+          busyLabel: building ? programBuildButtonLabel : "Creating draft…",
           onCreateDraft: _createDaysDraft,
         ),
         if (days.isEmpty && named == null)
@@ -1693,8 +1622,8 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           const SizedBox(height: 8),
           BtnGhost(
             full: true,
-            onPressed: _busy ? null : _refreshSuggestions,
-            child: const Text("Refresh suggested days"),
+            onPressed: (_busy || building) ? null : _refreshSuggestions,
+            child: Text(building ? programBuildButtonLabel : "Refresh suggested days"),
           ),
         ],
         if (days.isNotEmpty) ...[
