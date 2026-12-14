@@ -106,7 +106,7 @@ serve(async (req) => {
       throw new Error(PRIVATE_NOTICE_ERROR);
     }
 
-    if (kind === "freeze" || (kind === "resume" && !manual)) {
+    if (!manual && (kind === "freeze" || kind === "resume")) {
       const { data: client } = await admin
         .from("clients")
         .select("membership_paused, membership_paused_at, membership_freeze_ends_at")

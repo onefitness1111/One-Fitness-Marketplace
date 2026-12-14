@@ -2614,6 +2614,37 @@ class SupabaseService {
     await client.from("gym_membership_pending").delete().eq("id", id);
   }
 
+  static Future<GymEmailTemplates> loadGymEmailTemplates() async {
+    final row = await client
+        .from("gym_membership_mail")
+        .select("freeze_subject, freeze_body, cancel_subject, cancel_body")
+        .eq("id", "enrichfit")
+        .maybeSingle();
+    return GymEmailTemplates.fromMail(row);
+  }
+
+  static Future<void> saveGymEmailTemplates(GymEmailTemplates templates) async {
+    await client.from("gym_membership_mail").update({
+      "freeze_subject": templates.freezeSubject.trim(),
+      "freeze_body": templates.freezeBody.trim(),
+      "cancel_subject": templates.cancelSubject.trim(),
+      "cancel_body": templates.cancelBody.trim(),
+    }).eq("id", "enrichfit");
+  }
+
+  /// Newest sent notes for the owner. Name, type, and date only.
+  static Future<List<GymMembershipNotice>> loadGymSentLog() async {
+    final rows = await client
+        .from("gym_membership_notices")
+        .select("kind, client_name, sent_at, resume_on, end_on")
+        .order("sent_at", ascending: false)
+        .limit(30);
+    return [
+      for (final row in rows)
+        if (GymMembershipNotice.fromJson(row) case final notice?) notice,
+    ];
+  }
+
   /// How many free session-adds the signed-in coach has used this week.
   static Future<int> coachFreeAddsUsed() async {
     final res = await client.rpc("coach_free_adds_used");

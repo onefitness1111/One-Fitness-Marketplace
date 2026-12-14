@@ -42,6 +42,7 @@ import "../schedule/calendar_sync_page.dart";
 import "../schedule/schedule_screen.dart";
 import "../schedule/waitlist_screen.dart";
 import "../settings/customize_platform_screen.dart";
+import "../settings/email_templates_screen.dart";
 import "../staff/my_pay_screen.dart";
 import "../staff/my_profile_screen.dart";
 import "../staff/staff_screen.dart";
@@ -97,6 +98,7 @@ List<PortalNavEntry> _trainerWideNav({
     add("collect", "Collect Payments", LucideIcons.wallet);
     add("reports", "Reports", LucideIcons.clipboardCheck);
     add("platformSettings", "Customize Platform", LucideIcons.slidersHorizontal);
+    add("emailTemplates", "Email templates", LucideIcons.mail);
     add("waivers", "Waivers & Contracts", LucideIcons.fileSignature);
   } else {
     // Badge progress lives on My Profile only (U8), so there is no
@@ -143,6 +145,7 @@ const _titles = {
   "memberships": "Access Hub",
   "waivers": "Waivers & Contracts",
   "platformSettings": "Customize Platform",
+  "emailTemplates": "Email templates",
   "mypay": "My Pay",
   "exercises": "Exercises",
   "equipment": "Equipment Library",
@@ -491,6 +494,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                       "products" when isOwner => const ManageProductsScreen(),
                       "waivers" when isOwner => const ManageWaiversScreen(),
                       "platformSettings" when isOwner => const CustomizePlatformScreen(),
+                      "emailTemplates" when isOwner => const EmailTemplatesPage(),
                       "challenges" => const CoachChallengesScreen(),
                       "selfbook" => const SelfBookScreen(),
                       "support" => const SupportScreen(),
@@ -676,6 +680,7 @@ class _TrainerDrawer extends ConsumerWidget {
       ),
       _DrawerEntry(LucideIcons.clipboardCheck, "Reports", "reports", true),
       const _DrawerEntry(LucideIcons.slidersHorizontal, "Customize Platform", "platformSettings", true),
+      const _DrawerEntry(LucideIcons.mail, "Email templates", "emailTemplates", true),
       const _DrawerEntry(LucideIcons.fileSignature, "Waivers & Contracts", "waivers", true),
     ];
     const ownerAfterMore = <_DrawerEntry>[

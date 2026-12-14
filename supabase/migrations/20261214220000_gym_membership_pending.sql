@@ -59,6 +59,35 @@ alter table public.gym_membership_notices
 comment on table public.gym_membership_notices is
   'A gym membership email the owner sent. Kind is freeze, resume, pause, or cancel. No phone, email, payment, or health detail.';
 
+-- One Freeze template and one Cancellation template for the whole gym.
+-- Placeholders: {{client_name}}, {{freeze_start}}, {{freeze_end}},
+-- {{cancellation_date}}. Not stored per client.
+alter table public.gym_membership_mail
+  add column if not exists freeze_subject text,
+  add column if not exists freeze_body text,
+  add column if not exists cancel_subject text,
+  add column if not exists cancel_body text;
+
+alter table public.gym_membership_mail
+  drop constraint if exists gym_membership_mail_template_len;
+
+alter table public.gym_membership_mail
+  add constraint gym_membership_mail_template_len check (
+    (freeze_subject is null or char_length(freeze_subject) <= 200)
+    and (cancel_subject is null or char_length(cancel_subject) <= 200)
+    and (freeze_body is null or char_length(freeze_body) <= 4000)
+    and (cancel_body is null or char_length(cancel_body) <= 4000)
+  );
+
+update public.gym_membership_mail
+set
+  freeze_subject = 'Membership freeze: {{client_name}}',
+  freeze_body = E'Hello,\n\nPlease pause the $40 a month gym membership for {{client_name}}.\n\nThe freeze starts {{freeze_start}}. Please resume it on {{freeze_end}}.\n\nThank you,\n\nCoach Chris\nOne body, One life\n@onefitness.workout\nonefitnessworkout.com',
+  cancel_subject = 'Membership canceled: {{client_name}}',
+  cancel_body = E'Hello,\n\nPlease cancel the $40 a month gym membership for {{client_name}} as of {{cancellation_date}}.\n\nThank you,\n\nCoach Chris\nOne body, One life\n@onefitness.workout\nonefitnessworkout.com'
+where id = 'enrichfit'
+  and freeze_subject is null;
+
 create table if not exists public.gym_membership_pending (
   id uuid primary key default gen_random_uuid(),
   client_id uuid,

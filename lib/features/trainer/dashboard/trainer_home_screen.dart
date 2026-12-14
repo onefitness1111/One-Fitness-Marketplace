@@ -29,9 +29,6 @@ import "../../../core/utils/domain_labels.dart";
 import "../../../core/utils/notification_triggers.dart";
 import "../../../core/utils/workout_logging.dart";
 import "../../../core/supabase/supabase_service.dart";
-import "../../../core/utils/gym_membership_notice.dart";
-import "../clients/gym_membership_notice_screen.dart";
-import "enrichfit_waiting_card.dart";
 import "../../../core/motion/skeleton.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/booking.dart";
@@ -91,17 +88,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   LiveSession? _run;
   List<String> _runClientIds = const [];
   bool _startingRun = false;
-  GymMembershipNoticeDraft? _gymDraft;
-
-  Future<void> _closeGymDraft({required bool dismiss}) async {
-    final pendingId = _gymDraft?.pendingId;
-    setState(() => _gymDraft = null);
-    if (dismiss && pendingId != null) {
-      try {
-        await SupabaseService.dismissGymPendingNotice(pendingId);
-      } catch (_) {}
-    }
-  }
 
   Future<void> _loadFeeNotes() async {
     // Widget tests mount this screen with no Supabase client. The real shell
@@ -291,31 +277,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     final detailsReady = ref.watch(homeDetailsReadyProvider);
     final trainerAuth = ref.watch(trainerAuthProvider);
     final isOwner = trainerAuth == "owner";
-    final gymDraft = _gymDraft;
-    if (gymDraft != null && isOwner) {
-      return LocalBackScope(
-        isOpen: true,
-        onBack: () => _closeGymDraft(dismiss: false),
-        child: GymMembershipNoticeScreen(
-          draft: gymDraft,
-          onClose: () => _closeGymDraft(dismiss: false),
-          onSkip: () => _closeGymDraft(dismiss: true),
-          onSend: (subject, body) async {
-            await SupabaseService.sendGymMembershipNotice(
-              clientId: gymDraft.clientId,
-              kind: gymDraft.kind,
-              startOn: gymDraft.startOn,
-              endOn: gymDraft.endOn,
-              resumeOn: gymDraft.resumeOn,
-              pendingId: gymDraft.pendingId,
-              manual: gymDraft.manual,
-              subject: subject,
-              text: body,
-            );
-          },
-        ),
-      );
-    }
     final roster = ref.watch(trainerRosterProvider);
     final trainers = ref.watch(trainersProvider);
     final bookings = ref.watch(allBookingsProvider);
@@ -780,27 +741,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           const TurnOnNotificationsBanner(),
           const SizedBox(height: 18),
           const LiveWorkoutsCard(),
-          if (isOwner)
-            EnrichFitWaitingCard(
-              onOpen: (notice) async {
-                var gym = "";
-                var cc = "";
-                try {
-                  final mail = await SupabaseService.loadGymMembershipMail();
-                  gym = mail.gymEmail;
-                  cc = mail.ccEmail;
-                } catch (_) {}
-                if (!mounted) return;
-                setState(() {
-                  _gymDraft = gymCancelDraft(
-                    clientId: notice.clientId,
-                    clientName: notice.clientName,
-                    endsOn: notice.endsOn,
-                    pendingId: notice.id,
-                  ).withRecipients(gym, cc);
-                });
-              },
-            ),
           // Update announcement and Text opt-in live under Customize Platform → Extras.
           if (isOwner)
             stag(Padding(
