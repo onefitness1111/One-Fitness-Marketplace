@@ -7,9 +7,28 @@
 import { textableNumber } from "./phoneRules.mjs";
 
 /**
+ * StatusCallback URL for one text.
+ *
+ * Off unless SMS_STATUS_CALLBACK_ENABLED is 1, true, yes, or on. When that
+ * flag is on and SUPABASE_URL is https, Twilio is told to call
+ * ${SUPABASE_URL}/functions/v1/twilio-status. Nothing in the Twilio console
+ * has to change. Any other flag value leaves the older
+ * TWILIO_STATUS_CALLBACK_URL secret in charge, and only if that secret is
+ * itself an https URL (smsOutboundFields drops anything else).
+ */
+export function smsStatusCallbackUrl({ enabled, supabaseUrl, legacyUrl } = {}) {
+  const flag = String(enabled ?? "").trim().toLowerCase();
+  const on = flag === "1" || flag === "true" || flag === "yes" || flag === "on";
+  if (on) {
+    const base = String(supabaseUrl ?? "").trim().replace(/\/+$/, "");
+    if (base.startsWith("https://")) return `${base}/functions/v1/twilio-status`;
+  }
+  return String(legacyUrl ?? "").trim();
+}
+
+/**
  * Twilio form fields for one text, or null when the number cannot be texted.
- * StatusCallback is attached only for an https URL, which is how the
- * TWILIO_STATUS_CALLBACK_URL secret is honored.
+ * StatusCallback is attached only for an https URL.
  */
 export function smsOutboundFields({ to, from, body, statusCallback } = {}) {
   const e164 = textableNumber(to);
