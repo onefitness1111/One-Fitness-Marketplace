@@ -11,7 +11,6 @@ import "package:image/image.dart" as im;
 import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/data/models/food_log.dart";
 import "package:onefitness/features/client/plans/food_log_section.dart";
-import "package:onefitness/features/client/plans/nutrition_tab.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 const _ratio = 2.0;
@@ -107,51 +106,6 @@ void main() {
       pad: 18,
     );
   });
-
-  testWidgets("my guidelines header collapsed and expanded", (tester) async {
-    const size = Size(390, 2200);
-    await tester.binding.setSurfaceSize(size);
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = size;
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final theme = AppTheme.themeFor(ThemeMode.dark, Brightness.dark);
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: const Key("shot"),
-        child: ProviderScope(
-          child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: theme.copyWith(
-              textTheme: theme.textTheme.apply(fontFamily: "Roboto"),
-              primaryTextTheme: theme.primaryTextTheme.apply(
-                fontFamily: "Roboto",
-              ),
-            ),
-            home: const Scaffold(body: NutritionTab()),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final card = find.byKey(const Key("nutrition-guidelines"));
-    await tester.ensureVisible(card);
-    await tester.pumpAndSettle();
-    expect(find.text("Tap to read ⌄"), findsOneWidget);
-    await _saveFinder(tester, "guidelines-collapsed.png", card, pad: 8);
-
-    await tester.tap(card);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.ensureVisible(card);
-    await tester.pump();
-    expect(find.textContaining("Eat around your workout"), findsOneWidget);
-    expect(find.text("Alex"), findsNothing);
-    await _saveFinder(tester, "guidelines-expanded.png", card, pad: 8);
-  });
 }
 
 bool _insideTabs(WidgetTester tester, String label) {
@@ -228,17 +182,6 @@ Future<void> _saveCrop(
   final bottom = tester.getRect(bottomOf).bottom - origin.dy + pad;
   final size = tester.view.physicalSize / tester.view.devicePixelRatio;
   await _write(tester, name, Rect.fromLTWH(0, 0, size.width, bottom));
-}
-
-Future<void> _saveFinder(
-  WidgetTester tester,
-  String name,
-  Finder finder, {
-  required double pad,
-}) async {
-  final origin = tester.getTopLeft(find.byKey(const Key("shot")));
-  final rect = tester.getRect(finder).shift(-origin).inflate(pad);
-  await _write(tester, name, rect);
 }
 
 Future<void> _write(WidgetTester tester, String name, Rect crop) async {

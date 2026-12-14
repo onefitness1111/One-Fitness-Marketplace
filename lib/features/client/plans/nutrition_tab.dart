@@ -1,7 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
-import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
@@ -47,7 +46,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
   DateTime _day = DateTime.now();
   String _dayType = "training";
   bool _copied = false;
-  bool _guidelinesOpen = false;
 
   /// 0 log, 1 uploaded meals, 2 grocery list.
   int _panel = 0;
@@ -315,8 +313,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     return switch (id) {
       NutritionLogWidgets.targets => hasTargets,
       NutritionLogWidgets.budget => hasTargets,
-      NutritionLogWidgets.guidelines =>
-        n?.guidelines != null && n!.guidelines!.isNotEmpty,
       NutritionLogWidgets.ring => true,
       NutritionLogWidgets.macros => true,
       NutritionLogWidgets.meals => true,
@@ -392,12 +388,6 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
           mealBudgets: budgets,
           dailyCalTarget: int.tryParse(targets["calories"] ?? "") ?? 0,
           compact: compact,
-        );
-      case NutritionLogWidgets.guidelines:
-        return _GuidelinesCard(
-          text: n!.guidelines!,
-          open: _guidelinesOpen,
-          onToggle: () => setState(() => _guidelinesOpen = !_guidelinesOpen),
         );
       case NutritionLogWidgets.ring:
         return FoodLogSection(
@@ -1017,68 +1007,6 @@ class _TargetTile extends StatelessWidget {
               letterSpacing: 0.2,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GuidelinesCard extends StatelessWidget {
-  const _GuidelinesCard({
-    required this.text,
-    required this.open,
-    required this.onToggle,
-  });
-  final String text;
-  final bool open;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      key: const Key("nutrition-guidelines"),
-      onTap: onToggle,
-      margin: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  "My guidelines",
-                  style: TextStyle(
-                    color: AppColors.mute,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-              ),
-              AnimatedRotation(
-                key: const Key("nutrition-guidelines-chevron"),
-                turns: open ? 0.5 : 0,
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                child: Icon(LucideIcons.chevronDown, size: 18, color: AppColors.gold),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          if (!open)
-            Text(
-              "Tap to read ⌄",
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.txt,
-                fontWeight: FontWeight.w600,
-              ),
-            )
-          else
-            Text(
-              text,
-              style: TextStyle(fontSize: 13, color: AppColors.txt, height: 1.6),
-            ),
         ],
       ),
     );
