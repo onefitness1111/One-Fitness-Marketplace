@@ -17,6 +17,8 @@ import {
   insideCutoff,
   nearestAlternatives,
   offerDeadline,
+  bookingReplyRow,
+  messageCameBySms,
   parseRegex,
   prefilter,
   smsReplyAllowed,
@@ -345,6 +347,131 @@ test("weekly pattern, one-off, catalog, unavailability, and blocked time", () =>
   assert.ok(!slots.some((s) => s.date === "2026-12-19"));
   assert.ok(!slots.some((s) => s.sessionType === "assessment-call"));
   assert.ok(slots.some((s) => s.date === "2026-12-05" && s.slot === 17 * 60));
+});
+
+test("a named coach is used, and an unnamed time still asks", () => {
+  const day = "2026-12-05";
+  const chris = slot({ trainerId: "chris", coachName: "Coach Chris", date: day, names: ["Chris McCarthy"] });
+  const will = slot({ trainerId: "will", coachName: "Coach Will", date: day, names: ["William Campbell"] });
+  const both = [chris, will];
+  const book = (text) => decideTextBooking({
+    parse: parseRegex(text, NOW),
+    now: NOW,
+    slots: both,
+    hourlyCount: 0,
+  });
+
+  for (const text of [
+    "@coachChris can I book a session Saturday at 5 PM",
+    "@CoachWill Saturday at 5 PM",
+    "with Coach Chris Saturday at 5pm",
+    "Chris's 5pm Saturday",
+    "Will Saturday at 5 PM",
+  ]) {
+    const decision = book(text);
+    assert.equal(decision.action, "book", text);
+    const want = /will/i.test(text) ? "will" : "chris";
+    assert.equal(decision.slot.trainerId, want, text);
+  }
+
+  const unnamed = book("Can I get added for a 5pm session Saturday?");
+  assert.equal(unnamed.action, "clarify");
+  assert.equal(unnamed.reason, "coach");
+  assert.match(unnamed.reply, /Which coach/);
+
+  const englishWill = book("I will book Saturday at 5pm");
+  assert.equal(englishWill.action, "clarify");
+  assert.equal(englishWill.reason, "coach");
+});
+
+test("a named coach with no session at that time is offered their nearest times", () => {
+  const day = "2026-12-05";
+  const chrisEarly = slot({ trainerId: "chris", coachName: "Coach Chris", date: day, slot: 15 * 60 });
+  const chrisLate = slot({ trainerId: "chris", coachName: "Coach Chris", date: day, slot: 19 * 60 });
+  const will = slot({ trainerId: "will", coachName: "Coach Will", date: day, slot: 17 * 60 });
+  const decision = decideTextBooking({
+    parse: parseRegex("with Coach Chris Saturday at 5pm", NOW),
+    now: NOW,
+    slots: [chrisEarly, chrisLate, will],
+    hourlyCount: 0,
+  });
+  assert.equal(decision.action, "offer");
+  assert.equal(decision.reason, "coach_not_at_time");
+  assert.match(decision.reply, /Coach Chris doesn't have a session at that time/);
+  assert.equal(decision.options.length, 2);
+  assert.ok(decision.options.every((o) => o.trainerId === "chris"));
+  assert.equal(decision.options[0].slot, 15 * 60);
+  assert.equal(decision.options[1].slot, 19 * 60);
+  assert.doesNotMatch(decision.reply, /William|McCarthy/);
+});
+
+test("an ambiguous coach name asks the existing question", () => {
+  const day = "2026-12-05";
+  const slots = [
+    slot({ trainerId: "chris", coachName: "Coach Chris", date: day }),
+    slot({ trainerId: "cj", coachName: "Coach CJ", date: day, names: ["Chris"] }),
+  ];
+  const decision = decideTextBooking({
+    parse: parseRegex("Chris's Saturday at 5pm", NOW),
+    now: NOW,
+    slots,
+    hourlyCount: 0,
+  });
+  assert.equal(decision.action, "clarify");
+  assert.equal(decision.reason, "coach");
+  assert.match(decision.reply, /Which coach/);
+});
+
+test("the coach question stays open for the next message, from the app or by text", () => {
+  const day = "2026-12-05";
+  const chris = slot({ trainerId: "chris", coachName: "Coach Chris", date: day });
+  const will = slot({ trainerId: "will", coachName: "Coach Will", date: day });
+  const first = decideTextBooking({
+    parse: parseRegex("Can I get added for a 5pm session Saturday?", NOW),
+    now: NOW,
+    slots: [chris, will],
+    hourlyCount: 0,
+  });
+  assert.equal(first.action, "clarify");
+  assert.equal(first.phase, "clarify");
+  const offer = {
+    status: "open",
+    request: { phase: "clarify", partial: first.partial },
+    options: [],
+    expiresAt: new Date(NOW.getTime() + 3600000).toISOString(),
+  };
+  const ownerId = "owner-1";
+  const clientId = "client-1";
+  for (const origin of ["app", "sms"]) {
+    const answer = decideTextBooking({
+      parse: parseRegex("Chris", NOW),
+      now: NOW,
+      slots: [chris, will],
+      openOffer: offer,
+      hourlyCount: 0,
+    });
+    assert.equal(answer.action, "book", origin);
+    assert.equal(answer.slot.trainerId, "chris", origin);
+    const row = bookingReplyRow({
+      clientId,
+      trainerId: null,
+      routedTo: "business",
+      senderId: ownerId,
+      reply: first.reply,
+    });
+    assert.equal(row.sender_id, ownerId);
+    assert.notEqual(row.sender_id, clientId);
+    assert.notEqual(row.who, "client");
+    assert.equal(row.who, "auto");
+    assert.equal(row.channel, "auto");
+    assert.match(row.body, /^ONE Fitness Marketplace: /);
+    assert.equal(messageCameBySms({
+      origin_channel: origin,
+      channel: origin === "sms" ? "sms" : "inapp",
+    }), origin === "sms");
+  }
+  const run = readFileSync(new URL("./textBookingRun.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(run, /sender_id:\s*null/);
 });
 
 test("this path never reads a coach assignment", () => {

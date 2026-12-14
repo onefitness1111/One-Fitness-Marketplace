@@ -168,6 +168,42 @@ export function clarifyCoachReply(names) {
   return "Which coach do you want?";
 }
 
+/** The named coach has nothing at the requested time. Up to two nearest times, same as a full session. */
+export function coachNotAtTimeReply(coachName, options) {
+  const who = withCoach(coachName);
+  const lines = (options || []).slice(0, 2);
+  const lead = `${who} doesn't have a session at that time.`;
+  if (lines.length === 0) return `${lead} Tell me another day and a time if you want one.`;
+  if (lines.length === 1) {
+    return `${lead} ${optionLabel(lines[0], 1)} is open. Reply YES to book it, or NO to skip it.`;
+  }
+  return `${lead} Reply 1 for ${optionLabel(lines[0], 1)}, or 2 for ${optionLabel(lines[1], 2)}.`;
+}
+
+/**
+ * Row saved for an assistant reply. senderId is the business (the owner
+ * profile). who stays auto so the client sees it on the incoming side and
+ * the database does not text it again. channel auto is not an SMS channel.
+ */
+export function bookingReplyRow({ clientId, trainerId, routedTo, senderId, reply }) {
+  return {
+    client_id: clientId,
+    trainer_id: trainerId ?? null,
+    sender_id: senderId,
+    who: "auto",
+    body: businessText(reply),
+    channel: "auto",
+    routed_to: routedTo || (trainerId ? "conversation" : "business"),
+    read_by_coach: false,
+  };
+}
+
+/** True when the client's message arrived by text. App messages stay in the app. */
+export function messageCameBySms(msg) {
+  const raw = `${msg?.origin_channel || ""} ${msg?.channel || ""}`.toLowerCase();
+  return raw.split(/[^a-z]+/).includes("sms");
+}
+
 export function coachBookingPush(fullName, when) {
   const who = String(fullName || "").trim() || "A client";
   return `New booking: ${who} booked ${when}`;
@@ -218,6 +254,9 @@ export function templateSamples() {
     CLARIFY_DAY_REPLY,
     CLARIFY_AMPM_REPLY,
     clarifyCoachReply(["Coach Chris", "Coach Sam"]),
+    coachNotAtTimeReply("Coach Chris", [slot, { ...slot, slot: 18 * 60, coachName: "Coach Chris" }]),
+    coachNotAtTimeReply("Coach Chris", [slot]),
+    coachNotAtTimeReply("Coach Chris", []),
     coachBookingPush("Jordan Lee", when),
     coachForwardPush("Jordan Lee", when),
     coachForwardThread("Jordan Lee", when),
@@ -431,6 +470,7 @@ export function buildOfferedSlots({ trainers, blocked, catalog, fromDate, days =
         out.push({
           trainerId: trainer.id,
           coachName: trainer.coachName || "your coach",
+          names: Array.isArray(trainer.names) ? trainer.names.filter(Boolean) : [],
           date,
           slot,
           sessionType,
@@ -646,6 +686,7 @@ export function parseRegex(text, now) {
     choice,
     source: "regex",
     terminal: intent === "other" && OTHER_RE.test(body),
+    text: body,
   };
 }
 
@@ -728,14 +769,6 @@ function minutesFromParse(parse) {
     return [am, pm];
   }
   return [];
-}
-
-function coachMatches(slot, coach) {
-  if (!coach) return true;
-  const want = String(coach).toLowerCase().replace(/^coach\s+/, "").replace(/[^a-z0-9]/g, "");
-  if (!want) return true;
-  const have = String(slot.coachName || "").toLowerCase().replace(/^coach\s+/, "").replace(/[^a-z0-9]/g, "");
-  return have === want || have.startsWith(want) || want.startsWith(have);
 }
 
 function typeMatches(slot, parse) {
@@ -825,12 +858,168 @@ function pickChoice(offer, parse) {
  * openOffer is the pending row ({status, expiresAt, options, request}) or null.
  * planCheck(slot) returns {ok, reason} using the same gates as the app.
  */
+const COACH_TIME_AFTER = /^\s*(?:(?:on|this|next|at|around|for|today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\s+)*\d{1,2}(?::\d{2})?(?:\s*(?:a\.?m\.?|p\.?m\.?))?/i;
+
+/** Lowercase, with @ and spaces removed. Apostrophes drop so "Chris's" can match "Chris". */
+export function compactCoachKey(value) {
+  return String(value || "").toLowerCase().replace(/[@\s]/g, "").replace(/['’]/g, "");
+}
+
+function coachWordKeys(value) {
+  const keys = [];
+  for (const word of String(value || "").toLowerCase().split(/[^a-z0-9'’]+/)) {
+    const key = compactCoachKey(word);
+    if (!key || key === "coach" || key.length < 2) continue;
+    keys.push(key);
+  }
+  return keys;
+}
+
+/** One entry per coach who has an offered slot. names are extra labels, never shown to a client. */
+export function coachRoster(slots) {
+  const byId = new Map();
+  for (const slot of slots || []) {
+    if (!slot?.trainerId) continue;
+    const cur = byId.get(slot.trainerId) || { trainerId: slot.trainerId, coachName: "", names: [] };
+    if (slot.coachName) cur.coachName = slot.coachName;
+    if (Array.isArray(slot.names)) cur.names.push(...slot.names.filter(Boolean));
+    byId.set(slot.trainerId, cur);
+  }
+  return [...byId.values()];
+}
+
+function coachTokens(text) {
+  const raw = String(text || "");
+  const re = /@?[A-Za-z][A-Za-z'’]*/g;
+  const tokens = [];
+  let m;
+  while ((m = re.exec(raw))) {
+    tokens.push({
+      raw: m[0],
+      key: compactCoachKey(m[0].replace(/^@+/, "")),
+      at: m[0].startsWith("@"),
+      possessive: /['’]s$/i.test(m[0]),
+      end: m.index + m[0].length,
+    });
+  }
+  return { raw, tokens };
+}
+
+/**
+ * Coaches in [coaches] the text names. Titles match with @ and spaces ignored
+ * ("@coachChris" and "Coach Chris"). A bare name matches when it is the whole
+ * message, an @name, a possessive, after "with" or "coach", or right before a time.
+ * Longest title wins, so Coach Christina beats Coach Chris when both titles are present.
+ */
+export function coachesNamedInText(text, coaches) {
+  const identities = (coaches || []).filter((c) => c && c.trainerId).map((c) => ({
+    trainerId: c.trainerId,
+    coachName: c.coachName || "your coach",
+    titleKey: compactCoachKey(c.coachName),
+    nameKeys: [...new Set([...coachWordKeys(c.coachName), ...(c.names || []).flatMap(coachWordKeys)])],
+  }));
+  const { raw, tokens } = coachTokens(text);
+  const compactText = compactCoachKey(raw);
+  const hits = new Map();
+
+  const titleHits = identities.filter((c) =>
+    c.titleKey.startsWith("coach") && c.titleKey.length >= 7 && compactText.includes(c.titleKey)
+  );
+  for (const coach of titleHits) {
+    const shorter = titleHits.some((other) =>
+      other.trainerId !== coach.trainerId
+      && other.titleKey.length > coach.titleKey.length
+      && other.titleKey.startsWith(coach.titleKey)
+    );
+    if (!shorter) hits.set(coach.trainerId, coach);
+  }
+
+  const onlyName = tokens.filter((t) => t.key && t.key !== "coach").length === 1;
+  tokens.forEach((token, i) => {
+    if (!token.key || token.key === "coach") return;
+    const prev = tokens[i - 1];
+    const lead = prev && /^(with|coach|and|for)$/i.test(prev.key);
+    const nearTime = COACH_TIME_AFTER.test(raw.slice(token.end));
+    if (!(token.at || token.possessive || lead || nearTime || onlyName)) return;
+    for (const coach of identities) {
+      const matched = coach.nameKeys.includes(token.key) || coach.nameKeys.some((k) => token.key === `${k}s`);
+      if (matched) hits.set(coach.trainerId, coach);
+    }
+  });
+
+  return [...hits.values()].map((c) => ({ trainerId: c.trainerId, coachName: c.coachName }));
+}
+
+function mentionsFrom(working, roster) {
+  const current = coachesNamedInText(working.text || "", roster);
+  if (current.length) return current;
+  return coachesNamedInText(working.priorText || "", roster);
+}
+
+function resolveNamedCoach(working, atTimeSlots, allSlots) {
+  const atRoster = coachRoster(atTimeSlots);
+  const roster = coachRoster(allSlots);
+  const atHits = mentionsFrom(working, atRoster);
+  if (atHits.length === 1) return { kind: "one", coach: atHits[0] };
+  if (atHits.length > 1) return { kind: "ambiguous" };
+  const allHits = mentionsFrom(working, roster);
+  if (allHits.length === 1) return { kind: "missing", coach: allHits[0] };
+  if (allHits.length > 1) return { kind: "ambiguous" };
+  if (working.trainerId) {
+    const carried = roster.find((c) => c.trainerId === working.trainerId);
+    if (carried) {
+      if (atRoster.some((c) => c.trainerId === carried.trainerId)) return { kind: "one", coach: carried };
+      return { kind: "missing", coach: carried };
+    }
+  }
+  if (working.coach) {
+    const fromField = coachesNamedInText(working.coach, roster);
+    if (fromField.length === 1) {
+      const coach = fromField[0];
+      if (atRoster.some((c) => c.trainerId === coach.trainerId)) return { kind: "one", coach };
+      return { kind: "missing", coach };
+    }
+    if (fromField.length > 1) return { kind: "ambiguous" };
+  }
+  return { kind: "none" };
+}
+
+function namedCoachMiss({ coach, now, slots, minutes, date, sessionType, discipline }) {
+  const minute = minutes[0];
+  const anchor = date || upcomingDays(now, 0)[0]?.date;
+  const targetMs = anchor && minute != null
+    ? sessionStart(anchor, minute).getTime()
+    : (now instanceof Date ? now.getTime() : new Date(now).getTime());
+  const mine = (slots || []).filter((s) => s.trainerId === coach.trainerId);
+  const alts = nearestAlternatives(targetMs, mine, {
+    sessionType: sessionType || undefined,
+    discipline: discipline || undefined,
+  }).slice(0, 2);
+  const reply = coachNotAtTimeReply(coach.coachName, alts);
+  if (!alts.length) return { action: "reply", reply, reason: "coach_not_at_time", handled: true };
+  const deadline = alts
+    .map((s) => offerDeadline(now, s.date, s.slot, s.seats))
+    .filter(Boolean)
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+  if (!deadline) return { action: "reply", reply: coachNotAtTimeReply(coach.coachName, []), reason: "coach_not_at_time", handled: true };
+  return {
+    action: "offer",
+    options: alts,
+    reply,
+    reason: "coach_not_at_time",
+    handled: true,
+    expiresAt: deadline.toISOString(),
+    phase: "choose",
+  };
+}
+
 function continueClarify(parse, openOffer) {
   const prev = openOffer?.request?.partial || {};
   const carries = Boolean(parse.date || parse.daypart || parse.time || parse.coach || parse.minutes != null || parse.hour12 != null);
   if (parse.terminal) return null;
   if (parse.intent === "other" && !carries) return null;
   const intent = parse.intent === "book" || parse.intent === "ask_space" ? parse.intent : (prev.intent || "book");
+  const priorText = prev.priorText || (prev.text && prev.text !== parse.text ? prev.text : "");
   return {
     ...prev,
     intent,
@@ -843,6 +1032,9 @@ function continueClarify(parse, openOffer) {
     session_type: parse.session_type || prev.session_type || null,
     discipline: parse.discipline || prev.discipline || null,
     coach: parse.coach || prev.coach || null,
+    trainerId: parse.trainerId || prev.trainerId || null,
+    text: parse.text || "",
+    priorText,
     ambiguity: parse.daypart ? (parse.ambiguity || []).filter((a) => a !== "ampm") : (parse.ambiguity || []),
     choice: null,
     source: parse.source,
@@ -860,8 +1052,22 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
   const clarifying = openOffer && openOffer.status === "open" && openOffer.request?.phase === "clarify";
   if (clarifying && working.intent !== "decline") {
     followUp = true;
-    const merged = continueClarify(working, openOffer);
-    if (!merged) return { action: "ignore", reason: "still_unclear", supersede: true };
+    let merged = continueClarify(working, openOffer);
+    if (!merged) {
+      const hits = coachesNamedInText(working.text || "", coachRoster(slots));
+      if (hits.length === 0) return { action: "ignore", reason: "still_unclear", supersede: true };
+      const prev = openOffer?.request?.partial || {};
+      merged = {
+        ...prev,
+        intent: prev.intent === "ask_space" ? "ask_space" : (prev.intent || "book"),
+        coach: hits.length === 1 ? hits[0].coachName : null,
+        trainerId: hits.length === 1 ? hits[0].trainerId : null,
+        text: working.text || "",
+        priorText: prev.priorText || prev.text || "",
+        terminal: false,
+        choice: null,
+      };
+    }
     working = merged;
   }
 
@@ -906,7 +1112,20 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
   }
 
   const minutes = minutesFromParse(working);
-  let pool = (slots || []).filter((s) => typeMatches(s, working) && coachMatches(s, working.coach));
+  const roster = coachRoster(slots);
+  const early = mentionsFrom(working, roster);
+  let focusId = early.length === 1 ? early[0].trainerId : (early.length === 0 ? (working.trainerId || null) : null);
+  if (!focusId && early.length === 0 && working.coach) {
+    const fromField = coachesNamedInText(working.coach, roster);
+    if (fromField.length === 1) focusId = fromField[0].trainerId;
+  }
+  if (focusId) {
+    const focused = coachRoster(slots).find((c) => c.trainerId === focusId);
+    working = { ...working, trainerId: focusId, coach: focused?.coachName || working.coach || null };
+  }
+
+  let pool = (slots || []).filter((s) => typeMatches(s, working));
+  if (focusId) pool = pool.filter((s) => s.trainerId === focusId);
   if (working.date) pool = pool.filter((s) => s.date === working.date);
   if (minutes.length) pool = pool.filter((s) => minutes.includes(Number(s.slot)));
 
@@ -918,7 +1137,17 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
     return maybeClarify({ action: "clarify", reply: CLARIFY_DAY_REPLY, reason: "day", phase: "clarify" });
   }
 
-  if (working.date && minutes.length && pool.length === 0) {
+  const askAmpm = () => maybeClarify({ action: "clarify", reply: CLARIFY_AMPM_REPLY, reason: "ampm", phase: "clarify" });
+
+  if (working.date && minutes.length && pool.length === 0 && !(focusId && minutes.length > 1)) {
+    if (focusId) {
+      const otherType = (slots || []).filter((s) =>
+        s.trainerId === focusId && s.date === working.date && minutes.includes(Number(s.slot))
+      );
+      if (otherType.length) return { action: "reply", reply: WRONG_TYPE_REPLY, reason: "wrong_type", handled: true };
+      const coach = coachRoster(slots).find((c) => c.trainerId === focusId);
+      return namedCoachMiss({ coach, now, slots, minutes, date: working.date, sessionType: working.session_type, discipline: working.discipline });
+    }
     const anyType = (slots || []).filter((s) => s.date === working.date && minutes.includes(Number(s.slot)));
     if (anyType.length === 0) return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };
     return { action: "reply", reply: WRONG_TYPE_REPLY, reason: "wrong_type", handled: true };
@@ -926,28 +1155,104 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
 
   if (!working.date && minutes.length) {
     const days = [...new Set(pool.map((s) => s.date))];
-    if (days.length === 0) return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };
+    if (days.length === 0) {
+      if (focusId && minutes.length > 1) return askAmpm();
+      if (focusId) {
+        const coach = coachRoster(slots).find((c) => c.trainerId === focusId);
+        return namedCoachMiss({ coach, now, slots, minutes, date: working.date, sessionType: working.session_type, discipline: working.discipline });
+      }
+      return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };
+    }
     if (days.length > 1) return maybeClarify({ action: "clarify", reply: CLARIFY_DAY_REPLY, reason: "day", phase: "clarify" });
+    working = { ...working, date: days[0] };
     pool = pool.filter((s) => s.date === days[0]);
   }
 
   if (minutes.length > 1) {
     const offered = [...new Set(pool.map((s) => s.slot))];
-    if (offered.length > 1) return maybeClarify({ action: "clarify", reply: CLARIFY_AMPM_REPLY, reason: "ampm", phase: "clarify" });
-    if (offered.length === 1) pool = pool.filter((s) => Number(s.slot) === Number(offered[0]));
+    if (offered.length > 1) return askAmpm();
+    if (offered.length === 1) {
+      pool = pool.filter((s) => Number(s.slot) === Number(offered[0]));
+      working = { ...working, minutes: offered[0] };
+    } else if (focusId) {
+      const coach = coachRoster(slots).find((c) => c.trainerId === focusId);
+      return namedCoachMiss({
+        coach,
+        now,
+        slots,
+        minutes: [minutes[minutes.length - 1]],
+        date: working.date,
+        sessionType: working.session_type,
+        discipline: working.discipline,
+      });
+    }
   }
 
-  const coaches = [...new Set(pool.map((s) => s.trainerId))];
-  if (coaches.length > 1 && !working.coach) {
-    const names = coaches.map((id) => pool.find((s) => s.trainerId === id)?.coachName).filter(Boolean);
-    return maybeClarify({ action: "clarify", reply: clarifyCoachReply(names), reason: "coach", phase: "clarify" });
-  }
-
-  if (pool.length === 0) return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };
-
-  const exact = pool[0];
+  const atTime = (slots || []).filter((s) =>
+    typeMatches(s, working)
+    && (!working.date || s.date === working.date)
+    && minutes.includes(Number(s.slot))
+  );
+  const named = resolveNamedCoach(working, atTime, slots);
   const mode = intent === "ask_space" ? "ask_space" : "book";
-  return actOnSlot(exact, mode, { now, slots, planCheck, hourlyCount });
+
+  if (named.kind === "ambiguous") {
+    const names = [...new Set(atTime.map((s) => s.coachName).filter(Boolean))];
+    return {
+      action: "clarify",
+      reply: clarifyCoachReply(names),
+      reason: "coach",
+      phase: "clarify",
+      partial: { ...working, coach: null, trainerId: null },
+      handled: true,
+    };
+  }
+
+  if (named.kind === "missing") {
+    return namedCoachMiss({
+      coach: named.coach,
+      now,
+      slots,
+      minutes: minutes.length === 1 ? minutes : [minutes[minutes.length - 1]],
+      date: working.date,
+      sessionType: working.session_type,
+      discipline: working.discipline,
+    });
+  }
+
+  if (named.kind === "one") {
+    const theirs = atTime.filter((s) => s.trainerId === named.coach.trainerId);
+    if (theirs.length === 0) {
+      return namedCoachMiss({
+        coach: named.coach,
+        now,
+        slots,
+        minutes: minutes.length === 1 ? minutes : [minutes[minutes.length - 1]],
+        date: working.date,
+        sessionType: working.session_type,
+        discipline: working.discipline,
+      });
+    }
+    working = { ...working, trainerId: named.coach.trainerId, coach: named.coach.coachName };
+    return actOnSlot(theirs[0], mode, { now, slots, planCheck, hourlyCount });
+  }
+
+  const coaches = [...new Set(atTime.map((s) => s.trainerId))];
+  if (coaches.length > 1) {
+    const names = coaches.map((id) => atTime.find((s) => s.trainerId === id)?.coachName).filter(Boolean);
+    return {
+      action: "clarify",
+      reply: clarifyCoachReply(names),
+      reason: "coach",
+      phase: "clarify",
+      partial: working,
+      handled: true,
+    };
+  }
+
+  if (atTime.length === 0) return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };
+
+  return actOnSlot(atTime[0], mode, { now, slots, planCheck, hourlyCount });
 }
 
 function actOnSlot(slot, mode, { now, slots, planCheck, hourlyCount }) {
