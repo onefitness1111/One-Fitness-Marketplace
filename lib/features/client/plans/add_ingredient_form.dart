@@ -242,7 +242,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
         children: [
           SectionLabel(_lines.isEmpty ? "Add ingredient" : "Build a meal"),
           Text(
-            "Leave protein, carbs, fat or fiber blank and we'll estimate them. Calories are calculated.",
+            "Add each food, then add another, and log them together as one meal. Leave protein, carbs, fat, or fiber blank and we'll estimate them. Calories are calculated.",
             style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.35),
           ),
           if (_lines.isNotEmpty) ...[

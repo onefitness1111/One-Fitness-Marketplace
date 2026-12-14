@@ -164,11 +164,108 @@ RestaurantRequest restaurantRequestForPlan({
 
 /// A meal's portions after one proportional scale and practical rounding.
 class ResizedPortions {
-  const ResizedPortions({required this.scale, required this.ingredients, required this.macros});
+  const ResizedPortions({
+    required this.scale,
+    required this.ingredients,
+    required this.macros,
+    this.fits = true,
+  });
 
   final double scale;
   final List<Ingredient> ingredients;
   final MacroSnapshot macros;
+
+  /// False when the smallest practical portion is empty or still over the
+  /// calorie cap. Callers leave the plan unchanged.
+  final bool fits;
+}
+
+/// Room for one new meal in a slot.
+///
+/// [calorieCap] is null when the slot has no calorie box: the recipe is
+/// added as written. It is zero or below when the slot or the day has no
+/// room left.
+class MealFitRoom {
+  const MealFitRoom({this.calorieCap, this.proteinTarget, this.carbCap, this.fatCap});
+
+  final int? calorieCap;
+
+  /// Protein grams for the full slot box, not the remainder.
+  final double? proteinTarget;
+
+  /// Carb and fat grams for [calorieCap], from the day's percentages.
+  final double? carbCap;
+  final double? fatCap;
+
+  bool get asWritten => calorieCap == null;
+  bool get noRoom => calorieCap != null && calorieCap! <= 0;
+
+  SlotBudget get budget => SlotBudget(
+        calories: calorieCap != null && calorieCap! > 0 ? calorieCap : null,
+        protein: noRoom ? null : proteinTarget,
+        carbs: noRoom ? null : carbCap,
+        fats: noRoom ? null : fatCap,
+      );
+}
+
+/// The calorie cap is the smaller of the slot box after meals already
+/// chosen there, and what is left in the day after food logged today.
+///
+/// Protein stays the full slot's protein grams. Carb and fat caps follow
+/// the calorie cap so the other foods scale to the room that is left.
+/// With no slot box, the room is [MealFitRoom.asWritten].
+MealFitRoom mealFitRoom({
+  required int? slotCalories,
+  required int chosenCalories,
+  int? dayCalories,
+  int loggedCalories = 0,
+  String? proteinPct,
+  String? carbsPct,
+  String? fatsPct,
+}) {
+  if (slotCalories == null || slotCalories <= 0) return const MealFitRoom();
+  final slotLeft = slotCalories - chosenCalories;
+  final int cap;
+  if (dayCalories == null || dayCalories <= 0) {
+    cap = slotLeft;
+  } else {
+    final dayLeft = dayCalories - loggedCalories;
+    cap = slotLeft < dayLeft ? slotLeft : dayLeft;
+  }
+  if (cap <= 0) return MealFitRoom(calorieCap: cap);
+
+  double? grams(String? pct, double kcalPerGram, int calories) {
+    final p = double.tryParse((pct ?? "").trim());
+    if (p == null || p <= 0) return null;
+    return calories * (p / 100) / kcalPerGram;
+  }
+
+  return MealFitRoom(
+    calorieCap: cap,
+    proteinTarget: grams(proteinPct, 4, slotCalories),
+    carbCap: grams(carbsPct, 4, cap),
+    fatCap: grams(fatsPct, 9, cap),
+  );
+}
+
+/// True when [existing] is the same recipe by id or by name.
+bool sameRecipe(String id, String name, NutritionMeal existing) {
+  if (id.isNotEmpty && existing.id == id) return true;
+  final a = name.trim().toLowerCase();
+  final b = existing.name.trim().toLowerCase();
+  return a.isNotEmpty && a == b;
+}
+
+/// The second and later copies of a name in [meals] carry the badge.
+/// The first copy does not. Order is the list order.
+bool showsAddedTwice(List<NutritionMeal> meals, NutritionMeal meal) {
+  final name = meal.name.trim().toLowerCase();
+  if (name.isEmpty) return false;
+  for (final other in meals) {
+    if (other.id == meal.id) return false;
+    if (other.name.trim().toLowerCase() == name) return true;
+  }
+  return false;
 }
 
 /// Step size for a kitchen unit. Countable foods land on whole numbers.
@@ -234,13 +331,58 @@ double practicalStep(String? unit) {
 
 double _clean(double v) => (v * 1000).round() / 1000;
 
-/// Nearest practical amount that is not above [raw], so rounding cannot
-/// push a single ingredient past its share of the scale.
+/// Nearest kitchen step. Whole units (an egg, a slice) stay whole.
+double nearestQty(double raw, double step) {
+  if (raw <= 0 || step <= 0) return 0;
+  return _clean((raw / step).round() * step);
+}
+
+/// Nearest practical amount that is not above [raw].
 double snapQty(double raw, double step) {
   if (raw <= 0 || step <= 0) return 0;
-  final nearest = _clean((raw / step).round() * step);
+  final nearest = nearestQty(raw, step);
   if (nearest <= raw * 1.001 + 1e-6) return nearest;
   return _clean((raw / step + 1e-9).floor() * step);
+}
+
+/// A protein food is held toward the slot protein target.
+///
+/// Catalog proteins count, and so does a food with at least half its
+/// calories from protein when one unit is at least 40 kcal. A 7 kcal
+/// garnish is not the protein in the meal. Cheese and oil are not.
+bool isProteinFood(Ingredient ing) {
+  final m = ing.macros;
+  if (m == null || m.cals <= 0) return false;
+  if ((ing.category ?? "").trim().toLowerCase() == "proteins") return true;
+  if (m.cals < 40) return false;
+  return m.p * 4 >= m.cals * 0.5;
+}
+
+bool _seasoning(Ingredient ing) {
+  final m = ing.macros;
+  return m != null && m.cals <= 0;
+}
+
+bool _fatty(Ingredient ing) {
+  final m = ing.macros;
+  if (m == null || m.cals <= 0) return false;
+  return m.f * 9 >= m.cals * 0.25;
+}
+
+double _ratio(double value, double? cap) {
+  if (cap == null || cap <= 0 || value <= 0) return double.infinity;
+  return cap / value;
+}
+
+double _clampScale(Iterable<double> ratios) {
+  var scale = double.infinity;
+  for (final ratio in ratios) {
+    if (ratio < scale) scale = ratio;
+  }
+  if (scale.isInfinite || scale.isNaN) scale = 1;
+  if (scale > 3) scale = 3;
+  if (scale < 0) scale = 0;
+  return scale;
 }
 
 bool portionsOverBudget(MacroSnapshot macros, SlotBudget budget) {
@@ -251,11 +393,17 @@ bool portionsOverBudget(MacroSnapshot macros, SlotBudget budget) {
   return false;
 }
 
-/// Scale every ingredient by the same factor, then snap to a practical
-/// amount. The result stays at or under [budget]. Seasonings with no
-/// calories keep their original amount. Scaling up stops at 3x so a tiny
-/// recipe is not turned into an unrealistic pile; it can still land under
-/// the budget. Scaling down continues until the meal is under.
+/// Fit [ingredients] into [budget].
+///
+/// Protein foods are held toward [SlotBudget.protein] until the calorie
+/// cap. Calories, carbs, and fat scale everything else. Fatty extras drop
+/// out when the protein foods already use the fat cap, and the lean foods
+/// stay. Rounding uses the nearest kitchen step when the whole meal still
+/// fits, and rounds down otherwise. Whole units stay whole. Scale-up stops
+/// at 3x. A result that would be empty, or still over the calorie cap,
+/// has [ResizedPortions.fits] false.
+///
+/// With no caps, the recipe is returned as written.
 ResizedPortions resizePortions({
   required List<Ingredient> ingredients,
   required int statedCalories,
@@ -267,7 +415,6 @@ ResizedPortions resizePortions({
   final base = [for (final ing in ingredients) ing];
   final computed = computeMacrosFromIngredients(base);
   final baseCal = (computed?.calories ?? statedCalories).toDouble();
-  final baseP = computed?.protein ?? statedProtein;
   final baseC = computed?.carbs ?? statedCarbs;
   final baseF = computed?.fats ?? statedFats;
   final stated = computed ??
@@ -277,51 +424,222 @@ ResizedPortions resizePortions({
     return ResizedPortions(scale: 1, ingredients: base, macros: stated);
   }
 
-  double ratio(double value, double? cap) {
-    if (cap == null || cap <= 0 || value <= 0) return double.infinity;
-    return cap / value;
-  }
+  final proteinTarget = budget.protein;
+  final split = computed != null && proteinTarget != null && proteinTarget > 0 && base.any(isProteinFood);
 
-  var scale = [
-    ratio(baseCal, budget.calories?.toDouble()),
-    ratio(baseP, budget.protein),
-    ratio(baseC, budget.carbs),
-    ratio(baseF, budget.fats),
-  ].reduce((a, b) => a < b ? a : b);
-  if (scale.isInfinite || scale.isNaN) scale = 1;
-  if (scale > 3) scale = 3;
-
-  for (var attempt = 0; attempt < 36; attempt++) {
-    final rounded = _apply(base, scale);
-    final macros = computeMacrosFromIngredients(rounded) ?? _scaledStated(stated, rounded, base);
-    if (!portionsOverBudget(macros, budget)) {
-      return ResizedPortions(scale: _clean(scale), ingredients: rounded, macros: macros);
+  late final double unified;
+  late final double proteinScale;
+  late final double leanScale;
+  late final double fattyScale;
+  if (!split) {
+    unified = _clampScale([
+      _ratio(baseCal, budget.calories?.toDouble()),
+      _ratio(baseC, budget.carbs),
+      _ratio(baseF, budget.fats),
+    ]);
+    proteinScale = unified;
+    leanScale = unified;
+    fattyScale = unified;
+  } else {
+    final protein = _totals(base, (ing) => isProteinFood(ing));
+    proteinScale = _clampScale([
+      _ratio(protein.$2, proteinTarget),
+      _ratio(protein.$1, budget.calories?.toDouble()),
+      _ratio(protein.$3, budget.carbs),
+    ]);
+    final roomCal = _room(budget.calories?.toDouble(), protein.$1 * proteinScale);
+    final roomCarb = _room(budget.carbs, protein.$3 * proteinScale);
+    final roomFat = _room(budget.fats, protein.$4 * proteinScale);
+    final maxSide = proteinScale > 1.001 ? 1.0 : 3.0;
+    final others = _totals(base, (ing) => !_seasoning(ing) && !isProteinFood(ing));
+    final together = _groupScale(
+      calories: others.$1,
+      carbs: others.$3,
+      fats: others.$4,
+      roomCal: roomCal,
+      roomCarb: roomCarb,
+      roomFat: roomFat,
+      limitFat: true,
+      maxScale: maxSide,
+    );
+    final leanFoods = base.where((ing) => !_seasoning(ing) && !isProteinFood(ing) && !_fatty(ing));
+    if (together == 0 && roomFat <= 0 && leanFoods.any((ing) => (ing.macros?.cals ?? 0) > 0)) {
+      final lean = _totals(base, (ing) => !_seasoning(ing) && !isProteinFood(ing) && !_fatty(ing));
+      leanScale = _groupScale(
+        calories: lean.$1,
+        carbs: lean.$3,
+        fats: lean.$4,
+        roomCal: roomCal,
+        roomCarb: roomCarb,
+        roomFat: roomFat,
+        limitFat: false,
+        maxScale: maxSide,
+      );
+      fattyScale = 0;
+    } else {
+      leanScale = together;
+      fattyScale = together;
     }
-    scale *= 0.94;
+    unified = proteinScale;
   }
 
-  final cleared = [
-    for (final ing in base)
-      (ing.macros == null || ing.macros!.cals <= 0) ? ing : ing.copyWith(qty: 0),
-  ];
+  double scaleOf(Ingredient ing) {
+    if (_seasoning(ing)) return 1;
+    if (!split) return unified;
+    if (isProteinFood(ing)) return proteinScale;
+    if (_fatty(ing)) return fattyScale;
+    return leanScale;
+  }
+
+  List<Ingredient> apply(double Function(double raw, double step) roundQty) {
+    return [
+      for (final ing in base)
+        () {
+          final qty = (ing.qty ?? 0).toDouble();
+          if (qty <= 0) return ing.copyWith(qty: 0);
+          if (_seasoning(ing)) return ing;
+          return ing.copyWith(qty: roundQty(qty * scaleOf(ing), practicalStep(ing.unit)));
+        }(),
+    ];
+  }
+
+  MacroSnapshot macrosOf(List<Ingredient> rounded) =>
+      computeMacrosFromIngredients(rounded) ?? _scaledStated(stated, rounded, base);
+
+  final nearest = apply(nearestQty);
+  final nearestMacros = macrosOf(nearest);
+  if (_portionFits(nearestMacros, nearest, base, budget, split: split)) {
+    return ResizedPortions(
+      scale: _labelScale(base, nearest, proteinScale, split, nearestMacros, baseCal),
+      ingredients: nearest,
+      macros: nearestMacros,
+    );
+  }
+
+  final floored = apply(snapQty);
+  final flooredMacros = macrosOf(floored);
+  if (_portionFits(flooredMacros, floored, base, budget, split: split)) {
+    return ResizedPortions(
+      scale: _labelScale(base, floored, proteinScale, split, flooredMacros, baseCal),
+      ingredients: floored,
+      macros: flooredMacros,
+    );
+  }
+
   return ResizedPortions(
     scale: 0,
-    ingredients: cleared,
-    macros: const MacroSnapshot(calories: 0, protein: 0, carbs: 0, fats: 0),
+    ingredients: floored,
+    macros: flooredMacros,
+    fits: false,
   );
 }
 
-List<Ingredient> _apply(List<Ingredient> base, double scale) {
-  return [
-    for (final ing in base)
-      () {
-        final qty = (ing.qty ?? 0).toDouble();
-        final cals = ing.macros?.cals ?? 0;
-        if (qty <= 0) return ing.copyWith(qty: 0);
-        if (cals <= 0) return ing;
-        return ing.copyWith(qty: snapQty(qty * scale, practicalStep(ing.unit)));
-      }(),
-  ];
+/// (calories, protein, carbs, fats) for the ingredients [take] selects.
+(double, double, double, double) _totals(List<Ingredient> base, bool Function(Ingredient) take) {
+  var calories = 0.0, protein = 0.0, carbs = 0.0, fats = 0.0;
+  for (final ing in base) {
+    if (_seasoning(ing) || !take(ing)) continue;
+    final qty = (ing.qty ?? 0).toDouble();
+    final m = ing.macros;
+    if (m == null || qty <= 0) continue;
+    calories += m.cals * qty;
+    protein += m.p * qty;
+    carbs += m.c * qty;
+    fats += m.f * qty;
+  }
+  return (calories, protein, carbs, fats);
+}
+
+double _room(double? cap, double used) {
+  if (cap == null || cap <= 0) return double.infinity;
+  return cap - used;
+}
+
+double _groupScale({
+  required double calories,
+  required double carbs,
+  required double fats,
+  required double roomCal,
+  required double roomCarb,
+  required double roomFat,
+  required bool limitFat,
+  required double maxScale,
+}) {
+  final ratios = <double>[];
+  if (calories > 0 && roomCal.isFinite) ratios.add(roomCal <= 0 ? 0 : roomCal / calories);
+  if (carbs > 0 && roomCarb.isFinite) ratios.add(roomCarb <= 0 ? 0 : roomCarb / carbs);
+  if (limitFat && fats > 0 && roomFat.isFinite) ratios.add(roomFat <= 0 ? 0 : roomFat / fats);
+  if (ratios.isEmpty) return maxScale;
+  return _clampScale([...ratios, maxScale]);
+}
+
+bool _portionFits(
+  MacroSnapshot macros,
+  List<Ingredient> rounded,
+  List<Ingredient> base,
+  SlotBudget budget, {
+  required bool split,
+}) {
+  if (_zeroed(base, rounded)) return false;
+  if (budget.calories != null && budget.calories! > 0 && macros.calories > budget.calories!) return false;
+  if (budget.carbs != null && budget.carbs! > 0 && macros.carbs > budget.carbs! + 0.05) return false;
+  if (split) {
+    var fat = 0.0;
+    for (final ing in rounded) {
+      if (_seasoning(ing) || isProteinFood(ing)) continue;
+      final m = ing.macros;
+      if (m == null) continue;
+      fat += m.f * (ing.qty ?? 0);
+    }
+    if (budget.fats != null && budget.fats! > 0 && fat > budget.fats! + 0.05) return false;
+  } else if (budget.fats != null && budget.fats! > 0 && macros.fats > budget.fats! + 0.05) {
+    return false;
+  }
+  return true;
+}
+
+bool _zeroed(List<Ingredient> base, List<Ingredient> rounded) {
+  var baseCal = 0.0;
+  var nextCal = 0.0;
+  var anyMacro = false;
+  for (var i = 0; i < base.length; i++) {
+    final m = base[i].macros;
+    if (m == null || m.cals <= 0) continue;
+    anyMacro = true;
+    baseCal += m.cals * (base[i].qty ?? 0);
+    nextCal += m.cals * (rounded[i].qty ?? 0);
+  }
+  if (anyMacro) return baseCal > 0 && nextCal <= 0.01;
+  var had = false;
+  var left = false;
+  for (var i = 0; i < base.length; i++) {
+    if (_seasoning(base[i]) || (base[i].qty ?? 0) <= 0) continue;
+    had = true;
+    if ((rounded[i].qty ?? 0) > 0) left = true;
+  }
+  return had && !left;
+}
+
+double _labelScale(
+  List<Ingredient> base,
+  List<Ingredient> next,
+  double proteinScale,
+  bool split,
+  MacroSnapshot macros,
+  double baseCal,
+) {
+  var changed = false;
+  for (var i = 0; i < base.length; i++) {
+    final a = (base[i].qty ?? 0).toDouble();
+    final b = (next[i].qty ?? 0).toDouble();
+    if ((a - b).abs() > 0.001) changed = true;
+  }
+  if (!changed) return 1;
+  if (split && (proteinScale - 1).abs() > 0.02) return _clean(proteinScale);
+  if (baseCal <= 0) return 1.02;
+  final ratio = macros.calories / baseCal;
+  if ((ratio - 1).abs() > 0.02) return _clean(ratio);
+  return 1.02;
 }
 
 /// When an ingredient has no per-unit macros, shrink the stated totals by
@@ -348,7 +666,10 @@ MacroSnapshot _scaledStated(MacroSnapshot stated, List<Ingredient> rounded, List
 /// itself is not modified. Base portions stay on [NutritionMeal.ingredients]
 /// so the original recipe is still there; the fitted amounts live on
 /// [NutritionMeal.scaledIngredients].
-NutritionMeal mealFittedToBudget(MealDef meal, SlotBudget budget) {
+///
+/// Null when the meal cannot fit without emptying it or crossing the
+/// calorie cap. The caller leaves the plan unchanged.
+NutritionMeal? mealFittedToBudget(MealDef meal, SlotBudget budget) {
   final resized = resizePortions(
     ingredients: meal.ingredients,
     statedCalories: meal.calories,
@@ -357,6 +678,7 @@ NutritionMeal mealFittedToBudget(MealDef meal, SlotBudget budget) {
     statedFats: meal.fats,
     budget: budget,
   );
+  if (!resized.fits) return null;
   return NutritionMeal(
     id: meal.id,
     name: meal.name,

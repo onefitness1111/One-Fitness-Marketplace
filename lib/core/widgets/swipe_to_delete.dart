@@ -11,6 +11,7 @@ void showDeleteUndo(
   BuildContext context, {
   required String label,
   required VoidCallback onUndo,
+  String? message,
 }) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
@@ -19,7 +20,7 @@ void showDeleteUndo(
     SnackBar(
       duration: deleteUndoDuration,
       behavior: SnackBarBehavior.floating,
-      content: Text("Removed $label"),
+      content: Text(message ?? "Removed $label"),
       action: SnackBarAction(
         label: "Undo",
         textColor: AppColors.gold,

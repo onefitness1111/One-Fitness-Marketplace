@@ -174,13 +174,14 @@ class NutritionMeal {
   final String? photoDataUrl;
 
   NutritionMeal copyWith({
+    String? id,
     String? time,
     Map<int, String>? overrides,
     bool clearOverrides = false,
     String? photoDataUrl,
   }) =>
       NutritionMeal(
-        id: id,
+        id: id ?? this.id,
         name: name,
         time: time ?? this.time,
         calories: calories,

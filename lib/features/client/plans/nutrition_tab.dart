@@ -83,73 +83,306 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
     }
   }
 
-  SlotBudget _slotBudget(String category) {
-    final n = ref.read(clientRecordProvider).nutrition;
-    if (n == null) return const SlotBudget();
-    final targets = _dayType == "training" ? n.trainingTargets : n.restTargets;
-    final budgets = _dayType == "training"
-        ? n.mealBudgets.training
-        : n.mealBudgets.rest;
-    return SlotBudget.forSlot(
+  /// Room for one more meal in [category]. [ignoreMealId] is the meal being
+  /// replaced, so its calories go back into the slot.
+  MealFitRoom _roomFor(String category, {String? ignoreMealId}) {
+    final record = ref.read(clientRecordProvider);
+    final n = record.nutrition;
+    if (n == null) return const MealFitRoom();
+    final training = _dayType == "training";
+    final targets = training ? n.trainingTargets : n.restTargets;
+    final budgets = training ? n.mealBudgets.training : n.mealBudgets.rest;
+    final chosen = record.myMeals[category] ?? const <NutritionMeal>[];
+    var chosenCal = 0;
+    for (final meal in chosen) {
+      if (ignoreMealId != null && meal.id == ignoreMealId) continue;
+      chosenCal += effectiveMacros(meal).calories;
+    }
+    return mealFitRoom(
       slotCalories: int.tryParse(budgets[category] ?? ""),
+      chosenCalories: chosenCal,
+      dayCalories: int.tryParse(targets.calories ?? ""),
+      loggedCalories: record.foodLog.totalsFor(foodLogDate(DateTime.now())).calories,
       proteinPct: targets.protein,
       carbsPct: targets.carbs,
       fatsPct: targets.fats,
     );
   }
 
+  void _doesNotFit() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("This doesn't fit this meal.")),
+    );
+  }
+
+  bool _slotHas(
+    String category, {
+    required String id,
+    required String name,
+    String? ignoreMealId,
+  }) {
+    final record = ref.read(clientRecordProvider);
+    final plan = record.nutrition;
+    final lists = <List<NutritionMeal>>[
+      record.myMeals[category] ?? const [],
+      if (plan != null) _planMeals(plan, category),
+    ];
+    for (final list in lists) {
+      for (final meal in list) {
+        if (ignoreMealId != null && meal.id == ignoreMealId) continue;
+        if (sameRecipe(id, name, meal)) return true;
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _confirmAddAgain(
+    String category, {
+    required String id,
+    required String name,
+    String? ignoreMealId,
+  }) async {
+    if (!_slotHas(category, id: id, name: name, ignoreMealId: ignoreMealId)) {
+      return true;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text("Already in this meal. Add it again?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text("Cancel", style: TextStyle(color: AppColors.mute)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text("Add again", style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<bool> _confirmRemove(String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text("Remove this meal?"),
+        content: Text(name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text("Cancel", style: TextStyle(color: AppColors.mute)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text("Remove", style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  NutritionMeal _withFreeId(String category, NutritionMeal meal, {String? ignoreMealId}) {
+    final current = ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[];
+    final taken = current.any((m) => m.id == meal.id && m.id != ignoreMealId);
+    if (!taken) return meal;
+    return meal.copyWith(id: "again-${DateTime.now().microsecondsSinceEpoch}");
+  }
+
   Future<void> _pickMeal(String category, String label) async {
+    final room = _roomFor(category);
+    if (room.noRoom) {
+      _doesNotFit();
+      return;
+    }
     final picked = await showClientMealPicker(
       context,
       ref,
       category: category,
       label: label,
-      budget: _slotBudget(category),
+      budget: room.budget,
     );
-    if (picked == null) return;
-    final current =
-        ref.read(clientRecordProvider).myMeals[category] ??
-        const <NutritionMeal>[];
-    if (current.any((m) => m.id == picked.id)) return;
-    await _saveChoices(category, [...current, picked]);
+    if (picked == null || !mounted) return;
+    await _addPicked(category, picked);
   }
 
   Future<void> _addOwnMeal(String category, String label) async {
+    final room = _roomFor(category);
+    if (room.noRoom) {
+      _doesNotFit();
+      return;
+    }
     final created = await Navigator.of(context).push<MealDef>(
       MaterialPageRoute(
         builder: (_) => AddMealScreen(mealType: category, label: label),
       ),
     );
-    if (created == null) return;
-    final fitted = mealFittedToBudget(created, _slotBudget(category));
-    final current =
-        ref.read(clientRecordProvider).myMeals[category] ??
-        const <NutritionMeal>[];
-    await _saveChoices(category, [...current, fitted]);
+    if (created == null || !mounted) return;
+    await _addPicked(category, created);
+  }
+
+  Future<void> _addPicked(String category, MealDef picked, {String? ignoreMealId}) async {
+    if (!await _confirmAddAgain(category, id: picked.id, name: picked.name, ignoreMealId: ignoreMealId)) {
+      return;
+    }
+    if (!mounted) return;
+    final room = _roomFor(category, ignoreMealId: ignoreMealId);
+    if (room.noRoom) {
+      _doesNotFit();
+      return;
+    }
+    final fitted = mealFittedToBudget(picked, room.budget);
+    if (fitted == null) {
+      _doesNotFit();
+      return;
+    }
+    final meal = _withFreeId(category, fitted, ignoreMealId: ignoreMealId);
+    final current = ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[];
+    await _saveChoices(category, [...current, meal]);
   }
 
   /// Copies a coach meal into the client's own list and fits the portions.
-  /// The meal on the program is left as it was uploaded.
+  /// The meal on the program is left as it was uploaded. Portions start
+  /// from the coach's scaled amounts.
   Future<void> _fitUploaded(String category, NutritionMeal meal) async {
+    final macros = effectiveMacros(meal);
     final source = MealDef(
       id: "fit-${DateTime.now().microsecondsSinceEpoch}",
       name: meal.name,
       mealType: category,
-      calories: meal.calories,
-      protein: meal.protein,
-      carbs: meal.carbs,
-      fats: meal.fats,
-      ingredients: meal.ingredients,
+      calories: macros.calories,
+      protein: macros.protein,
+      carbs: macros.carbs,
+      fats: macros.fats,
+      ingredients: effectiveIngredients(meal),
       instructions: meal.instructions,
       notes: meal.notes,
       isCustom: meal.isCustom,
       photoDataUrl: meal.photoDataUrl,
     );
-    final fitted = mealFittedToBudget(source, _slotBudget(category));
-    final current =
-        ref.read(clientRecordProvider).myMeals[category] ??
-        const <NutritionMeal>[];
-    await _saveChoices(category, [...current, fitted]);
+    await _addPicked(category, source, ignoreMealId: meal.id);
+  }
+
+  Future<void> _replaceChoice(String category, String label, NutritionMeal meal) async {
+    final room = _roomFor(category, ignoreMealId: meal.id);
+    if (room.noRoom) {
+      _doesNotFit();
+      return;
+    }
+    final picked = await showClientMealPicker(
+      context,
+      ref,
+      category: category,
+      label: label,
+      budget: room.budget,
+    );
+    if (picked == null || !mounted) return;
+    if (!await _confirmAddAgain(category, id: picked.id, name: picked.name, ignoreMealId: meal.id)) {
+      return;
+    }
+    if (!mounted) return;
+    final fresh = _roomFor(category, ignoreMealId: meal.id);
+    if (fresh.noRoom) {
+      _doesNotFit();
+      return;
+    }
+    final fitted = mealFittedToBudget(picked, fresh.budget);
+    if (fitted == null) {
+      _doesNotFit();
+      return;
+    }
+    final current = [
+      ...(ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[]),
+    ];
+    final index = current.indexWhere((m) => m.id == meal.id);
+    if (index < 0) return;
+    final taken = current.any((m) => m.id == fitted.id && m.id != meal.id);
+    final nextMeal = taken ? fitted.copyWith(id: "again-${DateTime.now().microsecondsSinceEpoch}") : fitted;
+    final previous = current[index];
+    current[index] = nextMeal;
+    await _saveChoices(category, current);
+    if (!mounted) return;
+    showDeleteUndo(
+      context,
+      label: previous.name,
+      message: "Replaced ${previous.name}",
+      onUndo: () {
+        final latest = [
+          ...(ref.read(clientRecordProvider).myMeals[category] ?? const <NutritionMeal>[]),
+        ];
+        final at = latest.indexWhere((m) => m.id == nextMeal.id);
+        if (at < 0) {
+          latest.insert(index.clamp(0, latest.length), previous);
+        } else {
+          latest[at] = previous;
+        }
+        _saveChoices(category, latest, quiet: true);
+      },
+    );
+  }
+
+  Future<void> _replacePlanMeal(String category, String label, NutritionMeal meal) async {
+    final room = _roomFor(category);
+    if (room.noRoom) {
+      _doesNotFit();
+      return;
+    }
+    final picked = await showClientMealPicker(
+      context,
+      ref,
+      category: category,
+      label: label,
+      budget: room.budget,
+    );
+    if (picked == null || !mounted) return;
+    if (!await _confirmAddAgain(category, id: picked.id, name: picked.name, ignoreMealId: meal.id)) {
+      return;
+    }
+    if (!mounted) return;
+    final plan = ref.read(clientRecordProvider).nutrition;
+    if (plan == null) return;
+    final fresh = _roomFor(category);
+    if (fresh.noRoom) {
+      _doesNotFit();
+      return;
+    }
+    final fitted = mealFittedToBudget(picked, fresh.budget);
+    if (fitted == null) {
+      _doesNotFit();
+      return;
+    }
+    final current = [..._planMeals(plan, category)];
+    final index = current.indexWhere((m) => m.id == meal.id);
+    if (index < 0) return;
+    final taken = current.any((m) => m.id == fitted.id && m.id != meal.id);
+    final nextMeal = taken ? fitted.copyWith(id: "again-${DateTime.now().microsecondsSinceEpoch}") : fitted;
+    final previous = current[index];
+    current[index] = nextMeal;
+    await _savePlan(_withPlanMeals(plan, category, current));
+    if (!mounted) return;
+    showDeleteUndo(
+      context,
+      label: previous.name,
+      message: "Replaced ${previous.name}",
+      onUndo: () {
+        final latest = ref.read(clientRecordProvider).nutrition;
+        if (latest == null) return;
+        final restored = [..._planMeals(latest, category)];
+        final at = restored.indexWhere((m) => m.id == nextMeal.id);
+        if (at < 0) {
+          restored.insert(index.clamp(0, restored.length), previous);
+        } else {
+          restored[at] = previous;
+        }
+        _savePlan(_withPlanMeals(latest, category, restored));
+      },
+    );
   }
 
   /// Same day type as the targets on this page. The meal is logged on
@@ -676,6 +909,18 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
             onRestaurant: () => _restaurant(c.$1, c.$2),
             onRemoveChoice: (meal) => _removeChoice(c.$1, meal),
             onRemoveUploaded: (meal) => _removePlanMeal(c.$1, meal),
+            onConfirmRemoveChoice: (meal) async {
+              if (await _confirmRemove(meal.name) && mounted) {
+                await _removeChoice(c.$1, meal);
+              }
+            },
+            onConfirmRemoveUploaded: (meal) async {
+              if (await _confirmRemove(meal.name) && mounted) {
+                await _removePlanMeal(c.$1, meal);
+              }
+            },
+            onReplaceChoice: (meal) => _replaceChoice(c.$1, c.$2, meal),
+            onReplaceUploaded: (meal) => _replacePlanMeal(c.$1, c.$2, meal),
             onEditMeal: (meal) => _editMeal(c.$1, meal),
             onFitUploaded: (meal) => _fitUploaded(c.$1, meal),
             showCalories: true,
@@ -1359,6 +1604,10 @@ class _MealSection extends StatelessWidget {
     this.onRestaurant,
     this.onRemoveChoice,
     this.onRemoveUploaded,
+    this.onConfirmRemoveChoice,
+    this.onConfirmRemoveUploaded,
+    this.onReplaceChoice,
+    this.onReplaceUploaded,
     this.onEditMeal,
     this.onFitUploaded,
     this.showCalories = true,
@@ -1380,6 +1629,10 @@ class _MealSection extends StatelessWidget {
   final VoidCallback? onRestaurant;
   final ValueChanged<NutritionMeal>? onRemoveChoice;
   final ValueChanged<NutritionMeal>? onRemoveUploaded;
+  final ValueChanged<NutritionMeal>? onConfirmRemoveChoice;
+  final ValueChanged<NutritionMeal>? onConfirmRemoveUploaded;
+  final ValueChanged<NutritionMeal>? onReplaceChoice;
+  final ValueChanged<NutritionMeal>? onReplaceUploaded;
 
   /// Opens the ingredient editor for one of the client's own picks. Null on
   /// the coach's suggested meals, which stay as prescribed.
@@ -1387,6 +1640,8 @@ class _MealSection extends StatelessWidget {
   final ValueChanged<NutritionMeal>? onFitUploaded;
   final bool showCalories;
   final bool showMacros;
+
+  bool _addedTwice(NutritionMeal meal) => showsAddedTwice(chosen, meal);
 
   @override
   Widget build(BuildContext context) {
@@ -1446,25 +1701,41 @@ class _MealSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          meal.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              meal.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            if (_addedTwice(meal))
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4),
+                                child: _AddedTwiceBadge(),
+                              ),
+                            Text(
+                              meal.scale != null && (meal.scale! - 1).abs() > 0.02
+                                  ? "Portion sized to your plan"
+                                  : "Your pick",
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.gold,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        meal.scale != null && (meal.scale! - 1).abs() > 0.02
-                            ? "Fitted"
-                            : "Your pick",
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.gold,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      _MealMenu(
+                        mealId: meal.id,
+                        onReplace: onReplaceChoice == null ? null : () => onReplaceChoice!(meal),
+                        onRemove: onConfirmRemoveChoice == null ? null : () => onConfirmRemoveChoice!(meal),
                       ),
                     ],
                   ),
@@ -1585,7 +1856,7 @@ class _MealSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Text(
@@ -1597,26 +1868,40 @@ class _MealSection extends StatelessWidget {
                         ),
                       ),
                       if (meal.time != null)
-                        Text(
-                          meal.time!,
-                          style: TextStyle(fontSize: 12, color: AppColors.gold),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            meal.time!,
+                            style: TextStyle(fontSize: 12, color: AppColors.gold),
+                          ),
                         ),
+                      _MealMenu(
+                        mealId: meal.id,
+                        onReplace: onReplaceUploaded == null ? null : () => onReplaceUploaded!(meal),
+                        onRemove: onConfirmRemoveUploaded == null ? null : () => onConfirmRemoveUploaded!(meal),
+                      ),
                     ],
                   ),
-                  if ((meal.calories > 0 || meal.protein > 0) &&
-                      (showCalories || showMacros))
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: _NutritionChipRow(
-                        showCalories: showCalories,
-                        showMacros: showMacros,
-                        calories: meal.calories,
-                        protein: meal.protein,
-                        carbs: meal.carbs,
-                        fats: meal.fats,
-                      ),
-                    ),
-                  ...meal.ingredients.map(
+                  Builder(
+                    builder: (context) {
+                      final m = effectiveMacros(meal);
+                      if ((m.calories <= 0 && m.protein <= 0) || (!showCalories && !showMacros)) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: _NutritionChipRow(
+                          showCalories: showCalories,
+                          showMacros: showMacros,
+                          calories: m.calories,
+                          protein: m.protein,
+                          carbs: m.carbs,
+                          fats: m.fats,
+                        ),
+                      );
+                    },
+                  ),
+                  ...effectiveIngredients(meal).map(
                     (ing) => Container(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       decoration: BoxDecoration(
@@ -1667,7 +1952,7 @@ class _MealSection extends StatelessWidget {
                         onPressed: () {
                           Clipboard.setData(
                             ClipboardData(
-                              text: ingredientListAsText(meal.ingredients),
+                              text: ingredientListAsText(effectiveIngredients(meal)),
                             ),
                           );
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -1739,6 +2024,66 @@ class _MealSection extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AddedTwiceBadge extends StatelessWidget {
+  const _AddedTwiceBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.goldDim),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        "Added twice",
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.gold),
+      ),
+    );
+  }
+}
+
+class _MealMenu extends StatelessWidget {
+  const _MealMenu({required this.mealId, required this.onReplace, required this.onRemove});
+
+  final String mealId;
+  final VoidCallback? onReplace;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onReplace == null && onRemove == null) return const SizedBox.shrink();
+    return PopupMenuButton<String>(
+      key: Key("meal-more-$mealId"),
+      tooltip: "Meal actions",
+      padding: EdgeInsets.zero,
+      iconSize: 22,
+      icon: Icon(Icons.more_horiz, color: AppColors.gold),
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: AppColors.goldDim),
+      ),
+      onSelected: (value) {
+        if (value == "replace") onReplace?.call();
+        if (value == "remove") onRemove?.call();
+      },
+      itemBuilder: (context) => [
+        if (onReplace != null)
+          const PopupMenuItem(value: "replace", child: Text("Replace meal")),
+        if (onRemove != null)
+          PopupMenuItem(
+            value: "remove",
+            child: Text(
+              "Remove meal",
+              style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700),
+            ),
+          ),
+      ],
     );
   }
 }
