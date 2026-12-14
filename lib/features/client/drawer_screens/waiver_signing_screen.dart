@@ -23,10 +23,23 @@ import "../../../data/providers/platform_settings_provider.dart";
 /// image, but each one still needs its own tap, and each tap is its own
 /// timestamped acknowledgement. Nothing is applied without an action.
 class WaiverSigningScreen extends ConsumerStatefulWidget {
-  const WaiverSigningScreen({super.key, required this.doc, required this.onBack, this.onDone, this.doneLabel = "Done"});
+  const WaiverSigningScreen({
+    super.key,
+    required this.doc,
+    required this.onBack,
+    this.onDone,
+    this.doneLabel = "Done",
+    this.agreementNow,
+  });
 
   final WaiverDoc doc;
   final VoidCallback onBack;
+
+  /// Clock for the purchase date and the dates derived from it. Null means
+  /// the moment the client is reading the agreement, in the gym's time zone.
+  /// Tests pass a fixed instant so a screenshot does not depend on the day
+  /// it was taken.
+  final DateTime? agreementNow;
 
   /// What the final button does once signed — defaults to [onBack]. The
   /// booking flow uses it to carry straight on with the session being booked.
@@ -200,6 +213,7 @@ class _WaiverSigningScreenState extends ConsumerState<WaiverSigningScreen> {
       coach: null,
       businessName: ref.watch(platformSettingsProvider).businessName,
       plan: plan,
+      now: widget.agreementNow,
     );
     final text = readableWaiverText(widget.doc.body, values);
     final age = ageFromBirthday(info.birthday);

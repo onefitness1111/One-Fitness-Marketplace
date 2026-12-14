@@ -1,13 +1,24 @@
 import "dart:convert";
 import "package:crypto/crypto.dart";
 import "../../data/models/client_info.dart";
+import "../../data/models/client_plan.dart";
 import "../../data/models/client_record.dart";
 import "../../data/models/membership_plan.dart";
 import "../../data/models/signature.dart";
 import "../../data/models/trainer.dart";
 import "../../data/models/waiver_doc.dart";
 import "../payments/membership_price.dart";
+import "chat_channels.dart";
 import "date_utils.dart";
+
+/// Phrases a plan agreement uses when a date really is not known yet.
+/// The server copy is supabase/functions/_shared/waiverMerge.mjs — the
+/// stored signed text has to read the same as this screen.
+const kNoExpirationDate = "no expiration date";
+const kNoAccessEndDate = "no end date";
+const kMembershipStartFallback = "the date your membership begins";
+const kBillingAnchorFallback = "your billing date";
+const kAccessStartFallback = "the date your access begins";
 
 /// Variable & Signature Capture spec, §1 — app-wide merge-token variables.
 /// Not waiver-specific: any screen that needs to drop live client data into
@@ -26,6 +37,7 @@ Map<String, String> buildMergeTokenValues({
   Trainer? coach,
   String? businessName,
   MembershipPlan? plan,
+  DateTime? now,
 }) {
   final parts = info.name.trim().split(RegExp(r"\s+"));
   final first = parts.isNotEmpty ? parts.first : info.name;
@@ -33,6 +45,10 @@ Map<String, String> buildMergeTokenValues({
   final personalTraining = record?.intake["personalTraining"];
   final ecName = personalTraining?.answers["ecName"]?.toString();
   final ecPhone = personalTraining?.answers["ecPhone"]?.toString();
+  final enrollment = plan == null ? null : enrollmentForPlan(info.plans, plan.id);
+  final billed = plan == null ? null : _billedCents(info, plan);
+  final purchase = pacificWallNow(now);
+  final sessions = plan?.maxSessions;
 
   return {
     "client_first_name": first,
@@ -46,25 +62,31 @@ Map<String, String> buildMergeTokenValues({
     "guardian_name": record?.guardianName ?? "",
 
     // ── The gym, and the plan this document is attached to ──────────────
-    // A membership agreement has to state what the client is actually
-    // being charged. Without these the price had to be typed into the
-    // contract by hand, which goes stale the moment a plan's price changes
-    // and leaves already-signed agreements disagreeing with what is
-    // actually billed.
-    "business_name": businessName ?? "",
-    "plan_name": plan?.name ?? "",
-    "sessions_per_month": plan?.maxSessions?.toString() ?? "",
-    "billing_amount": plan == null ? "" : _money(_billedCents(info, plan)),
-    // Price divided by the monthly allowance. Blank rather than a division
-    // by zero for a plan with no session count (an unlimited membership or
-    // a program), so the sentence reads oddly rather than showing "\$0.00"
+    // A plan agreement has to state what the client is actually charged.
+    // Every price token is that amount: the owner's custom price for this
+    // client when one is stored, otherwise the plan's list price. The
+    // signing screen and sign-waiver both use this rule, and the server
+    // recomputes it from the database rather than trusting the app.
+    "business_name": _businessLabel(businessName),
+    "plan_name": plan == null ? "" : (plan.name.trim().isEmpty ? "this plan" : plan.name.trim()),
+    "sessions_per_month": sessions?.toString() ?? "",
+    "billing_amount": billed == null ? "" : _money(billed),
+    "package_price": billed == null ? "" : _money(billed),
+    "access_price": billed == null ? "" : _money(billed),
+    "program_price": billed == null ? "" : _money(billed),
+    // Price divided by the session count. Blank rather than a division by
+    // zero for a plan with no session count (an unlimited membership or a
+    // program), so the sentence reads oddly rather than showing "\$0.00"
     // as though sessions were free.
-    "session_rate": (plan == null || (plan.maxSessions ?? 0) <= 0)
-        ? ""
-        : _money((_billedCents(info, plan) / plan.maxSessions!).round()),
-    // "the 14th" — the day of the month their card is charged.
-    "billing_anchor_date": info.billingAnchorDay == null ? "" : _ordinalDay(info.billingAnchorDay!),
-    "membership_start_date": _planStart(info, plan?.id),
+    "session_rate": (billed == null || (sessions ?? 0) <= 0) ? "" : _money((billed / sessions!).round()),
+    "purchase_date": _longDate(purchase),
+    "package_expiration": _packageExpiration(plan, purchase),
+    // "the 14th" — the day of the month their card is charged. The client's
+    // own billing day wins; otherwise the day the plan bills everyone.
+    "billing_anchor_date": _billingAnchor(info.billingAnchorDay, plan),
+    "membership_start_date": _membershipStart(enrollment, plan),
+    "access_start_date": _accessStart(enrollment, plan, purchase),
+    "access_end_date": _accessEnd(enrollment, plan, purchase),
   };
 }
 
@@ -91,15 +113,86 @@ String _ordinalDay(int day) {
   };
 }
 
-/// When this client started on this plan. Blank when it is not recorded —
-/// a contract signed before the plan is bought has no start date yet, and
-/// an invented one would be worse than a gap.
-String _planStart(ClientInfo info, String? planId) {
-  if (planId == null) return "";
-  for (final pl in info.plans) {
-    if (pl.planId == planId && pl.status == "active") return pl.startDate;
+const _longMonths = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/// "December 13, 2026". [d] is a calendar date, not a zoned instant.
+String _longDate(DateTime d) => "${_longMonths[d.month - 1]} ${d.day}, ${d.year}";
+
+/// Calendar date from a stored yyyy-MM-dd (or a timestamp that starts with
+/// one). Parsed as calendar fields, so "2026-09-01" stays September 1 in
+/// any time zone.
+DateTime? _calendarDate(String? raw) {
+  if (raw == null) return null;
+  final text = raw.trim();
+  if (text.length < 10 || text[4] != "-" || text[7] != "-") return null;
+  final year = int.tryParse(text.substring(0, 4));
+  final month = int.tryParse(text.substring(5, 7));
+  final day = int.tryParse(text.substring(8, 10));
+  if (year == null || month == null || day == null) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return DateTime(year, month, day);
+}
+
+String _businessLabel(String? configured) {
+  final name = configured?.trim() ?? "";
+  return name.isEmpty ? kMarketplaceName : name;
+}
+
+/// Purchase date plus the plan's expiration days, when that window is on.
+/// Otherwise a phrase that still fits "expires on ___".
+String _packageExpiration(MembershipPlan? plan, DateTime purchase) {
+  final days = plan?.expirationDays ?? 0;
+  if (plan == null || !plan.expirationEnabled || days <= 0) return kNoExpirationDate;
+  return _longDate(DateTime(purchase.year, purchase.month, purchase.day + days));
+}
+
+/// The client's billing day, then the day the plan bills everyone. A plan
+/// with neither gets a phrase; a document with no plan stays blank, which
+/// is what a general waiver has always done.
+String _billingAnchor(int? clientDay, MembershipPlan? plan) {
+  final personal = (clientDay != null && clientDay >= 1 && clientDay <= 31) ? clientDay : null;
+  final day = personal ?? plan?.renewalDay;
+  if (day != null && day >= 1 && day <= 31) return _ordinalDay(day);
+  return plan == null ? "" : kBillingAnchorFallback;
+}
+
+/// The day this client started the plan, when that is already on their
+/// account. Signing before the purchase has no date yet — a phrase, not
+/// an invented calendar day.
+String _membershipStart(ClientPlanEnrollment? enrollment, MembershipPlan? plan) {
+  final started = _calendarDate(enrollment?.startDate);
+  if (started != null) return _longDate(started);
+  return plan == null ? "" : kMembershipStartFallback;
+}
+
+/// Access begins on the enrollment start when they already hold the plan,
+/// and on the purchase date when they are signing in order to buy it.
+String _accessStart(ClientPlanEnrollment? enrollment, MembershipPlan? plan, DateTime purchase) {
+  if (plan == null) return kAccessStartFallback;
+  return _longDate(_calendarDate(enrollment?.startDate) ?? purchase);
+}
+
+DateTime _accessStartDay(ClientPlanEnrollment? enrollment, DateTime purchase) =>
+    _calendarDate(enrollment?.startDate) ?? purchase;
+
+/// The end of a 6-month (or other term) access, or the day-counted window
+/// when the plan expires that way. An end already stored on the enrollment
+/// is the one the client actually has.
+String _accessEnd(ClientPlanEnrollment? enrollment, MembershipPlan? plan, DateTime purchase) {
+  if (plan == null) return kNoAccessEndDate;
+  final ended = _calendarDate(enrollment?.endsAt);
+  if (ended != null) return _longDate(ended);
+  final start = _accessStartDay(enrollment, purchase);
+  final months = plan.termMonths ?? 0;
+  if (months > 0) return _longDate(DateTime(start.year, start.month + months, start.day));
+  final days = plan.expirationDays ?? 0;
+  if (plan.expirationEnabled && days > 0) {
+    return _longDate(DateTime(purchase.year, purchase.month, purchase.day + days));
   }
-  return "";
+  return kNoAccessEndDate;
 }
 
 final _tokenPattern = RegExp(r"\{\{\s*([a-zA-Z_]+)\s*\}\}");
