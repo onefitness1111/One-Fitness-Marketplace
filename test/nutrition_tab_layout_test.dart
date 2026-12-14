@@ -1,7 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:lucide_flutter/lucide_flutter.dart";
 import "package:onefitness/core/legal/health_sources.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/widgets/source_citations.dart";
@@ -53,35 +52,6 @@ void main() {
     expect(row.right, lessThanOrEqualTo(320));
     expect(row.left, greaterThanOrEqualTo(0));
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("guidelines start collapsed and toggle open", (tester) async {
-    await pumpTab(tester);
-
-    expect(find.text("Tap to read ⌄"), findsOneWidget);
-    expect(find.textContaining("Eat around your workout"), findsNothing);
-    expect(_chevron(tester).turns, 0);
-    expect(_chevronIcon(tester).icon, LucideIcons.chevronDown);
-    final title = tester.getRect(find.text("My guidelines"));
-    final chevron = tester.getRect(
-      find.descendant(
-        of: find.byKey(const Key("nutrition-guidelines")),
-        matching: find.byIcon(LucideIcons.chevronDown),
-      ),
-    );
-    expect(chevron.left, greaterThan(title.right - 4));
-
-    await tester.tap(find.text("Tap to read ⌄"));
-    await tester.pump();
-    expect(find.textContaining("Eat around your workout"), findsOneWidget);
-    expect(find.text("Tap to read ⌄"), findsNothing);
-    expect(_chevron(tester).turns, 0.5);
-
-    await tester.tap(find.text("My guidelines"));
-    await tester.pump();
-    expect(find.textContaining("Eat around your workout"), findsNothing);
-    expect(find.text("Tap to read ⌄"), findsOneWidget);
-    expect(_chevron(tester).turns, 0);
   });
 
   testWidgets("the three-way toggle switches log, meals, and grocery", (
@@ -350,22 +320,4 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(center(tester), 2000);
   });
-}
-
-AnimatedRotation _chevron(WidgetTester tester) {
-  return tester.widget<AnimatedRotation>(
-    find.descendant(
-      of: find.byKey(const Key("nutrition-guidelines")),
-      matching: find.byType(AnimatedRotation),
-    ),
-  );
-}
-
-Icon _chevronIcon(WidgetTester tester) {
-  return tester.widget<Icon>(
-    find.descendant(
-      of: find.byKey(const Key("nutrition-guidelines")),
-      matching: find.byType(Icon),
-    ),
-  );
 }

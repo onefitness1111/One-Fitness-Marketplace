@@ -126,12 +126,11 @@ class NutritionDisplay {
   );
 }
 
-/// The six blocks on Log food, in the order they had before a client
+/// The five blocks on Log food, in the order they had before a client
 /// could move them.
 abstract final class NutritionLogWidgets {
   static const targets = "targets";
   static const budget = "budget";
-  static const guidelines = "guidelines";
   static const ring = "ring";
   static const macros = "macros";
   static const meals = "meals";
@@ -139,7 +138,6 @@ abstract final class NutritionLogWidgets {
   static const defaultOrder = <String>[
     targets,
     budget,
-    guidelines,
     ring,
     macros,
     meals,
@@ -153,7 +151,6 @@ abstract final class NutritionLogWidgets {
   static const known = <String>{
     targets,
     budget,
-    guidelines,
     ring,
     macros,
     meals,
@@ -164,7 +161,6 @@ abstract final class NutritionLogWidgets {
   static String labelOf(String id) => switch (id) {
     targets => "Training day targets",
     budget => "Calorie budget",
-    guidelines => "My guidelines",
     ring => "Calorie dial",
     macros => "Protein, carbs, and fats",
     meals => "Meals",

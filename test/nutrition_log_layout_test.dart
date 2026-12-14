@@ -38,8 +38,8 @@ void main() {
 
       final messy = NutritionDisplay.fromJson({
         "logLayout": {
-          "order": ["meals", "nope", "ring", "meals", "budget"],
-          "hidden": ["macros", "nope", "macros", 3],
+          "order": ["meals", "nope", "ring", "meals", "budget", "guidelines"],
+          "hidden": ["macros", "nope", "macros", 3, "guidelines"],
         },
       });
       expect(messy.widgetOrder, [
@@ -47,7 +47,6 @@ void main() {
         "ring",
         "budget",
         "targets",
-        "guidelines",
         "macros",
       ]);
       expect(messy.hiddenWidgets, ["macros"]);
@@ -65,11 +64,10 @@ void main() {
       final visible = visibleNutritionLogIds(
         order: display.widgetOrder,
         hidden: display.hiddenWidgets,
-        hasContent: (id) => id != NutritionLogWidgets.guidelines,
+        hasContent: (_) => true,
       );
-      // Budget is hidden and guidelines have nothing to show, so the list
-      // the client can drag is targets, dial, macros, meals, with the switch
-      // still sitting above the dial.
+      // Budget is hidden, so the list the client can drag is targets, dial,
+      // macros, meals, with the switch still sitting above the dial.
       expect(visible, [
         NutritionLogWidgets.targets,
         NutritionLogWidgets.ring,
@@ -100,7 +98,7 @@ void main() {
         visibleNutritionLogIds(
           order: moved,
           hidden: const ["budget"],
-          hasContent: (id) => id != NutritionLogWidgets.guidelines,
+          hasContent: (_) => true,
         ),
         [
           NutritionLogWidgets.meals,
@@ -150,6 +148,7 @@ void main() {
           "pairs": [
             ["meals", "ring"],
             ["targets", "budget"],
+            ["guidelines", "budget"],
             ["nope", "ring"],
           ],
         },
@@ -162,11 +161,12 @@ void main() {
   );
 
   test("dropping the switch does not change the saved order", () {
+    // Visual order is targets, budget, the switch, then the dial.
     final next = applyNutritionLogReorder(
       order: NutritionLogWidgets.defaultOrder,
       visible: NutritionLogWidgets.defaultOrder,
       includeSwitch: true,
-      oldIndex: 3,
+      oldIndex: 2,
       newIndex: 0,
     );
     expect(next, NutritionLogWidgets.defaultOrder);
@@ -178,7 +178,6 @@ void main() {
     final keys = [
       "nutrition-widget-targets",
       "nutrition-widget-budget",
-      "nutrition-widget-guidelines",
       "nutrition-log-switch",
       "nutrition-widget-ring",
       "nutrition-widget-macros",
@@ -191,38 +190,34 @@ void main() {
         reason: "${keys[i]} should sit below ${keys[i - 1]}",
       );
     }
-    expect(find.text("My guidelines"), findsOneWidget);
-    expect(find.text("GUIDELINES"), findsNothing);
-    expect(find.text("Tap to read ⌄"), findsOneWidget);
+    expect(find.text("My guidelines"), findsNothing);
+    expect(find.text("Tap to read ⌄"), findsNothing);
+    expect(find.byKey(const Key("nutrition-guidelines")), findsNothing);
     expect(find.text("Snacks & Smoothies"), findsWidgets);
+    final budgetBottom = tester
+        .getBottomLeft(find.byKey(const Key("nutrition-widget-budget")))
+        .dy;
+    final switchTop = _top(tester, "nutrition-log-switch");
+    expect(switchTop - budgetBottom, inInclusiveRange(10, 22));
   });
 
   testWidgets("a block with nothing to show leaves no gap", (tester) async {
     final container = await _pump(tester);
-    final plan = container.read(clientRecordProvider).nutrition!;
-    container
-        .read(clientRecordProvider.notifier)
-        .update(
-          (r) => r.copyWith(
-            nutrition: NutritionPlan(
-              trainingTargets: plan.trainingTargets,
-              restTargets: plan.restTargets,
-              mealBudgets: plan.mealBudgets,
-              breakfast: plan.breakfast,
-            ),
-          ),
-        );
-    await tester.pump();
-
+    expect(
+      container.read(clientRecordProvider).nutrition?.guidelines,
+      isNotEmpty,
+    );
     expect(find.byKey(const Key("nutrition-widget-guidelines")), findsNothing);
     expect(find.text("My guidelines"), findsNothing);
-    expect(
-      _top(tester, "nutrition-log-switch"),
-      greaterThan(_top(tester, "nutrition-widget-budget")),
-    );
+    expect(find.textContaining("Eat around your workout"), findsNothing);
+    final budgetBottom = tester
+        .getBottomLeft(find.byKey(const Key("nutrition-widget-budget")))
+        .dy;
+    final switchTop = _top(tester, "nutrition-log-switch");
+    expect(switchTop - budgetBottom, inInclusiveRange(10, 22));
     expect(
       _top(tester, "nutrition-widget-ring"),
-      greaterThan(_top(tester, "nutrition-log-switch")),
+      greaterThan(switchTop),
     );
 
     container
@@ -242,21 +237,21 @@ void main() {
   ) async {
     final container = await _pump(tester, size: const Size(400, 3200));
     final before = _top(tester, "nutrition-widget-budget");
-    final guidelinesBefore = _top(tester, "nutrition-widget-guidelines");
-    expect(before, lessThan(guidelinesBefore));
+    final ringBefore = _top(tester, "nutrition-widget-ring");
+    expect(before, lessThan(ringBefore));
 
     final tile = find.byKey(const Key("nutrition-widget-budget"));
     await tester.ensureVisible(tile);
     final start = tester.getCenter(tile);
-    final guidelines = find.byKey(const Key("nutrition-widget-guidelines"));
-    final gapY = tester.getBottomLeft(guidelines).dy + 6;
+    final ring = find.byKey(const Key("nutrition-widget-ring"));
+    final gapY = tester.getBottomLeft(ring).dy + 6;
     await _holdAndDrag(tester, start, Offset(start.dx, gapY));
 
     final display = container.read(clientRecordProvider).nutritionDisplay;
     expect(display.widgetOrder, isNot(NutritionLogWidgets.defaultOrder));
     expect(
       display.widgetOrder.indexOf(NutritionLogWidgets.budget),
-      greaterThan(display.widgetOrder.indexOf(NutritionLogWidgets.guidelines)),
+      greaterThan(display.widgetOrder.indexOf(NutritionLogWidgets.ring)),
     );
     final saved = NutritionDisplay.fromJson(display.toJson());
     expect(saved.widgetOrder, display.widgetOrder);
@@ -265,7 +260,7 @@ void main() {
     await tester.pump();
     expect(
       _top(tester, "nutrition-widget-budget"),
-      greaterThan(_top(tester, "nutrition-widget-guidelines")),
+      greaterThan(_top(tester, "nutrition-widget-ring")),
     );
   });
 
@@ -287,15 +282,6 @@ void main() {
     );
     expect(find.textContaining("CALORIE BUDGET"), findsOneWidget);
     expect(find.text("Show Calorie budget"), findsNothing);
-
-    await tester.ensureVisible(find.text("Tap to read ⌄"));
-    await tester.tap(find.text("Tap to read ⌄"));
-    await tester.pump();
-    expect(find.text("Tap to read ⌄"), findsNothing);
-    expect(
-      container.read(clientRecordProvider).nutritionDisplay.hiddenWidgets,
-      isEmpty,
-    );
   });
 
   testWidgets("triple tap hides a block and the page can show it again", (
@@ -585,7 +571,6 @@ void main() {
               "ring",
               "targets",
               "budget",
-              "guidelines",
               "macros",
             ],
             hiddenWidgets: const ["meals", "ring"],
