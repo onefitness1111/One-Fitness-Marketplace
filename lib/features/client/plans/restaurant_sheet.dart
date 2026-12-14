@@ -6,6 +6,7 @@ import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nearest_location.dart";
 import "../../../core/utils/nutrition_helpers.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../core/nutrition/ingredient_log.dart";
 import "../../../data/models/food_log.dart";
 import "../../../core/utils/ai_visibility.dart";
 
@@ -480,17 +481,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
     if (raw is! List) return const [];
     return [
           for (final row in raw)
-            if (row is Map)
-              FoodLogItem(
-                id: "rest-${row["name"]}-${row["calories"]}",
-                name: row["name"]?.toString() ?? "",
-                qty: 1,
-                unit: "serving",
-                calories: (row["calories"] as num?)?.round() ?? 0,
-                protein: (row["protein"] as num?)?.toDouble() ?? 0,
-                carbs: (row["carbs"] as num?)?.toDouble() ?? 0,
-                fats: (row["fats"] as num?)?.toDouble() ?? 0,
-              ),
+            if (row is Map) restaurantFoodLogItem(row),
         ]
         .where(
           (item) =>

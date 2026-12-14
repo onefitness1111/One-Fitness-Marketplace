@@ -23,15 +23,23 @@ class ClientFoodLogView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final record = ref.watch(trainerClientRecordsProvider)[clientId];
-    return FoodLogDayPage(log: record?.foodLog ?? const FoodLog(), nutrition: record?.nutrition);
+    return FoodLogDayPage(
+      log: record?.foodLog ?? const FoodLog(),
+      nutrition: record?.nutrition,
+      planMeals: record?.myMeals ?? const {},
+    );
   }
 }
 
 class FoodLogDayPage extends StatefulWidget {
-  const FoodLogDayPage({super.key, required this.log, this.nutrition, this.initialDay});
+  const FoodLogDayPage({super.key, required this.log, this.nutrition, this.planMeals = const {}, this.initialDay});
 
   final FoodLog log;
   final NutritionPlan? nutrition;
+
+  /// Meals the client picked, `client_records.data.myMeals`. Used only to
+  /// fill in ingredients on older log entries that were saved without them.
+  final Map<String, List<NutritionMeal>> planMeals;
   final DateTime? initialDay;
 
   @override
@@ -73,7 +81,12 @@ class _FoodLogDayPageState extends State<FoodLogDayPage> {
           const HintBox(text: "No food logged this day.")
         else
           for (final slot in summary.slots)
-            if (slot.lines.isNotEmpty) _Slot(slot: slot),
+            if (slot.lines.isNotEmpty)
+              _Slot(
+                slot: slot,
+                savedMeals: widget.log.myMeals,
+                planMeals: [for (final meals in widget.planMeals.values) ...meals],
+              ),
       ],
     );
   }
@@ -103,9 +116,11 @@ class _Totals extends StatelessWidget {
 }
 
 class _Slot extends StatelessWidget {
-  const _Slot({required this.slot});
+  const _Slot({required this.slot, required this.savedMeals, required this.planMeals});
 
   final FoodLogSlotLines slot;
+  final List<MyMeal> savedMeals;
+  final List<NutritionMeal> planMeals;
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +131,8 @@ class _Slot extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(slot.label, style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.txt)),
-            for (final line in slot.lines) _Line(item: line),
+            for (final line in slot.lines)
+              _Line(key: ValueKey(line.id), item: line, savedMeals: savedMeals, planMeals: planMeals),
           ],
         ),
       ),
@@ -124,37 +140,89 @@ class _Slot extends StatelessWidget {
   }
 }
 
-class _Line extends StatelessWidget {
-  const _Line({required this.item});
+class _Line extends StatefulWidget {
+  const _Line({super.key, required this.item, required this.savedMeals, required this.planMeals});
 
   final FoodLogItem item;
+  final List<MyMeal> savedMeals;
+  final List<NutritionMeal> planMeals;
+
+  @override
+  State<_Line> createState() => _LineState();
+}
+
+class _LineState extends State<_Line> {
+  var _open = false;
 
   @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final view = foodLogLineView(item, savedMeals: widget.savedMeals, planMeals: widget.planMeals);
     final unit = item.unit.trim().isEmpty ? "" : " ${ingredientUnitLabel(item.unit.trim().toLowerCase())}";
     final qty = "${fmtQty(item.qty)}$unit";
     final estimated = foodLogEntryIsEstimated(item);
+    final time = foodLogLoggedAtLabel(item.loggedAt);
+    final detail = "$qty · ${item.calories} kcal · P ${fmtQty(item.protein)}g · C ${fmtQty(item.carbs)}g · F ${fmtQty(item.fats)}g";
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(item.name, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.txt))),
+            if (estimated)
+              Text("Estimated", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.mute)),
+            if (view.canExpand) ...[
+              const SizedBox(width: 4),
+              Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.gold),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          time == null ? detail : "$detail · $time",
+          style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
+        ),
+        if (_open && view.fromSavedMeal) ...[
+          const SizedBox(height: 8),
+          Text(foodLogFromSavedMeal, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.gold)),
+        ],
+        if (_open)
+          for (final line in view.lines)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(line.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.txt)),
+                  Text(_ingredientDetail(line), style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35)),
+                ],
+              ),
+            ),
+        if (_open && view.missing)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(foodLogIngredientsMissing, style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35)),
+          ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(item.name, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.txt))),
-              if (estimated)
-                Text("Estimated", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.mute)),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            "$qty · ${item.calories} kcal · P ${fmtQty(item.protein)}g · C ${fmtQty(item.carbs)}g · F ${fmtQty(item.fats)}g",
-            style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
-          ),
-        ],
-      ),
+      child: view.canExpand
+          ? InkWell(
+              key: Key("food-log-meal-${item.id}"),
+              onTap: () => setState(() => _open = !_open),
+              child: body,
+            )
+          : body,
     );
   }
+}
+
+String _ingredientDetail(MyMealLine line) {
+  final unit = line.unit.trim();
+  final amount = unit.isEmpty ? fmtQty(line.qty) : "${fmtQty(line.qty)} ${ingredientUnitLabel(unit.toLowerCase())}";
+  final fiber = line.fiber > 0 ? " · Fiber ${fmtQty(line.fiber)}g" : "";
+  return "$amount · ${line.calories} kcal · P ${fmtQty(line.protein)}g · C ${fmtQty(line.carbs)}g · F ${fmtQty(line.fats)}g$fiber";
 }
 
 String _macros(MacroSnapshot logged, FoodLogTargets? goal) {

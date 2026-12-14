@@ -1,4 +1,8 @@
 import "../../data/models/food_log.dart";
+import "../../data/models/meal_def.dart";
+import "../../data/models/nutrition_plan.dart";
+import "../utils/nutrition_helpers.dart";
+import "plate_weight.dart";
 import "quick_add_macros.dart";
 
 /// Shown when a name-and-amount estimate cannot be made. Blank macros are
@@ -278,6 +282,7 @@ LoggedSelection selectionFromLines({
           carbs: totals.carbs,
           fats: totals.fats,
           fiber: totals.fiber,
+          lines: [for (final line in lines) line.toMealLine()],
         );
   return LoggedSelection(
     item: item,
@@ -342,5 +347,150 @@ FoodLogItem foodLogItemFromMeal(MyMeal meal, {List<MyMealLine>? lines, required 
     carbs: carbs,
     fats: fats,
     fiber: fiber,
+    lines: used,
+  );
+}
+
+/// Ingredient lines for a catalog or plan meal. A line without a name or
+/// a positive amount is left out. Missing per-unit macros stay at zero.
+List<MyMealLine> mealLinesFromIngredients(List<Ingredient> ingredients) {
+  final lines = <MyMealLine>[];
+  for (final ing in ingredients) {
+    final name = ing.item.trim();
+    final qty = ing.qty?.toDouble();
+    if (name.isEmpty || qty == null || !qty.isFinite || qty <= 0) continue;
+    final macros = ing.macros;
+    double scaled(double per) {
+      final n = per * qty;
+      if (!n.isFinite || n < 0) return 0;
+      return n;
+    }
+
+    final unit = (ing.unit ?? "").trim();
+    lines.add(MyMealLine(
+      name: name,
+      qty: qty,
+      unit: unit.isEmpty ? "serving" : unit,
+      calories: macros == null ? 0 : scaled(macros.cals).round(),
+      protein: macros == null ? 0 : scaled(macros.p),
+      carbs: macros == null ? 0 : scaled(macros.c),
+      fats: macros == null ? 0 : scaled(macros.f),
+    ));
+  }
+  return lines;
+}
+
+/// A catalog meal logged as one serving, with its ingredients kept.
+FoodLogItem foodLogItemFromCatalogMeal(MealDef meal, {required String idSuffix}) {
+  return FoodLogItem(
+    id: "log-$idSuffix",
+    name: meal.name,
+    qty: 1,
+    unit: "serving",
+    calories: meal.calories,
+    protein: meal.protein,
+    carbs: meal.carbs,
+    fats: meal.fats,
+    lines: mealLinesFromIngredients(meal.ingredients),
+  );
+}
+
+/// A meal from the client's plan, logged as one serving. Portions follow
+/// the amounts she is actually using, including any edits.
+FoodLogItem foodLogItemFromPlanMeal(NutritionMeal meal, {required String idSuffix}) {
+  final macros = effectiveMacros(meal);
+  return FoodLogItem(
+    id: "log-$idSuffix",
+    name: meal.name,
+    qty: 1,
+    unit: "serving",
+    calories: macros.calories,
+    protein: macros.protein,
+    carbs: macros.carbs,
+    fats: macros.fats,
+    lines: mealLinesFromIngredients(effectiveIngredients(meal)),
+  );
+}
+
+/// Foods on a plate photo. One food is already the whole entry, so lines
+/// are kept only when the estimate lists more than one.
+List<MyMealLine> foodLogLinesFromPlateFoods(List<PlateFoodPortion> foods, String portionUnit) {
+  if (foods.length < 2) return const [];
+  final unit = plateWeightUnits.contains(portionUnit) ? portionUnit : plateWeightDefaultUnit;
+  final lines = <MyMealLine>[];
+  for (final food in foods) {
+    final name = food.name.trim();
+    final qty = _platePortionQty(food.grams, unit);
+    if (name.isEmpty || qty <= 0) continue;
+    lines.add(MyMealLine(
+      name: name,
+      qty: qty,
+      unit: unit,
+      calories: food.calories,
+      protein: food.protein,
+      carbs: food.carbs,
+      fats: food.fats,
+    ));
+  }
+  return lines;
+}
+
+double _platePortionQty(double grams, String unit) {
+  if (!grams.isFinite || grams <= 0) return 0;
+  final shown = switch (unit) {
+    "lb" => grams / gramsPerPound,
+    "oz" => grams / gramsPerOunce,
+    _ => grams,
+  };
+  if (!shown.isFinite || shown <= 0) return 0;
+  final rounded = (shown * 10).round() / 10;
+  return rounded <= 0 ? 0 : rounded;
+}
+
+/// Nested foods on a restaurant suggestion. Absent or empty means the
+/// dish is logged as one item, the same as before.
+List<MyMealLine> foodLogLinesFromRows(dynamic raw) {
+  if (raw is! List) return const [];
+  final lines = <MyMealLine>[];
+  for (final row in raw) {
+    if (row is! Map) continue;
+    final name = row["name"]?.toString().trim() ?? "";
+    final qty = (row["qty"] as num?)?.toDouble() ?? (row["quantity"] as num?)?.toDouble() ?? 1;
+    if (name.isEmpty || !qty.isFinite || qty <= 0) continue;
+    double grams(String key) {
+      final n = (row[key] as num?)?.toDouble() ?? 0;
+      if (!n.isFinite || n < 0) return 0;
+      return n;
+    }
+
+    final fats = grams("fats");
+    final unit = row["unit"]?.toString().trim() ?? "";
+    lines.add(MyMealLine(
+      name: name,
+      qty: qty,
+      unit: unit.isEmpty ? "serving" : unit,
+      calories: (row["calories"] as num?)?.round() ?? 0,
+      protein: grams("protein"),
+      carbs: grams("carbs"),
+      fats: fats > 0 ? fats : grams("fat"),
+      fiber: grams("fiber"),
+    ));
+  }
+  return lines;
+}
+
+/// One restaurant dish. [items] or [foods] on the row are its ingredients.
+FoodLogItem restaurantFoodLogItem(Map row, {String? id}) {
+  final name = row["name"]?.toString() ?? "";
+  return FoodLogItem(
+    id: id ?? "rest-$name-${row["calories"]}",
+    name: name,
+    qty: 1,
+    unit: "serving",
+    calories: (row["calories"] as num?)?.round() ?? 0,
+    protein: (row["protein"] as num?)?.toDouble() ?? 0,
+    carbs: (row["carbs"] as num?)?.toDouble() ?? 0,
+    fats: (row["fats"] as num?)?.toDouble() ?? 0,
+    lines: foodLogLinesFromRows(row["items"] ?? row["foods"]),
   );
 }

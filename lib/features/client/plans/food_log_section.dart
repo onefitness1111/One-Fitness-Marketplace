@@ -1260,16 +1260,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
                   subtitle: Text("${macros.calories} kcal", style: TextStyle(color: AppColors.mute)),
                   onTap: () => Navigator.pop(
                     context,
-                    LoggedSelection.only(FoodLogItem(
-                      id: "log-${DateTime.now().microsecondsSinceEpoch}",
-                      name: meal.name,
-                      qty: 1,
-                      unit: "serving",
-                      calories: macros.calories,
-                      protein: macros.protein,
-                      carbs: macros.carbs,
-                      fats: macros.fats,
-                    )),
+                    LoggedSelection.only(foodLogItemFromPlanMeal(meal, idSuffix: "${DateTime.now().microsecondsSinceEpoch}")),
                   ),
                 );
               }),
@@ -1460,16 +1451,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                             margin: const EdgeInsets.only(bottom: 8),
                             onTap: () => Navigator.pop(
                               context,
-                              LoggedSelection.only(FoodLogItem(
-                                id: "log-${DateTime.now().microsecondsSinceEpoch}",
-                                name: meal.name,
-                                qty: 1,
-                                unit: "serving",
-                                calories: meal.calories,
-                                protein: meal.protein,
-                                carbs: meal.carbs,
-                                fats: meal.fats,
-                              )),
+                              LoggedSelection.only(foodLogItemFromCatalogMeal(meal, idSuffix: "${DateTime.now().microsecondsSinceEpoch}")),
                             ),
                             child: Text("${meal.name} · ${meal.calories} kcal", style: const TextStyle(fontWeight: FontWeight.w600)),
                           )),
@@ -2341,6 +2323,7 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
                     protein: double.tryParse(_p.text.trim()) ?? 0,
                     carbs: double.tryParse(_c.text.trim()) ?? 0,
                     fats: double.tryParse(_f.text.trim()) ?? 0,
+                    lines: foodLogLinesFromPlateFoods(widget.plate.foods, widget.portionUnit),
                   ),
                 );
               },

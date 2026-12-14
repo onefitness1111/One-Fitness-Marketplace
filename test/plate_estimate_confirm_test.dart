@@ -147,6 +147,32 @@ void main() {
     await tester.pump();
     expect(logged.item, isNull);
   });
+
+  testWidgets("a plate with more than one food keeps each food on the log", (tester) async {
+    final logged = await _open(
+      tester,
+      const SettledPlateEstimate(
+        name: "Chicken rice bowl",
+        calories: 510,
+        protein: 45,
+        carbs: 58,
+        fats: 9,
+        foods: [
+          PlateFoodPortion(name: "Chicken", grams: 150, calories: 250, protein: 40, carbs: 0, fats: 8),
+          PlateFoodPortion(name: "Rice", grams: 200, calories: 260, protein: 5, carbs: 58, fats: 1),
+        ],
+      ),
+      const Size(390, 844),
+      weightLabel: "12 oz",
+    );
+    tester.widget<BtnGold>(find.widgetWithText(BtnGold, "Log this estimate")).onPressed!.call();
+    await tester.pumpAndSettle();
+    final item = logged.item!;
+    expect(item.unit, "plate");
+    expect(item.lines.map((line) => line.name), ["Chicken", "Rice"]);
+    expect(item.lines.first.unit, "oz");
+    expect(item.lines.first.qty, greaterThan(0));
+  });
 }
 
 Finder _field(String label) {
