@@ -1058,7 +1058,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
     "Search foods and meals. Filter by a diet, or by breakfast, lunch, dinner, or snacks.",
     "Take a picture of your plate. You can correct the estimate, and the log labels it Estimated.",
     "Look up a restaurant and log something from the menu. The numbers are an estimate.",
-    "Type a name and the calories. If you leave protein, carbs, or fat blank, those get estimated. Numbers you type stay as you entered them. Add ingredient is one food by the ounce.",
+    "Type a name and the calories. If you leave protein, carbs, or fat blank, those get estimated. Numbers you type stay as you entered them. Use Add ingredient to add each food on your plate, one at a time.",
   ];
 
   @override

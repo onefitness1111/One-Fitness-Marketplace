@@ -6,7 +6,6 @@ import "../../../core/utils/food_catalog.dart";
 import "../../../core/utils/meal_resize.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/meal_def.dart";
-import "../../../data/models/nutrition_plan.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "add_meal_screen.dart";
 
@@ -15,16 +14,16 @@ import "add_meal_screen.dart";
 /// the same catalogue coaches build programs from, so what a client picks
 /// carries real ingredients and macros into their grocery list.
 ///
-/// [budget] is that meal's calorie and macro budget. Choosing a meal copies
-/// it and fits the portions to the budget. The library meal is not changed.
-Future<NutritionMeal?> showClientMealPicker(
+/// [budget] is the room left for this meal. The caller fits the portions.
+/// The library meal is not changed.
+Future<MealDef?> showClientMealPicker(
   BuildContext context,
   WidgetRef ref, {
   required String category,
   required String label,
   required SlotBudget budget,
 }) {
-  return showModalBottomSheet<NutritionMeal>(
+  return showModalBottomSheet<MealDef>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.card,
@@ -55,8 +54,6 @@ class _ClientMealPickerBodyState extends ConsumerState<_ClientMealPickerBody> {
     _search.dispose();
     super.dispose();
   }
-
-  NutritionMeal _toMeal(MealDef m) => mealFittedToBudget(m, widget.budget);
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +118,7 @@ class _ClientMealPickerBodyState extends ConsumerState<_ClientMealPickerBody> {
                     MaterialPageRoute(builder: (_) => AddMealScreen(mealType: widget.category, label: widget.label)),
                   );
                   if (created == null || !context.mounted) return;
-                  Navigator.of(context).pop(mealFittedToBudget(created, widget.budget));
+                  Navigator.of(context).pop(created);
                 },
                 child: Text("Add a meal", style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w700, fontSize: 12)),
               ),
@@ -138,7 +135,7 @@ class _ClientMealPickerBodyState extends ConsumerState<_ClientMealPickerBody> {
                         final m = all[i];
                         return AppCard(
                           margin: EdgeInsets.zero,
-                          onTap: () => Navigator.of(context).pop(_toMeal(m)),
+                          onTap: () => Navigator.of(context).pop(m),
                           child: Row(
                             children: [
                               Expanded(
