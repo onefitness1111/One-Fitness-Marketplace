@@ -403,6 +403,8 @@ void main() {
     expect(merged.savedPrograms.first.programDays, hasLength(1));
     expect(merged.nutrition?.trainingTargets.calories, "2200");
     expect(merged.nutrition?.guidelines, "Stay hydrated");
+    expect(merged.nutrition?.tips, isNull);
+    expect(merged.savedPrograms.first.tips, isNull);
     expect(merged.programDays, hasLength(1));
     expect(merged.savedNutritionPrograms, hasLength(1));
     expect(merged.foodLog.totalsFor("2026-11-24").calories, 600);

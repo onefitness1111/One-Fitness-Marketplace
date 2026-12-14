@@ -15,6 +15,7 @@ import "../utils/image_shrink.dart";
 import "../nutrition/plate_weight.dart";
 import "../coach/coach_public_stats.dart";
 import "../coach/review_prompt.dart";
+import "../programs/client_tips.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
 import "../utils/date_utils.dart";
@@ -1720,6 +1721,7 @@ class SupabaseService {
         repGoalWarning: j["repGoalWarning"] as String?,
         sourceLibraryId: j["sourceLibraryId"] as String?,
         sourceTemplateId: j["sourceTemplateId"] as String?,
+        tips: j["tips"] is String ? clientProgramTips(j["tips"] as String) : null,
       );
 
   static ProgramDay _programDayFromJson(Map<String, dynamic> j) {
@@ -4140,6 +4142,7 @@ class SupabaseService {
     "snacks": n.snacks.map(_nutritionMealToJson).toList(),
     "smoothies": n.smoothies.map(_nutritionMealToJson).toList(),
     if (n.guidelines != null) "guidelines": n.guidelines,
+    "tips": n.tips,
     if (n.extraGroceryItems != null) "extraGroceryItems": n.extraGroceryItems,
     "attachments": n.attachments
         .map(
@@ -4275,6 +4278,7 @@ class SupabaseService {
             ),
             "mealBudgets": _mealBudgetsSplitToJson(p.mealBudgets),
             if (p.guidelines != null) "guidelines": p.guidelines,
+            "tips": p.tips,
             if (p.createdAt != null) "createdAt": p.createdAt,
             if (p.createdBy != null) "createdBy": p.createdBy,
           },
@@ -4327,28 +4331,47 @@ class SupabaseService {
     ];
   }
 
+  /// Body sent to generate-ai-nutrition-program. Tips are not included.
+  static Map<String, dynamic> nutritionProgramBuildRequest(
+    String clientId, {
+    bool forceRegenerate = false,
+  }) => {
+    "clientId": clientId,
+    "forceRegenerate": forceRegenerate,
+  };
+
   static Future<Map<String, dynamic>> generateAiNutritionProgram(
     String clientId, {
     bool forceRegenerate = false,
-  }) => _invokeFunction("generate-ai-nutrition-program", {
-    "clientId": clientId,
-    "forceRegenerate": forceRegenerate,
-  });
+  }) => _invokeFunction(
+    "generate-ai-nutrition-program",
+    nutritionProgramBuildRequest(clientId, forceRegenerate: forceRegenerate),
+  );
 
   /// Claude — mirrors generateAiWorkoutProgram in supabaseData.js. Writes a
   /// draft straight into client_records.data.savedPrograms server-side
   /// (service-role, `{source:"ai", status:"draft"}`); the caller must
   /// re-fetch (loadClientRecord) to see the result. Response is
   /// `{ok:true, programId}` or `{ok:false, reason: "intakes-incomplete"|"program-exists"}`.
+  /// Body sent to generate-ai-workout-program. Tips are not included.
+  static Map<String, dynamic> workoutProgramBuildRequest(
+    String clientId, {
+    bool forceRegenerate = false,
+    String mode = "full",
+  }) => {
+    "clientId": clientId,
+    "forceRegenerate": forceRegenerate,
+    "mode": mode,
+  };
+
   static Future<Map<String, dynamic>> generateAiWorkoutProgram(
     String clientId, {
     bool forceRegenerate = false,
     String mode = "full",
-  }) => _invokeFunction("generate-ai-workout-program", {
-    "clientId": clientId,
-    "forceRegenerate": forceRegenerate,
-    "mode": mode,
-  });
+  }) => _invokeFunction(
+    "generate-ai-workout-program",
+    workoutProgramBuildRequest(clientId, forceRegenerate: forceRegenerate, mode: mode),
+  );
 
   /// One sentence for an exercise a coach just swapped, renamed, or added.
   /// The function writes nothing. A missing deploy or any failure returns
@@ -6496,7 +6519,19 @@ class SupabaseService {
     if (p.sourceLibraryId != null) "sourceLibraryId": p.sourceLibraryId,
     if (p.sourceTemplateId != null) "sourceTemplateId": p.sourceTemplateId,
     ...p.extra,
+    // After extra so a leftover key cannot replace the coach's tips.
+    // Null clears a previous value when a library row is merged.
+    "tips": p.tips,
   };
+
+  /// Round-trip helpers for tests. Tips stay separate from any other note.
+  static Map<String, dynamic> savedProgramJson(SavedProgram p) => _savedProgramToJson(p);
+
+  static SavedProgram savedProgramFromMap(Map<String, dynamic> j) => _savedProgramFromJson(j);
+
+  static Map<String, dynamic> nutritionPlanJson(NutritionPlan n) => _nutritionPlanToJson(n);
+
+  static NutritionPlan? nutritionPlanFromMap(dynamic j) => _nutritionPlanFromJson(j);
 
   static Map<String, dynamic> _programDayToJson(ProgramDay d) => {
     ...programDayFieldsJson(d),
@@ -6525,6 +6560,7 @@ class SupabaseService {
     "repGoalWarning",
     "sourceLibraryId",
     "sourceTemplateId",
+    "tips",
   };
 
   static Map<String, dynamic> _unknownProgramFields(Map<String, dynamic> j) {
@@ -7884,6 +7920,7 @@ class SupabaseService {
       snacks: _nutritionMealListFromJson(m["snacks"]),
       smoothies: _nutritionMealListFromJson(m["smoothies"]),
       guidelines: m["guidelines"] as String?,
+      tips: m["tips"] is String ? clientProgramTips(m["tips"] as String) : null,
       extraGroceryItems: m["extraGroceryItems"] as String?,
       attachments: _safeMap(
         ((m["attachments"] as List?) ?? const []).whereType<Map>(),
@@ -7913,6 +7950,7 @@ class SupabaseService {
       restTargets: targets.rest,
       mealBudgets: _mealBudgetsSplitFromJson(j["mealBudgets"]),
       guidelines: j["guidelines"] as String?,
+      tips: j["tips"] is String ? clientProgramTips(j["tips"] as String) : null,
       createdAt: j["createdAt"] as String?,
       createdBy: j["createdBy"] as String?,
     );

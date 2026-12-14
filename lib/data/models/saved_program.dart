@@ -22,6 +22,7 @@ class SavedProgram {
     this.repGoalWarning,
     this.sourceLibraryId,
     this.sourceTemplateId,
+    this.tips,
   });
 
   final String id;
@@ -81,6 +82,10 @@ class SavedProgram {
   /// Null on programs that were not started from a template.
   final String? sourceTemplateId;
 
+  /// Hand-written tips the client sees. Separate from any coach-only note.
+  /// Null when the coach left it blank.
+  final String? tips;
+
   SavedProgram copyWith({
     String? name,
     String? status,
@@ -90,6 +95,8 @@ class SavedProgram {
     String? sourceTemplateId,
     String? coachName,
     bool updateCoachName = false,
+    String? tips,
+    bool updateTips = false,
   }) =>
       SavedProgram(
         id: id,
@@ -111,5 +118,6 @@ class SavedProgram {
         repGoalWarning: repGoalWarning,
         sourceLibraryId: sourceLibraryId ?? this.sourceLibraryId,
         sourceTemplateId: sourceTemplateId ?? this.sourceTemplateId,
+        tips: updateTips ? tips : this.tips,
       );
 }

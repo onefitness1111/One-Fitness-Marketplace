@@ -228,6 +228,7 @@ class NutritionPlan {
     this.snacks = const [],
     this.smoothies = const [],
     this.guidelines,
+    this.tips,
     this.extraGroceryItems,
     this.attachments = const [],
   });
@@ -240,7 +241,12 @@ class NutritionPlan {
   final List<NutritionMeal> dinner;
   final List<NutritionMeal> snacks;
   final List<NutritionMeal> smoothies;
+  /// Coach-only notes. Clients do not see this.
   final String? guidelines;
+
+  /// Hand-written tips the client sees. Not copied from [guidelines].
+  /// Null when the coach left it blank.
+  final String? tips;
   final String? extraGroceryItems;
   final List<NutritionAttachment> attachments;
 
@@ -254,6 +260,8 @@ class NutritionPlan {
     List<NutritionMeal>? snacks,
     List<NutritionMeal>? smoothies,
     String? guidelines,
+    String? tips,
+    bool updateTips = false,
     String? extraGroceryItems,
     List<NutritionAttachment>? attachments,
   }) =>
@@ -267,6 +275,7 @@ class NutritionPlan {
         snacks: snacks ?? this.snacks,
         smoothies: smoothies ?? this.smoothies,
         guidelines: guidelines ?? this.guidelines,
+        tips: updateTips ? tips : this.tips,
         extraGroceryItems: extraGroceryItems ?? this.extraGroceryItems,
         attachments: attachments ?? this.attachments,
       );
@@ -285,6 +294,7 @@ class NutritionProgramEntry {
     required this.restTargets,
     required this.mealBudgets,
     this.guidelines,
+    this.tips,
     this.createdAt,
     this.createdBy,
   });
@@ -296,7 +306,11 @@ class NutritionProgramEntry {
   final MacroTargets trainingTargets;
   final MacroTargets restTargets;
   final DaySplit<Map<String, String>> mealBudgets;
+  /// Coach-only notes. Clients do not see this.
   final String? guidelines;
+
+  /// Hand-written tips the client sees. Not copied from [guidelines].
+  final String? tips;
   final String? createdAt;
   final String? createdBy;
 
@@ -314,6 +328,7 @@ class NutritionProgramEntry {
         restTargets: restTargets,
         mealBudgets: mealBudgets,
         guidelines: guidelines,
+        tips: tips,
         createdAt: createdAt,
         createdBy: updateCreatedBy ? createdBy : this.createdBy,
       );

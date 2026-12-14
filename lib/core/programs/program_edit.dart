@@ -1,6 +1,7 @@
 import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
 import "../utils/ai_visibility.dart";
+import "client_tips.dart";
 
 /// Who may change a client's workout program.
 ///
@@ -160,6 +161,7 @@ AssignedProgram assignLibraryProgram({
     assignedClientId: clientId ?? template.assignedClientId,
     assignedClientName: clientName ?? template.assignedClientName,
     programNote: template.programNote,
+    tips: template.tips,
     suggestedNote: template.suggestedNote,
     stepsNote: template.stepsNote,
     goalPhrase: template.goalPhrase,
@@ -200,6 +202,8 @@ ProgramWrite applyProgramEdit({
   String? modifiedAt,
   String? createdAt,
   String? sourceTemplateId,
+  String? tips,
+  bool updateTips = false,
 }) {
   if (explicitClear) {
     return ProgramWrite(programs: programs, days: const [], persistDays: true);
@@ -231,6 +235,7 @@ ProgramWrite applyProgramEdit({
       assignedClientId: clientId,
       assignedClientName: clientName,
       sourceTemplateId: sourceTemplateId,
+      tips: updateTips ? clientProgramTips(tips) : null,
     );
     return ProgramWrite(
       programs: [...programs, createdProgram],
@@ -250,6 +255,8 @@ ProgramWrite applyProgramEdit({
     programDays: stored,
     modifiedAt: modifiedAt,
     sourceLibraryId: source != null && source.id != current.id ? source.id : current.sourceLibraryId,
+    tips: clientProgramTips(tips),
+    updateTips: updateTips,
   );
   return ProgramWrite(
     programs: [for (final program in programs) program.id == updated.id ? updated : program],

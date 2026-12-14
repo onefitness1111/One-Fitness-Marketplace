@@ -17,6 +17,7 @@ import "../../../data/providers/boxing_templates_provider.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../../../core/programs/client_tips.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/exercise_rationale.dart";
 import "../../../core/programs/plan_template.dart";
@@ -25,6 +26,7 @@ import "../../../core/programs/rationale_queue.dart";
 import "../../../core/widgets/swipe_reveal.dart";
 import "../../../data/providers/program_edit_focus.dart";
 import "boxing_setup_sheet.dart";
+import "client_tips_field.dart";
 import "plan_template_flow.dart";
 import "exercise_picker_sheet.dart";
 import "exercise_prescription_editor.dart";
@@ -53,6 +55,7 @@ Future<String> persistBuiltProgram({
   SavedProgram? libraryEntry,
   String? sourceTemplateId,
   bool forceNew = false,
+  String? tips,
 }) async {
   final trainerAuth = ref.read(trainerAuthProvider);
   final isOwner = trainerAuth == "owner";
@@ -81,6 +84,7 @@ Future<String> persistBuiltProgram({
       suggestionsHidden: asNew ? false : (editing?.suggestionsHidden ?? false),
       extra: asNew ? const {} : (editing?.extra ?? const {}),
       repGoalWarning: asNew ? null : editing?.repGoalWarning,
+      tips: clientProgramTips(tips),
     );
     await SupabaseService.upsertProgramLibraryEntry(entry);
     ref.read(programsLibraryProvider.notifier).upsert(entry);
@@ -105,6 +109,8 @@ Future<String> persistBuiltProgram({
     modifiedAt: now,
     createdAt: now,
     sourceTemplateId: sourceTemplateId,
+    tips: tips,
+    updateTips: true,
   );
   // Saving or activating a program always stores its days on the live split
   // in the same patch as the saved-program list.
@@ -187,6 +193,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       ? (widget.seedDays?.toList() ?? <ProgramDay>[])
       : _initialDays();
   final _programName = TextEditingController();
+  final _tips = TextEditingController();
   String? _saveError;
   bool _committing = false;
 
@@ -263,6 +270,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
     _listScroll.dispose();
     _dayScroll.dispose();
     _programName.dispose();
+    _tips.dispose();
     _rationales.dispose();
     super.dispose();
   }
@@ -288,9 +296,11 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       }
     }
     syncControllerText(_programName, widget.libraryEntry?.name ?? _editingName() ?? "");
+    syncControllerText(_tips, widget.libraryEntry?.tips ?? _editingTips() ?? "");
     if (widget.seedTemplateId != null) {
       _programId = null;
       _templateOrigin = widget.seedTemplateId;
+      syncControllerText(_tips, "");
       final seeded = widget.seedName?.trim() ?? "";
       if (seeded.isNotEmpty) syncControllerText(_programName, seeded);
     } else {
@@ -346,10 +356,34 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       preferredId: _programId,
       explicitClear: explicitClear,
       modifiedAt: stamp(),
+      tips: _tips.text,
+      updateTips: true,
     );
     if (edit.updated != null) _programId = edit.updated!.id;
     setState(() => _days = edit.days);
     _persistEdit(clientId, edit, allowEmpty: explicitClear);
+  }
+
+  /// Writes the tips field onto the program already saved for this client.
+  /// A program that does not exist yet keeps the text until Save.
+  void _saveTips() {
+    final clientId = widget.clientId;
+    if (clientId == null) return;
+    final record = ref.read(trainerClientRecordsProvider)[clientId];
+    if (record == null) return;
+    final edit = applyProgramEdit(
+      programs: record.savedPrograms,
+      library: ref.read(programsLibraryProvider),
+      previousDays: _liveDays(record),
+      nextDays: _days,
+      preferredId: _programId,
+      modifiedAt: stamp(),
+      tips: _tips.text,
+      updateTips: true,
+    );
+    if (edit.updated == null) return;
+    _programId = edit.updated!.id;
+    _persistEdit(clientId, edit, allowEmpty: false);
   }
 
   List<ProgramDay> _liveDays(ClientRecord? record) {
@@ -368,6 +402,18 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
       liveDays: _days,
       preferredId: _programId,
     )?.name;
+  }
+
+  String? _editingTips() {
+    if (widget.libraryEntry != null) return widget.libraryEntry!.tips;
+    final clientId = widget.clientId;
+    if (clientId == null) return null;
+    final record = ref.read(trainerClientRecordsProvider)[clientId];
+    return currentProgram(
+      programs: record?.savedPrograms ?? const [],
+      liveDays: _days,
+      preferredId: _programId,
+    )?.tips;
   }
 
   Future<void> _saveCurrent() async {
@@ -479,6 +525,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
         libraryEntry: asNew ? null : widget.libraryEntry,
         sourceTemplateId: _templateOrigin,
         forceNew: !asNew && _templateOrigin != null && _programId == null,
+        tips: _tips.text,
       );
       if (!mounted) return;
       setState(() {
@@ -876,6 +923,8 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                   _templateBanner(),
                   const SizedBox(height: 14),
                 ],
+                ClientTipsField(controller: _tips, onChanged: (_) => _saveTips()),
+                const SizedBox(height: 14),
                 const SectionLabel("Workout Split"),
                 if (_days.isEmpty)
                   const HintBox(
@@ -1159,6 +1208,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
               programId: _programId,
               asNew: _sheetAsNew,
               initialName: _sheetAsNew ? _copyName(_editingName() ?? "") : _editingName(),
+              tips: _tips.text,
               onDone: () => setState(() => _saving = false),
               onProgramId: (id) => _programId = id,
               onSaveComplete: () {
@@ -1859,6 +1909,7 @@ class _SaveProgramSheet extends ConsumerStatefulWidget {
     this.programId,
     this.asNew = false,
     this.initialName,
+    this.tips,
   });
 
   final String? clientId;
@@ -1871,6 +1922,9 @@ class _SaveProgramSheet extends ConsumerStatefulWidget {
   /// Opened from the overflow menu. Save itself never mints a second program.
   final bool asNew;
   final String? initialName;
+
+  /// Tips currently typed on the builder. Not taken from any other note.
+  final String? tips;
   final VoidCallback onDone;
   final VoidCallback onSaveComplete;
   final ValueChanged<String> onProgramId;
@@ -1913,6 +1967,7 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
         asNew: _asNew,
         programId: _asNew ? null : widget.programId,
         libraryEntry: _asNew ? null : widget.libraryEntry,
+        tips: widget.tips,
       );
       if (id.isNotEmpty) widget.onProgramId(id);
     } catch (e) {
