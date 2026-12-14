@@ -18,6 +18,7 @@ import {
   addDaysIso,
   annotateSlots,
   bookedReply,
+  bookingReplyRow,
   buildOfferedSlots,
   businessText,
   choosePlan,
@@ -30,6 +31,7 @@ import {
   parseRegex,
   prefilter,
   reasonReply,
+  messageCameBySms,
   upcomingDays,
   waitlistJoinedReply,
   alreadyWaitlistedReply,
@@ -89,8 +91,27 @@ export async function textBookingGate(
 }
 
 function cameBySms(msg: { channel?: string | null; origin_channel?: string | null }): boolean {
-  const raw = `${msg.origin_channel || ""} ${msg.channel || ""}`.toLowerCase();
-  return raw.split(/[^a-z]+/).includes("sms");
+  return messageCameBySms(msg);
+}
+
+// The owner profile is the business. Nov 16–17 auto replies that did save
+// stored the client's id for a business note, which makes the note look
+// like the client wrote it. who stays "auto": the client app puts that on
+// the incoming side, and the insert trigger does not text the row again.
+async function businessSenderId(admin: Admin): Promise<string | null> {
+  try {
+    const { data, error } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("role", "owner")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (error || !data?.length || !data[0]?.id) return null;
+    return data[0].id as string;
+  } catch {
+    return null;
+  }
 }
 
 async function readIntent(
@@ -150,19 +171,21 @@ async function say(
   admin: Admin,
   msg: { id: string; client_id: string; trainer_id: string | null; routed_to?: string | null; channel?: string | null; origin_channel?: string | null },
   reply: string,
+  businessId: string | null,
 ) {
   const body = businessText(reply);
-  const { error } = await admin.from("messages").insert({
-    client_id: msg.client_id,
-    trainer_id: msg.trainer_id,
-    sender_id: null,
-    who: "auto",
-    body,
-    channel: "auto",
-    routed_to: msg.routed_to || (msg.trainer_id ? "conversation" : "business"),
-    read_by_coach: false,
-  });
-  if (error) console.warn(`text booking reply not saved: ${error.message}`);
+  if (!businessId) {
+    console.warn("text booking reply not saved: no business sender");
+  } else {
+    const { error } = await admin.from("messages").insert(bookingReplyRow({
+      clientId: msg.client_id,
+      trainerId: msg.trainer_id,
+      routedTo: msg.routed_to,
+      senderId: businessId,
+      reply,
+    }));
+    if (error) console.warn(`text booking reply not saved: ${error.message}`);
+  }
   await sendPush(await pushTokens(admin, msg.client_id), "ONE Fitness Marketplace", reply.slice(0, 180), {
     type: "chat",
     message_id: msg.id,
@@ -274,7 +297,8 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   const pending = open
     ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at }
     : null;
-  const parse = await readIntent(text, now, pending, recent);
+  const parsed = await readIntent(text, now, pending, recent);
+  const parse = { ...parsed, text };
 
   if (gate.mode === "watch") {
     await admin.from("text_booking_offers").insert({
@@ -291,7 +315,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     return { handled: false, outcome: "" };
   }
 
-  const [{ data: trainerRows }, { data: bookingRows }, { data: blockedRows }, { data: waitRows }, { data: settingsRow }, { data: client }, { data: plans }] = await Promise.all([
+  const [{ data: trainerRows }, { data: bookingRows }, { data: blockedRows }, { data: waitRows }, { data: settingsRow }, { data: client }, { data: plans }, { data: coachNames }, businessId] = await Promise.all([
     admin.from("trainers").select("profile_id, coach_name, availability, unavailability"),
     admin.from("bookings").select("id, client_id, trainer_id, date, slot_min, session_type, discipline, attendance_status, cancelled_at").gte("date", today).lte("date", until).is("cancelled_at", null),
     admin.from("blocked_time").select("trainer_id, date, start_min, end_min, full_day").gte("date", today).lte("date", until),
@@ -299,7 +323,10 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     admin.from("platform_settings").select("data").eq("id", "global").maybeSingle(),
     admin.from("clients").select("membership_plan_id, membership_cancels_at, booking_restricted, plans").eq("profile_id", msg.client_id).maybeSingle(),
     admin.from("membership_plans").select("id, data"),
+    admin.from("profiles").select("id, name").eq("role", "coach").is("deleted_at", null),
+    businessSenderId(admin),
   ]);
+  const nameById = new Map((coachNames || []).map((p: { id: string; name?: string | null }) => [p.id, String(p.name || "").trim()]));
 
   const scheduling = settingsRow?.data?.scheduling || {};
   const services = settingsRow?.data?.services || {};
@@ -311,6 +338,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     trainers: (trainerRows || []).map((t: { profile_id: string; coach_name?: string; availability?: unknown; unavailability?: unknown }) => ({
       id: t.profile_id,
       coachName: t.coach_name || "your coach",
+      names: [nameById.get(t.profile_id)].filter(Boolean),
       availability: t.availability,
       unavailability: t.unavailability,
     })),
@@ -449,7 +477,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   };
 
   if (decision.action === "reply" || decision.action === "clarify" || decision.action === "decline") {
-    if (decision.reply) await say(admin, msg, decision.reply);
+    if (decision.reply) await say(admin, msg, decision.reply, businessId);
     const status = decision.action === "decline" ? "declined" : decision.action === "clarify" ? "open" : "refused";
     await recordOffer({
       status,
@@ -463,7 +491,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   }
 
   if (decision.action === "offer" || decision.action === "offer_waitlist") {
-    if (decision.reply) await say(admin, msg, decision.reply);
+    if (decision.reply) await say(admin, msg, decision.reply, businessId);
     await recordOffer({
       status: "open",
       request: { phase: decision.phase || decision.reason, partial: parse },
@@ -477,19 +505,22 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
 
   if (decision.action === "forward" && decision.slot) {
     const when = formatWhen(decision.slot.date, decision.slot.slot);
-    await say(admin, msg, decision.reply || reasonReply("cutoff", decision.slot));
+    await say(admin, msg, decision.reply || reasonReply("cutoff", decision.slot), businessId);
     const { data: profile } = await admin.from("profiles").select("name").eq("id", msg.client_id).maybeSingle();
     const fullName = String(profile?.name || "").trim();
     if (msg.trainer_id !== decision.slot.trainerId) {
-      await admin.from("messages").insert({
-        client_id: msg.client_id,
-        trainer_id: decision.slot.trainerId,
-        sender_id: null,
-        who: "auto",
-        body: businessText(coachForwardThread(fullName, when)),
-        channel: "auto",
-        read_by_coach: false,
-      });
+      if (!businessId) {
+        console.warn("text booking forward not saved: no business sender");
+      } else {
+        const { error: forwardErr } = await admin.from("messages").insert(bookingReplyRow({
+          clientId: msg.client_id,
+          trainerId: decision.slot.trainerId,
+          routedTo: "conversation",
+          senderId: businessId,
+          reply: coachForwardThread(fullName, when),
+        }));
+        if (forwardErr) console.warn(`text booking forward not saved: ${forwardErr.message}`);
+      }
     }
     await notifyCoach(
       admin,
@@ -575,7 +606,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
       reply = reasonReply(result.reason || "not_offered", slot);
       status = result.status === "full" ? "refused" : "refused";
     }
-    if (reply) await say(admin, msg, reply);
+    if (reply) await say(admin, msg, reply, businessId);
     await recordOffer({
       status,
       request: { phase: decision.action, partial: parse },
