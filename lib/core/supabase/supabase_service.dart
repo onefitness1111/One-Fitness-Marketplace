@@ -2565,7 +2565,7 @@ class SupabaseService {
   static Future<List<GymMembershipNotice>> loadGymMembershipNotices(String clientId) async {
     final rows = await client
         .from("gym_membership_notices")
-        .select("kind, sent_at")
+        .select("kind, sent_at, resume_on, end_on")
         .eq("client_id", clientId)
         .order("sent_at", ascending: false);
     return [
@@ -2582,6 +2582,8 @@ class SupabaseService {
     required String startOn,
     required String endOn,
     String? resumeOn,
+    String? pendingId,
+    bool manual = false,
     required String subject,
     required String text,
   }) => _invokeFunction("send-gym-membership-notice", {
@@ -2590,9 +2592,27 @@ class SupabaseService {
     "startOn": startOn,
     "endOn": endOn,
     if (resumeOn != null) "resumeOn": resumeOn,
+    if (pendingId != null) "pendingId": pendingId,
+    if (manual) "manual": true,
     "subject": subject,
     "text": text,
   });
+
+  /// Cancel notes waiting for the owner. Newest first.
+  static Future<List<GymPendingNotice>> loadGymPendingNotices() async {
+    final rows = await client
+        .from("gym_membership_pending")
+        .select("id, client_id, client_name, kind, ends_on")
+        .order("created_at", ascending: false);
+    return [
+      for (final row in rows)
+        if (GymPendingNotice.fromJson(row) case final notice?) notice,
+    ];
+  }
+
+  static Future<void> dismissGymPendingNotice(String id) async {
+    await client.from("gym_membership_pending").delete().eq("id", id);
+  }
 
   /// How many free session-adds the signed-in coach has used this week.
   static Future<int> coachFreeAddsUsed() async {

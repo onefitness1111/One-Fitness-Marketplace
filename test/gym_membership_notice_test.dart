@@ -10,7 +10,9 @@ import "package:onefitness/core/theme/app_theme.dart";
 import "package:onefitness/core/utils/ai_visibility.dart";
 import "package:onefitness/core/utils/gym_membership_notice.dart";
 import "package:onefitness/core/widgets/widgets.dart";
+import "package:onefitness/features/trainer/clients/enrichfit_quick_send.dart";
 import "package:onefitness/features/trainer/clients/gym_membership_notice_screen.dart";
+import "package:onefitness/features/trainer/dashboard/enrichfit_waiting_card.dart";
 import "package:onefitness/features/trainer/settings/gym_membership_mail_settings.dart";
 
 void main() {
@@ -99,15 +101,103 @@ void main() {
     expect(calendarDay("2026-12-15T08:00:00Z"), "2026-12-15");
   });
 
-  test("the profile line names the day the note was sent", () {
+  test("the profile history names the type and the day", () {
     final sent = DateTime.utc(2026, 12, 14, 20);
     expect(
-      enrichFitNotifiedLabel(GymMembershipNotice(kind: "freeze", sentAt: sent)),
-      "EnrichFit notified Dec 14",
+      enrichFitHistoryLabel(GymMembershipNotice(kind: "freeze", sentAt: sent)),
+      "Freeze · Dec 14",
     );
     expect(
-      enrichFitNotifiedLabel(GymMembershipNotice(kind: "resume", sentAt: sent)),
-      "EnrichFit notified Dec 14 · unfrozen early",
+      enrichFitHistoryLabel(GymMembershipNotice(
+        kind: "resume",
+        sentAt: sent,
+        resumeOn: "2026-12-14",
+        endOn: "2027-01-12",
+      )),
+      "Unfrozen early · Dec 14",
+    );
+    expect(
+      enrichFitHistoryLabel(GymMembershipNotice(kind: "cancel", sentAt: sent)),
+      "Canceled · Dec 14",
+    );
+  });
+
+  test("a cancel note names the client, the \$40 membership, and the end date", () {
+    final draft = gymCancelDraft(
+      clientId: "client-1",
+      clientName: "Alex Morgan",
+      endsOn: "2026-12-20",
+      pendingId: "pending-1",
+    );
+    expect(draft.subject, "Membership canceled: Alex Morgan");
+    expect(draft.body, contains("cancel the \$40 a month gym membership for Alex Morgan as of December 20, 2026"));
+    expect(draft.body, contains("Coach Chris"));
+    expect(draft.body.toLowerCase().contains("automatic"), isFalse);
+    expect(mentionsAi(draft.body), isFalse);
+    expect(draft.pendingId, "pending-1");
+  });
+
+  test("a package running out or expiring does not queue a cancel note", () {
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "package",
+        newPlanKind: "package",
+        oldCancelsAt: "",
+        newCancelsAt: "",
+        hasPending: false,
+      ),
+      "none",
+    );
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "package",
+        newPlanKind: "",
+        oldCancelsAt: "",
+        newCancelsAt: "",
+        hasPending: false,
+      ),
+      "none",
+    );
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "membership",
+        newPlanKind: "membership",
+        oldCancelsAt: "",
+        newCancelsAt: "2027-01-12",
+        hasPending: false,
+      ),
+      "queue",
+    );
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "membership",
+        newPlanKind: "membership",
+        oldCancelsAt: "2027-01-12",
+        newCancelsAt: "",
+        hasPending: true,
+      ),
+      "clear",
+    );
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "membership",
+        newPlanKind: "",
+        oldCancelsAt: "",
+        newCancelsAt: "",
+        hasPending: true,
+      ),
+      "keep",
+    );
+    expect(
+      membershipCancelAction(
+        oldPlanKind: "",
+        newPlanKind: "",
+        oldCancelsAt: "",
+        newCancelsAt: "",
+        hasPending: false,
+        deleted: true,
+      ),
+      "queue",
     );
   });
 
@@ -277,6 +367,15 @@ void main() {
                     ),
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: EnrichFitNotifiedText(
+                    notice: GymMembershipNotice(
+                      kind: "cancel",
+                      sentAt: DateTime.utc(2026, 12, 20, 20),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -284,8 +383,68 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text("EnrichFit notified Dec 14"), findsOneWidget);
-    await _saveShot(tester, "enrichfit-notified");
+    expect(find.text("Freeze · Dec 14"), findsOneWidget);
+    expect(find.text("Canceled · Dec 20"), findsOneWidget);
+    await _saveShot(tester, "enrichfit-history");
+
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    await tester.pumpWidget(
+      _shot(
+        EnrichFitWaitingCard(
+          preview: const [
+            GymPendingNotice(
+              id: "p1",
+              clientId: "client-1",
+              clientName: "Alex Morgan",
+              endsOn: "2026-12-20",
+            ),
+          ],
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text("EnrichFit email waiting"), findsOneWidget);
+    expect(find.text("Alex Morgan · Canceled"), findsOneWidget);
+    await _saveShot(tester, "enrichfit-waiting");
+
+    await tester.pumpWidget(
+      _shot(
+        EnrichFitQuickSend(
+          clientId: "client-1",
+          clientName: "Alex Morgan",
+          today: "2026-12-14",
+          onCancel: () {},
+          onDraft: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text("Pause"), findsOneWidget);
+    expect(find.text("Resume"), findsOneWidget);
+    expect(find.text("Cancel membership"), findsOneWidget);
+    await _saveShot(tester, "enrichfit-picker");
+
+    final cancel = gymCancelDraft(
+      clientId: "client-1",
+      clientName: "Alex Morgan",
+      endsOn: "2026-12-20",
+    ).withRecipients("desk@gym.example", "owner@gym.example");
+    await tester.binding.setSurfaceSize(const Size(400, 1100));
+    await tester.pumpWidget(
+      _shot(
+        GymMembershipNoticeScreen(
+          draft: cancel,
+          onSend: (_, _) async {},
+          onClose: () {},
+          onSkip: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text("Review cancel email"), findsOneWidget);
+    expect(find.textContaining("Membership canceled: Alex Morgan"), findsWidgets);
+    await _saveShot(tester, "enrichfit-cancel-review");
   });
 }
 

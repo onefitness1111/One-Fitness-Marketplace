@@ -129,3 +129,98 @@ export function noticeLeaksPrivate(text, contact = {}) {
 
 export const PRIVATE_NOTICE_ERROR =
   "Take out any email address or phone number. EnrichFit only needs the client's name and the dates.";
+
+export function pauseNoticeSubject(name) {
+  return `Membership pause: ${noticeClientName(name)}`;
+}
+
+export function resumeNoticeSubject(name) {
+  return `Membership resume: ${noticeClientName(name)}`;
+}
+
+export function cancelNoticeSubject(name) {
+  return `Membership canceled: ${noticeClientName(name)}`;
+}
+
+export function pauseNoticeBody({ name, startOn, endOn }) {
+  const who = noticeClientName(name);
+  return [
+    "Hello,",
+    "",
+    `Please pause the $40 a month gym membership for ${who}.`,
+    "",
+    `The pause starts ${longDate(startOn)}. Please resume it on ${longDate(endOn)}.`,
+    "",
+    "Thank you,",
+    "",
+    GYM_EMAIL_SIGNOFF,
+  ].join("\n");
+}
+
+export function resumeNoticeBody({ name, resumeOn }) {
+  const who = noticeClientName(name);
+  return [
+    "Hello,",
+    "",
+    `Please resume the $40 a month gym membership for ${who} as of ${longDate(resumeOn)}.`,
+    "",
+    "Thank you,",
+    "",
+    GYM_EMAIL_SIGNOFF,
+  ].join("\n");
+}
+
+export function cancelNoticeBody({ name, endsOn }) {
+  const who = noticeClientName(name);
+  return [
+    "Hello,",
+    "",
+    `Please cancel the $40 a month gym membership for ${who} as of ${longDate(endsOn)}.`,
+    "",
+    "Thank you,",
+    "",
+    GYM_EMAIL_SIGNOFF,
+  ].join("\n");
+}
+
+/**
+ * What a change to the client's plan should do to a pending cancel note.
+ * A package, a program, and a package that simply runs out are "none".
+ * deleted queues a cancel as of today. Undoing a scheduled membership
+ * cancel clears a note that has not been sent.
+ */
+export function membershipCancelChange({
+  oldPlanKind = "",
+  newPlanKind = "",
+  oldCancelsAt = "",
+  newCancelsAt = "",
+  hasPending = false,
+  deleted = false,
+  today = "",
+}) {
+  if (deleted) return { action: "queue", endsOn: today };
+  const wasMembership = oldPlanKind === "membership";
+  const isMembership = newPlanKind === "membership";
+  const oldEnd = String(oldCancelsAt ?? "").trim();
+  const newEnd = String(newCancelsAt ?? "").trim();
+  if (wasMembership && isMembership && oldEnd && !newEnd) return { action: "clear" };
+  if (isMembership && newEnd && oldEnd !== newEnd) return { action: "queue", endsOn: newEnd };
+  if (wasMembership && !isMembership) {
+    return hasPending ? { action: "keep" } : { action: "queue", endsOn: today };
+  }
+  return { action: "none" };
+}
+
+const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function historyLabel({ kind, sentAt, resumeOn = "", endOn = "" }) {
+  const day = new Date(sentAt);
+  const stamp = `${SHORT[day.getUTCMonth()]} ${day.getUTCDate()}`;
+  if (kind === "resume" && resumeOn && endOn && resumeOn < endOn) return `Unfrozen early · ${stamp}`;
+  const type = kind === "freeze" ? "Freeze"
+    : kind === "pause" ? "Pause"
+    : kind === "cancel" ? "Canceled"
+    : kind === "resume" ? "Resume"
+    : "Note";
+  return `${type} · ${stamp}`;
+}

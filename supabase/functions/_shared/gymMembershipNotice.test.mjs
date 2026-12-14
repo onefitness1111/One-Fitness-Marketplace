@@ -5,11 +5,14 @@ import { mentionsAi } from "./aiWords.mjs";
 import {
   GYM_EMAIL_SIGNOFF,
   PRIVATE_NOTICE_ERROR,
+  cancelNoticeBody,
+  cancelNoticeSubject,
   earlyUnfreezeNoticeBody,
   earlyUnfreezeNoticeSubject,
   freezeNoticeBody,
   freezeNoticeSubject,
   looksLikeEmail,
+  membershipCancelChange,
   noticeLeaksPrivate,
   unfreezeIsEarly,
 } from "./gymMembershipNotice.mjs";
@@ -74,6 +77,30 @@ test("the sign-off is allowed and a pasted address or phone is not", () => {
   assert.match(PRIVATE_NOTICE_ERROR, /name and the dates/);
 });
 
+test("a cancel note names the client and the end date, and a package does not queue one", () => {
+  const subject = cancelNoticeSubject("Alex Morgan");
+  const body = cancelNoticeBody({ name: "Alex Morgan", endsOn: "2026-12-20" });
+  assert.equal(subject, "Membership canceled: Alex Morgan");
+  assert.match(body, /cancel the \$40 a month gym membership for Alex Morgan as of December 20, 2026/);
+  assert.equal(body.includes("818"), false);
+  assert.equal(/automatic/i.test(body), false);
+  assert.deepEqual(membershipCancelChange({
+    oldPlanKind: "package",
+    newPlanKind: "",
+    today: "2026-12-14",
+  }), { action: "none" });
+  assert.deepEqual(membershipCancelChange({
+    oldPlanKind: "membership",
+    newPlanKind: "membership",
+    oldCancelsAt: "2027-01-12",
+    newCancelsAt: "",
+  }), { action: "clear" });
+  assert.deepEqual(membershipCancelChange({ deleted: true, today: "2026-12-14" }), {
+    action: "queue",
+    endsOn: "2026-12-14",
+  });
+});
+
 test("the sender is owner-only, reuses the shared mail helpers, and does not touch billing", () => {
   const fn = readFileSync(new URL("../send-gym-membership-notice/index.ts", import.meta.url), "utf8");
   const config = readFileSync(new URL("../../config.toml", import.meta.url), "utf8");
@@ -93,4 +120,13 @@ test("the sender is owner-only, reuses the shared mail helpers, and does not tou
   assert.equal(/grant select on table public\.profiles/i.test(sql), false);
   assert.equal(sql.includes("primary_trainer_id"), false);
   assert.equal(/insert into public\.gym_membership_notices/i.test(sql), false);
+  const pending = readFileSync(
+    new URL("../../migrations/20261214220000_gym_membership_pending.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(pending, /revoke maintain on table public\.gym_membership_pending/);
+  assert.match(pending, /data->>'kind', ''\) = 'membership'/);
+  assert.equal(/grant select on table public\.profiles/i.test(pending), false);
+  assert.equal(pending.includes("primary_trainer_id"), false);
+  assert.match(pending, /before delete on public\.profiles/);
 });

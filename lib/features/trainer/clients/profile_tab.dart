@@ -43,6 +43,7 @@ import "../../../core/utils/phone_guard.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/gym_membership_notice.dart";
+import "enrichfit_quick_send.dart";
 import "gym_membership_notice_screen.dart";
 
 /// Mirrors Profile.jsx (viewed from the coach side, via TrainerView). Trimmed
@@ -155,6 +156,37 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   String? _freezeErr;
   List<GymMembershipNotice> _gymNotices = const [];
   GymMembershipNoticeDraft? _gymDraft;
+  bool _gymPicker = false;
+  bool _deletedClient = false;
+
+  Future<void> _finishGymReview({required bool dismiss}) async {
+    final pendingId = _gymDraft?.pendingId;
+    final deleted = _deletedClient;
+    setState(() {
+      _gymDraft = null;
+      if (deleted) _deletedClient = false;
+    });
+    if (dismiss && pendingId != null) {
+      try {
+        await SupabaseService.dismissGymPendingNotice(pendingId);
+      } catch (_) {}
+    }
+    if (deleted) {
+      ref.read(trainerRosterProvider.notifier).remove(widget.clientId);
+      ref.read(trainerClientRecordsProvider.notifier).remove(widget.clientId);
+      ref.read(selectedClientIdProvider.notifier).select(null);
+    }
+  }
+
+  Future<GymPendingNotice?> _pendingCancelFor(String clientId) async {
+    try {
+      final rows = await SupabaseService.loadGymPendingNotices();
+      for (final row in rows) {
+        if (row.clientId == clientId) return row;
+      }
+    } catch (_) {}
+    return null;
+  }
 
   Future<void> _loadGymNotices() async {
     if (ref.read(trainerAuthProvider) != "owner") return;
@@ -241,10 +273,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     if (draft != null && ref.watch(trainerAuthProvider) == "owner") {
       return LocalBackScope(
         isOpen: true,
-        onBack: () => setState(() => _gymDraft = null),
+        onBack: () => _finishGymReview(dismiss: false),
         child: GymMembershipNoticeScreen(
           draft: draft,
-          onClose: () => setState(() => _gymDraft = null),
+          onClose: () => _finishGymReview(dismiss: false),
+          onSkip: () => _finishGymReview(dismiss: true),
           onSend: (subject, body) async {
             await SupabaseService.sendGymMembershipNotice(
               clientId: draft.clientId,
@@ -252,6 +285,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               startOn: draft.startOn,
               endOn: draft.endOn,
               resumeOn: draft.resumeOn,
+              pendingId: draft.pendingId,
+              manual: draft.manual,
               subject: subject,
               text: body,
             );
@@ -259,6 +294,24 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
           },
         ),
       );
+    }
+    if (_gymPicker && ref.watch(trainerAuthProvider) == "owner") {
+      final infoMatches = ref.watch(trainerRosterProvider).where((c) => c.id == widget.clientId);
+      if (infoMatches.isNotEmpty) {
+        return LocalBackScope(
+          isOpen: true,
+          onBack: () => setState(() => _gymPicker = false),
+          child: EnrichFitQuickSend(
+            clientId: infoMatches.first.id,
+            clientName: infoMatches.first.name,
+            onCancel: () => setState(() => _gymPicker = false),
+            onDraft: (draft) => setState(() {
+              _gymPicker = false;
+              _gymDraft = draft;
+            }),
+          ),
+        );
+      }
     }
     final roster = ref.watch(trainerRosterProvider);
     final matches = roster.where((c) => c.id == widget.clientId);
@@ -1042,6 +1095,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             ),
           if (ref.watch(trainerAuthProvider) == "owner") ...[
             const SizedBox(height: 8),
+            BtnGhost(
+              full: true,
+              onPressed: () => setState(() => _gymPicker = true),
+              child: const Text("Email EnrichFit"),
+            ),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _freezeBusy
                   ? null
@@ -1128,6 +1187,19 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       );
       notifyOwnerInternal(title: "Profile deleted", body: "${info.name}'s profile was deleted.");
       await SupabaseService.deleteClientAccount(info.id);
+      final pending = await _pendingCancelFor(info.id);
+      final ends = pending?.endsOn ?? isoTodayPacific();
+      if (!mounted) return;
+      setState(() {
+        _deletedClient = true;
+        _gymDraft = gymCancelDraft(
+          clientId: info.id,
+          clientName: pending?.clientName ?? info.name,
+          endsOn: ends,
+          pendingId: pending?.id,
+        );
+      });
+      return;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1394,6 +1466,16 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               clearStripeSubscriptionId: true,
               clearMembershipCancelsAt: true,
             ));
+      }
+      if (ref.read(trainerAuthProvider) == "owner" && plan.kind == PlanKind.membership) {
+        final pending = await _pendingCancelFor(info.id);
+        final ends = calendarDay(cancelsAt).isEmpty ? (pending?.endsOn ?? isoTodayPacific()) : calendarDay(cancelsAt);
+        await _openGymNotice(gymCancelDraft(
+          clientId: info.id,
+          clientName: info.name,
+          endsOn: ends,
+          pendingId: pending?.id,
+        ));
       }
     } catch (e) {
       if (!mounted) return;
