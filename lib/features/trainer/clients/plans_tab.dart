@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/programs/client_tips.dart";
 import "../../../core/programs/plan_template.dart";
 import "../../../core/programs/program_edit.dart";
 import "../../../core/programs/suggested_days.dart";
@@ -499,11 +500,14 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
               ? p.copyWith(status: "active", createdBy: createdByAfterApproval(p.createdBy), updateCreatedBy: true)
               : p)
           .toList();
+      final draftTips = clientProgramTips(draft.tips);
       final nextPlan = (_record.nutrition ?? const NutritionPlan()).copyWith(
         trainingTargets: draft.trainingTargets,
         restTargets: draft.restTargets,
         mealBudgets: draft.mealBudgets,
         guidelines: draft.guidelines,
+        tips: draftTips,
+        updateTips: draftTips != null,
       );
       await SupabaseService.updateClientNutrition(widget.clientId, nextPlan);
       await SupabaseService.updateClientSavedNutritionPrograms(widget.clientId, nextPrograms);
@@ -592,6 +596,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         restTargets: p.restTargets,
         mealBudgets: p.mealBudgets,
         guidelines: p.guidelines,
+        tips: p.tips,
         createdAt: stamp(),
       );
       await SupabaseService.updateClientSavedNutritionPrograms(target.id, [...targetRecord.savedNutritionPrograms, copy]);
@@ -933,6 +938,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                         restTargets: p.restTargets,
                         mealBudgets: p.mealBudgets,
                         guidelines: p.guidelines,
+                        tips: p.tips,
                         createdAt: stamp(),
                       ),
                     ]);
@@ -1020,7 +1026,12 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                   onDuplicate: () async {
                     final copy = p.copyWith(name: "${p.name} (copy)");
                     try {
-                      await SupabaseService.upsertProgramLibraryEntry(SavedProgram(id: "${DateTime.now().microsecondsSinceEpoch}", name: copy.name, programDays: copy.programDays));
+                      await SupabaseService.upsertProgramLibraryEntry(SavedProgram(
+                        id: "${DateTime.now().microsecondsSinceEpoch}",
+                        name: copy.name,
+                        programDays: copy.programDays,
+                        tips: copy.tips,
+                      ));
                       ref.read(programsLibraryProvider.notifier).add(copy);
                     } catch (_) {}
                   },
@@ -1273,6 +1284,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
       programDays: p.programDays,
       createdAt: stamp(),
       programNote: p.programNote,
+      tips: p.tips,
       suggestedNote: p.suggestedNote,
       stepsNote: p.stepsNote,
       goalPhrase: p.goalPhrase,

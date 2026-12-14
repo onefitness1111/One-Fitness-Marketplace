@@ -16,6 +16,7 @@ import "../../../data/models/widget_board.dart";
 import "../hidden_widgets.dart";
 import "../widget_board.dart";
 import "../../../data/models/nutrition_plan.dart";
+import "program_tips_card.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../core/legal/health_sources.dart";
 import "../../../core/widgets/source_citations.dart";
@@ -571,6 +572,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
         children: [
           dayHeader,
           const SizedBox(height: 4),
+          ProgramTipsCard(tips: n.tips),
           _DayTypeToggle(
             dayType: _dayType,
             onChanged: (value) => setState(() => _dayType = value),

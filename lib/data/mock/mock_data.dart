@@ -236,6 +236,7 @@ class MockData {
       id: "prog-alex-ppl",
       name: "Push / Pull",
       coachName: "Marcus Rivera",
+      tips: "Rest the full time between sets. Stop a set if the last reps get sloppy.",
       programDays: [_pushDay, _pullDay],
     ),
   ];
@@ -374,6 +375,7 @@ class MockData {
         "HYDRATION: 128 oz (1 gallon) on training days, ~96 oz on rest days.\n\n"
         "WEEKLY CHECK-IN: Weigh in 3× per week, first thing in the morning, and log it. We adjust off "
         "the weekly average, never a single day.",
+    tips: "Drink a glass of water with every meal. Weigh in three mornings a week and log it.",
   );
 
   static ClientRecord clientRecord() => ClientRecord(

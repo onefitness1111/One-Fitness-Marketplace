@@ -5,6 +5,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/programs/client_tips.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/ai_visibility.dart";
@@ -18,6 +19,7 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/program_build.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "calorie_budget_panel.dart";
+import "client_tips_field.dart";
 import "meal_picker_sheet.dart";
 import "scaled_meal_card.dart";
 
@@ -63,6 +65,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
   late List<NutritionMeal> _snacks = [...(widget.existing?.snacks ?? [])];
   late List<NutritionMeal> _smoothies = [...(widget.existing?.smoothies ?? [])];
   late final _guidelines = TextEditingController(text: widget.existing?.guidelines ?? "");
+  late final _tips = TextEditingController(text: clientProgramTips(widget.existing?.tips) ?? "");
   late final _extraGroceryItems = TextEditingController(text: widget.existing?.extraGroceryItems ?? "");
   late List<NutritionAttachment> _attachments = [...(widget.existing?.attachments ?? [])];
   String _budgetDayType = "training";
@@ -147,6 +150,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
         snacks: _snacks,
         smoothies: _smoothies,
         guidelines: _guidelines.text.trim().isEmpty ? null : _guidelines.text.trim(),
+        tips: clientProgramTips(_tips.text),
         extraGroceryItems: _extraGroceryItems.text.trim().isEmpty ? null : _extraGroceryItems.text.trim(),
         attachments: _attachments,
       );
@@ -203,6 +207,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
       _rest = draft.restTargets;
       _mealBudgets = draft.mealBudgets;
       if (draft.guidelines != null && draft.guidelines!.isNotEmpty) syncControllerText(_guidelines, draft.guidelines!);
+      final draftTips = clientProgramTips(draft.tips);
+      if (draftTips != null) syncControllerText(_tips, draftTips);
       _saving = true;
       _error = null;
     });
@@ -321,6 +327,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
   @override
   void dispose() {
     _guidelines.dispose();
+    _tips.dispose();
     _extraGroceryItems.dispose();
     super.dispose();
   }
@@ -676,14 +683,22 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
           if (_fileErr != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_fileErr!, style: TextStyle(color: AppColors.errorText, fontSize: 12))),
 
           const SizedBox(height: 20),
+          ClientTipsField(controller: _tips, onChanged: (_) => _persist()),
+          const SizedBox(height: 20),
           const SectionLabel("Guidelines & Notes"),
+          Text(
+            "Only you see this.",
+            style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
+          ),
+          const SizedBox(height: 8),
           TextField(
+            key: const Key("guidelines-notes"),
             controller: _guidelines,
             maxLines: 4,
             style: TextStyle(color: AppColors.txt, fontSize: 13),
             onChanged: (_) => _persist(),
             decoration: InputDecoration(
-              hintText: "Hydration, supplements, dos & don'ts, coaching notes…",
+              hintText: "Only you see this. Hydration, supplements, dos and don'ts.",
               hintStyle: TextStyle(color: AppColors.mute),
               filled: true,
               fillColor: AppColors.card,

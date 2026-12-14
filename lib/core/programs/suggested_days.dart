@@ -183,6 +183,7 @@ ProgramResize resizeProgramDraft({
       assignedClientId: active.assignedClientId,
       assignedClientName: active.assignedClientName,
       programNote: active.programNote,
+      tips: active.tips,
       suggestedNote: active.suggestedNote,
       stepsNote: active.stepsNote,
       goalPhrase: active.goalPhrase,

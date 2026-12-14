@@ -10,6 +10,7 @@ import "../../../core/utils/date_utils.dart";
 import "../../../core/motion/motion.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/program_edit.dart";
+import "program_tips_card.dart";
 import "../../../core/motion/stagger_in.dart";
 import "../../../core/utils/workout_week.dart";
 import "../../../core/widgets/widgets.dart";
@@ -461,6 +462,12 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
       primary: false,
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       children: [
+        ProgramTipsCard(
+          tips: currentWorkoutProgram(
+            programs: client.savedPrograms,
+            liveDays: client.programDays,
+          )?.tips,
+        ),
         Text(
           checked.isEmpty
               ? "New round"
