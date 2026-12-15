@@ -8,7 +8,8 @@ void main() {
     expect(attendanceFeeCents(null), 0);
     expect(attendanceFeeCents({"charged": true, "feeCents": 2500, "kind": "noshow"}), 2500);
     expect(attendanceFeeCents({"charged": true, "feeCents": 1500, "kind": "late"}), 1500);
-    // Coach late-cancel before the start can be the short-notice fee or free.
+    // A client short-notice cancel can still come back as the close amount.
+    // A new coach or owner Late Cancel is quoted as the late fee instead.
     expect(attendanceFeeCents({"charged": true, "feeCents": 2500, "kind": "close"}), 2500);
     expect(attendanceFeeCents({"charged": false, "feeCents": 0, "kind": "free"}), 0);
     // After 48 hours, frozen, or the exempt client: no amount.
@@ -25,8 +26,9 @@ void main() {
       attendanceMarkedNotice(coachName: "Coach Chris", status: "no-show", cents: 2500),
       contains("\$25.00"),
     );
-    // The notice uses the server amount. A coach late-cancel is not always $15:
-    // 12+ hours ahead is free, 4–12 hours is $15, under 4 hours is $25.
+    // The notice prints the amount the server quoted. A new coach or owner
+    // Late Cancel is the late fee whenever it is marked. A quote saved
+    // earlier can still be a different amount, and this text shows that.
     expect(
       attendanceMarkedNotice(coachName: "Coach Chris", status: "late-cancel", cents: 0),
       allOf(isNot(contains("\$")), contains("back on your plan")),
@@ -58,5 +60,21 @@ void main() {
       expect(src.contains("attendanceFeeCents(fee)"), isTrue, reason: path);
       expect(src.contains("cancelFeeCentsFor("), isFalse, reason: path);
     }
+  });
+
+  test("a coach Late Cancel is the late fee, and a client cancel keeps its windows", () {
+    final sql = File("supabase/migrations/20261215010000_staff_late_cancel_is_late_fee.sql").readAsStringSync();
+    final quote = sql.split("create or replace function public.attendance_fee_quote(").last;
+    expect(quote.contains("session_fee_clock"), isFalse);
+    expect(quote.contains("'kind', 'late'"), isTrue);
+    expect(quote.contains("'kind', 'noshow'"), isTrue);
+    expect(sql.contains("revoke all on function public.attendance_fee_quote"), isTrue);
+    expect(sql.contains("create or replace function public.cancel_fee_for"), isFalse);
+    expect(sql.contains("create or replace function public.session_fee_clock"), isFalse);
+
+    final settings = File("lib/features/trainer/settings/customize_platform_screen.dart").readAsStringSync();
+    expect(settings, contains("A coach or owner Late Cancel charges this whenever they mark it"));
+    expect(settings, contains("The Late Cancel button does not use this amount"));
+    expect(settings, contains("A client cancelling their own session inside this many hours pays the fee below"));
   });
 }

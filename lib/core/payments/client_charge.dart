@@ -1,8 +1,9 @@
 /// Off-session card charges a coach or the owner can start.
 ///
-/// The amounts are the same fee rules as a late cancel and a short-notice
-/// cancel: $15 and $25. The server charges those amounts. Card numbers are
-/// never part of this.
+/// Amounts a coach or the owner can charge by hand: the late fee ($15) or
+/// the short-notice fee ($25). The Late Cancel button itself always uses
+/// the late fee. The server charges these amounts. Card numbers are never
+/// part of this.
 
 const lateFeeCents = 1500;
 const shortNoticeFeeCents = 2500;

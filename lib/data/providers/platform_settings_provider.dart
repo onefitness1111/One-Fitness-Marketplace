@@ -148,22 +148,23 @@ class PlatformSettings {
   final int lateCancellationHours;
   final bool blockRescheduleInWindow;
 
-  /// The late-cancellation amount ($15). A client cancel 4–12 hours before
-  /// the start uses it, and so does a coach or owner late-cancel mark from
-  /// the session start until 48 hours after. Before the start, that mark
-  /// uses the same 12-hour / 4-hour clock, so it can be $0, this amount, or
-  /// the short-notice fee. The session goes back either way (see
-  /// membership_utils.dart's kGiveBackAttendanceStatuses).
+  /// The late-cancellation amount ($15). A coach or owner Late Cancel
+  /// charges this whenever they mark it. A client cancelling their own
+  /// session is charged this only in the window between
+  /// [noShowCancelHours] and [lateCancellationHours]. The session goes
+  /// back (see membership_utils.dart's kGiveBackAttendanceStatuses).
   final int lateCancellationFeeCents;
 
-  /// Inside this many hours, a cancel is the higher fee ([noShowFeeCents]).
-  /// The session is still returned. A coach-marked no-show is what uses it.
+  /// Inside this many hours, a client cancelling their own session pays
+  /// [noShowFeeCents]. A coach or owner Late Cancel does not use this
+  /// window. The session is still returned. A coach-marked no-show is
+  /// what uses it.
   final int noShowCancelHours;
 
-  /// Charged when a cancel is inside [noShowCancelHours], when a coach or
-  /// owner late-cancel mark is under 4 hours before the start, and when a
-  /// coach marks a real no-show. The cancel does not use the session. The
-  /// no-show does.
+  /// Charged when a client cancels inside [noShowCancelHours], and when a
+  /// coach marks a real no-show. A coach or owner Late Cancel uses
+  /// [lateCancellationFeeCents] instead. The client cancel does not use
+  /// the session. The no-show does.
   final int noShowFeeCents;
 
   final int maxBookingHorizonDays;

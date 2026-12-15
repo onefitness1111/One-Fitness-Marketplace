@@ -31,6 +31,16 @@ test("each saved fee key is read on its own", () => {
   assert.equal(readFeeSettings({ lateCancellationFeeCents: 0 }).lateCents, 0);
 });
 
+test("the short-notice amount stays the no-show fee for a client cancel", () => {
+  // A coach or owner Late Cancel does not use closeCents. That amount is
+  // still what a client pays inside the short-notice window, and a no-show.
+  const read = readFeeSettings({ lateCancellationFeeCents: 1500, noShowFeeCents: 2500 });
+  assert.equal(read.lateCents, 1500);
+  assert.equal(read.closeCents, 2500);
+  assert.equal(read.noshowCents, 2500);
+  assert.notEqual(read.lateCents, read.closeCents);
+});
+
 test("a session fee sentence names the fee and the outcome", () => {
   const charged = sessionFeeClientMessage({ kind: "close", cents: 2500, outcome: "charged" });
   const processing = sessionFeeClientMessage({ kind: "late", cents: 1500, outcome: "processing" });

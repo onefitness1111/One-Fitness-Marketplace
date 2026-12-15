@@ -9,6 +9,11 @@
 library;
 
 // scheduling defaults (DEFAULT_PLATFORM_SETTINGS.scheduling)
+// A coach or owner Late Cancel uses [kLateCancellationFeeCents] whenever
+// it is marked. [kNoShowFeeCents] is a client self-cancel inside
+// [kNoShowCancelHours], and a coach-marked no-show. A client self-cancel
+// outside [kLateCancellationHours] is free, and one between that and
+// [kNoShowCancelHours] is [kLateCancellationFeeCents].
 const int kLateCancellationHours = 12;
 const bool kBlockRescheduleInWindow = true;
 const int kLateCancellationFeeCents = 1500;

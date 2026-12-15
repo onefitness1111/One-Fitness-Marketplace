@@ -567,8 +567,8 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                             marked.then((fee) {
                               _rememberFeeNote(b.id, opt.key, client.name, fee);
                               if (fee?["balanceRecorded"] == true && fee?["processing"] != true) return;
-                              // The amount the server actually took. A late cancel before
-                              // the start can be $0, $15, or $25.
+                              // The amount the server actually took. A coach or owner
+                              // Late Cancel is the late fee whenever it is marked.
                               final cents = attendanceFeeCents(fee);
                               notifyPush(
                                 profileId: b.clientId,
