@@ -19,6 +19,7 @@ import "../programs/client_tips.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
 import "../utils/date_utils.dart";
+import "../utils/open_spots.dart";
 import "../utils/sms_delivery.dart";
 import "../../data/models/activity_entry.dart";
 import "../../data/models/availability_block.dart";
@@ -54,6 +55,7 @@ import "../../data/models/membership_plan.dart";
 import "../../data/models/nutrition_display.dart";
 import "../../data/models/nutrition_library_entry.dart";
 import "../../data/models/nutrition_plan.dart";
+import "../../data/models/open_spot.dart";
 import "../../data/models/order.dart";
 import "../../data/models/points_ledger_entry.dart";
 import "../../data/models/coupon.dart";
@@ -965,6 +967,21 @@ class SupabaseService {
         "payRows": payRows,
       };
 
+  /// A client's saved screen keeps only that client's booking rows.
+  static List<Map<String, dynamic>> _ownBookingRows(
+    Map<String, dynamic> json, {
+    required bool isClient,
+    required String ownId,
+  }) {
+    final rows = _rowList(json["bookingRows"]);
+    if (!isClient) return rows;
+    if (ownId.isEmpty) return const [];
+    return [
+      for (final row in rows)
+        if (row["client_id"]?.toString() == ownId) row,
+    ];
+  }
+
   static CachedFirstScreen? decodeFirstScreen(Map<String, dynamic> json) {
     try {
       final directory = _rowList(json["directory"]);
@@ -991,7 +1008,7 @@ class SupabaseService {
         profile: profile,
         roster: roster,
         trainers: trainers,
-        bookings: bookingsFromRows(_rowList(json["bookingRows"])),
+        bookings: bookingsFromRows(_ownBookingRows(json, isClient: isClient, ownId: ownId)),
         records: records,
         plans: plansFromRows(_rowList(json["planRows"])),
         waivers: waiversFromRows(_rowList(json["waiverRows"])),
@@ -1056,26 +1073,87 @@ class SupabaseService {
         lastName: t.lastName,
       );
 
-  static Future<List<Map<String, dynamic>>> fetchBookingRows({String? from, String? to}) async {
+  static Future<List<Map<String, dynamic>>> fetchBookingRows({
+    String? from,
+    String? to,
+    String? clientId,
+  }) async {
     var query = client.from("bookings").select(bookingSelectColumns);
     if (from != null) query = query.gte("date", from);
     if (to != null) query = query.lte("date", to);
+    // A client asks only for their own rows. That is valid under the old
+    // "any signed-in user" policy and under the tighter one.
+    if (clientId != null) query = query.eq("client_id", clientId);
     final rows = await query;
     return [for (final r in rows as List) Map<String, dynamic>.from(r as Map)];
   }
 
   /// Bookings the dashboard can paint: today, the previous two weeks, and
   /// the next two weeks. [loadBookings] is the full list, for the schedule.
-  static Future<List<Booking>> loadDashboardBookings({DateTime? now}) async {
+  static Future<List<Booking>> loadDashboardBookings({DateTime? now, String? clientId}) async {
     final window = dashboardBookingWindow(now ?? DateTime.now());
-    return bookingsFromRows(await fetchBookingRows(from: window.from, to: window.to));
+    return bookingsFromRows(await fetchBookingRows(from: window.from, to: window.to, clientId: clientId));
   }
 
   static List<Booking> bookingsFromRows(List<Map<String, dynamic>> rows) =>
       _safeMap(rows, _bookingFromRow).where((b) => b.status != "cancelled").toList();
 
-  static Future<List<Booking>> loadBookings() async =>
-      bookingsFromRows(await fetchBookingRows());
+  static Future<List<Booking>> loadBookings({String? clientId}) async =>
+      bookingsFromRows(await fetchBookingRows(clientId: clientId));
+
+  /// Busy slots and waitlist counts. No other client's name or id.
+  static Future<List<OpenSpot>> loadOpenSpots({String? from, String? to, DateTime? now}) async {
+    final window = openSpotWindow(now ?? DateTime.now());
+    final raw = await client.rpc("booking_open_spots", params: {
+      "p_from": from ?? window.from,
+      "p_to": to ?? window.to,
+    });
+    final rows = raw is List ? raw : (raw is Map ? [raw] : const []);
+    final spots = <OpenSpot>[];
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final map = row.cast<String, dynamic>();
+      final trainerId = map["trainer_id"]?.toString() ?? "";
+      final date = map["date"]?.toString() ?? "";
+      if (trainerId.isEmpty || date.length < 10) continue;
+      spots.add(OpenSpot(
+        trainerId: trainerId,
+        date: date.substring(0, 10),
+        slot: _asInt(map["slot_min"]) ?? 0,
+        sessionType: map["session_type"]?.toString() ?? "",
+        discipline: map["discipline"]?.toString() ?? "",
+        seats: _asInt(map["seats"]) ?? 0,
+        waiting: _asInt(map["waiting"]) ?? 0,
+      ));
+    }
+    return spots;
+  }
+
+  /// One coupon, for the person who typed the code. Null when it is blank,
+  /// archived, or not a code this gym uses.
+  static Future<Coupon?> checkCoupon(String code) async {
+    final trimmed = code.trim();
+    if (trimmed.isEmpty) return null;
+    final raw = await client.rpc("check_coupon", params: {"p_code": trimmed});
+    final rows = raw is List ? raw : (raw is Map ? [raw] : const []);
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final map = row.cast<String, dynamic>();
+      final id = map["id"]?.toString() ?? "";
+      final found = map["code"]?.toString() ?? "";
+      if (id.isEmpty || found.isEmpty) continue;
+      return Coupon(
+        id: id,
+        code: found,
+        type: map["type"]?.toString() ?? "percent",
+        percentOff: _asInt(map["percent_off"]) ?? 0,
+        flatOffCents: _asInt(map["flat_off_cents"]) ?? 0,
+        duration: map["duration"]?.toString() ?? "once",
+        durationInMonths: _asInt(map["duration_in_months"]) ?? 1,
+      );
+    }
+    return null;
+  }
 
   /// A coach's own sessions for their reports, filtered by the server: only
   /// sessions where they are the coach. The owner gets every session.
@@ -4511,8 +4589,12 @@ class SupabaseService {
         offerExpiresAt: DateTime.tryParse(row["offer_expires_at"]?.toString() ?? ""),
       );
 
-  static Future<List<WaitlistEntry>> loadWaitlist() async {
-    final rows = await client.from("waitlist").select();
+  static Future<List<WaitlistEntry>> loadWaitlist({String? clientId}) async {
+    var query = client.from("waitlist").select();
+    // A client asks only for their own place in line. Counts of other
+    // people come from booking_open_spots.
+    if (clientId != null) query = query.eq("client_id", clientId);
+    final rows = await query;
     return _safeMap(rows, _waitlistFromRow);
   }
 
@@ -7016,9 +7098,8 @@ class SupabaseService {
     await client.from("challenges").insert(row);
   }
 
-  /// Covers both a client self-joining (appending their own id) and a coach
-  /// picking a winner — the only two challenge mutations either role's UI
-  /// actually performs.
+  /// A coach picking a winner. A client joins through [joinChallenge], which
+  /// can only add the caller.
   static Future<void> updateChallengeRow(
     String id, {
     List<String>? participantIds,

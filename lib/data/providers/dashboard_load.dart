@@ -224,7 +224,7 @@ Set<GymSection> sectionsForClientScreen(String screen) => switch (screen) {
       "memberships" => {
           GymSection.plans,
           GymSection.products,
-          GymSection.coupons,
+          // Coupon codes are checked one at a time. The catalog stays with staff.
           GymSection.charges,
         },
       "shop" => {GymSection.products},

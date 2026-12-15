@@ -1,3 +1,4 @@
+import "dart:async";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/navigation/local_back_stack.dart";
@@ -137,6 +138,51 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     return null;
   }
   final _couponController = TextEditingController();
+  Coupon? _couponMatch;
+  String _couponChecked = "";
+  bool _couponChecking = false;
+  int _couponGen = 0;
+
+  /// The code on screen, if check_coupon has already answered for it.
+  Coupon? get _shownCoupon {
+    final code = _couponController.text.trim().toUpperCase();
+    if (code.isEmpty || code != _couponChecked) return null;
+    return _couponMatch;
+  }
+
+  Future<Coupon?> _lookupCoupon(String raw) async {
+    final code = raw.trim();
+    if (code.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _couponMatch = null;
+          _couponChecked = "";
+          _couponChecking = false;
+        });
+      }
+      return null;
+    }
+    final gen = ++_couponGen;
+    if (mounted) setState(() => _couponChecking = true);
+    try {
+      final found = await SupabaseService.checkCoupon(code);
+      if (!mounted || gen != _couponGen) return found;
+      setState(() {
+        _couponMatch = found;
+        _couponChecked = code.toUpperCase();
+        _couponChecking = false;
+      });
+      return found;
+    } catch (_) {
+      if (!mounted || gen != _couponGen) return null;
+      setState(() {
+        _couponMatch = null;
+        _couponChecked = code.toUpperCase();
+        _couponChecking = false;
+      });
+      return null;
+    }
+  }
 
   /// Anchors for the category tiles to scroll to, keyed `view::category`
   /// because the browse list and the full catalogue are separate views that
@@ -169,7 +215,8 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
 
   Future<void> _buy(String clientId, MembershipPlan plan) async {
     final couponCode = _couponController.text.trim();
-    if (couponCode.isNotEmpty && ref.read(couponsProvider.notifier).byCode(couponCode) == null) {
+    if (couponCode.isNotEmpty && await _lookupCoupon(couponCode) == null) {
+      if (!mounted) return;
       setState(() => _error = "That coupon code isn't valid or is no longer active.");
       return;
     }
@@ -1208,17 +1255,25 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 child: AppField(kind: FieldKind.code,
                   controller: _couponController,
                   placeholder: "Enter a code",
-                  onChanged: (_) => setState(() => _error = null),
+                  onChanged: (value) {
+                    setState(() => _error = null);
+                    unawaited(_lookupCoupon(value));
+                  },
                 ),
               ),
               Builder(builder: (context) {
                 final entered = _couponController.text.trim();
                 if (entered.isEmpty) return const SizedBox(height: 12);
-                final match = ref.watch(couponsProvider.notifier).byCode(entered);
+                final match = _shownCoupon;
+                final pending = _couponChecking || entered.toUpperCase() != _couponChecked;
                 return Padding(
                   padding: const EdgeInsets.only(top: 6, bottom: 12),
                   child: Text(
-                    match != null ? "✓ ${match.checkoutLabel(subscription: true)}${match.duration == "once" ? "" : " A package takes ${match.valueLabel} once."}" : "No active coupon matches that code.",
+                    pending
+                        ? "Checking that code…"
+                        : match != null
+                            ? "✓ ${match.checkoutLabel(subscription: true)}${match.duration == "once" ? "" : " A package takes ${match.valueLabel} once."}"
+                            : "No active coupon matches that code.",
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: match != null ? AppColors.success : AppColors.mute),
                   ),
                 );
@@ -1311,7 +1366,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                                       _membershipCheckoutLine(
                                         priceCents: p.priceCents,
                                         anchorDay: anchor,
-                                        coupon: ref.watch(couponsProvider.notifier).byCode(_couponController.text.trim()),
+                                        coupon: _shownCoupon,
                                       ),
                                       style: TextStyle(fontSize: 11.5, color: AppColors.txt, height: 1.4),
                                     ),

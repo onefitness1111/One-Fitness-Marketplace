@@ -15,6 +15,7 @@ import "../../../core/utils/booking_places.dart";
 import "../../../core/utils/session_places.dart";
 import "../../../core/utils/booking_pitch.dart";
 import "../../../core/utils/booking_utils.dart";
+import "../../../core/utils/open_spots.dart";
 import "../../../core/utils/unavailability.dart";
 import "../../../core/utils/schedule_day_fill.dart";
 import "../../../core/utils/date_utils.dart";
@@ -762,7 +763,10 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     if (already) return;
     if (await stopForOutstandingBalance(context, info.id, isWaitlist: true)) return;
     if (!mounted) return;
-    final position = waitlist.where((w) => w.trainerId == t.id && w.date == _date && w.slot == slot && w.status == "waiting").length + 1;
+    final spots = ref.read(openSpotsProvider);
+    final position = spots.ready
+        ? openWaitingAt(spots.spots, t.id, _date, slot) + 1
+        : waitlist.where((w) => w.trainerId == t.id && w.date == _date && w.slot == slot && w.status == "waiting").length + 1;
     setState(() => _waitlistBusyKeys.add(key));
     try {
       final saved = await SupabaseService.insertWaitlistEntry(WaitlistEntry(
@@ -1333,7 +1337,11 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                         // bookings on this trainer/date/slot, not just the signed-in
                         // client's own (which would make a slot never show full unless
                         // they themselves already occupy it).
-                        bookings: ref.watch(allBookingsProvider),
+                        bookings: capacityBookings(
+                          spots: ref.watch(openSpotsProvider),
+                          fallback: ref.watch(allBookingsProvider),
+                        ),
+                        ownBookings: ref.watch(clientBookingsProvider),
                         blockedTimes: ref.watch(blockedTimesProvider),
                         waitlist: ref.watch(waitlistProvider),
                         // The owner's chosen default, not just the main site — a coach
@@ -1852,6 +1860,7 @@ class _StepThree extends StatefulWidget {
     required this.info,
     required this.trainers,
     required this.bookings,
+    required this.ownBookings,
     required this.blockedTimes,
     required this.waitlist,
     required this.onDateChange,
@@ -1897,11 +1906,12 @@ class _StepThree extends StatefulWidget {
   final dynamic info;
   final List<Trainer> trainers;
 
-  /// Gym-wide (every client's bookings), not just the signed-in client's —
-  /// capacity/fullness must account for everyone occupying this trainer/
-  /// date/slot. The "mine" flag below still filters back down to `info.id`
-  /// per booking, so a single shared list serves both purposes correctly.
+  /// Seats already taken. These rows have no other client's id. Until the
+  /// open-spot read has landed, this is the booking list the screen had.
   final List<Booking> bookings;
+
+  /// The signed-in person's own bookings, used only to mark "yours".
+  final List<Booking> ownBookings;
 
   /// Gym-wide ad-hoc Block Time entries — a slot a coach has blocked off
   /// must stop being offered here, same as [fallsInUnavailability]'s
@@ -1975,7 +1985,7 @@ class _StepThreeState extends State<_StepThree> {
           if (fallsInBlockedTime(widget.blockedTimes, t.id, date, o.slot, sessionLen: o.durationMin)) continue;
           final used = bookedCount(bookings, t.id, date, o.slot);
           final cap = capFor(o.sessionType, semiPrivateCap: widget.semiPrivateCap);
-          final mine = bookings.any((b) => b.clientId == info.id && b.trainerId == t.id && b.date == date && b.slot == o.slot);
+          final mine = widget.ownBookings.any((b) => b.clientId == info.id && b.trainerId == t.id && b.date == date && b.slot == o.slot);
           // Where this slot actually happens: the session's own
           // location, else the coach's, else the gym default.
           final where = o.locationName ?? widget.gymLocationName;

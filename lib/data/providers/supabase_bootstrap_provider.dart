@@ -320,6 +320,12 @@ void _subscribeRealtimeUpdates(Ref ref) {
             }
             final booking = SupabaseService.bookingFromRealtimeRow(row);
             if (booking == null) return;
+            // A client keeps their own row. Other people's rows are not
+            // stored; open-spot counts refresh on the timer instead.
+            if (ref.read(clientSignedInProvider) == true &&
+                booking.clientId != ref.read(clientInfoProvider).id) {
+              return;
+            }
             all.upsert(booking);
             if (ref.read(clientSignedInProvider) == true &&
                 booking.clientId == ref.read(clientInfoProvider).id) {
@@ -342,13 +348,20 @@ void _subscribeRealtimeUpdates(Ref ref) {
   Future<void> refreshBookings() async {
     try {
       if (SupabaseService.currentUser == null) return;
+      final isClient = ref.read(clientSignedInProvider) == true;
+      final clientId = isClient ? ref.read(clientInfoProvider).id : null;
       final bookings = _fullBookingsLoaded
-          ? await SupabaseService.loadBookings()
-          : await SupabaseService.loadDashboardBookings();
+          ? await SupabaseService.loadBookings(clientId: clientId)
+          : await SupabaseService.loadDashboardBookings(clientId: clientId);
       ref.read(allBookingsProvider.notifier).setAll(bookings);
-      if (ref.read(clientSignedInProvider) == true) {
-        final id = ref.read(clientInfoProvider).id;
-        ref.read(clientBookingsProvider.notifier).setAll(bookings.where((b) => b.clientId == id).toList());
+      if (clientId != null) {
+        ref.read(clientBookingsProvider.notifier).setAll(bookings);
+      }
+      try {
+        final spots = await SupabaseService.loadOpenSpots();
+        ref.read(openSpotsProvider.notifier).ready(spots);
+      } catch (_) {
+        // The previous counts stay. A missing function is the old database.
       }
     } catch (_) {
       // Next tick tries again.
@@ -840,6 +853,7 @@ Future<void> loadAndSeedCoreData(
   _resetSections(generation);
   final hold = _Hold.read(ref);
   hold.markPay(false);
+  unawaited(_primeOpenSpots(hold, generation));
   final showing = _shellVisible(ref);
   if (!showing) hold.details.set(false);
 
@@ -849,12 +863,18 @@ Future<void> loadAndSeedCoreData(
   } catch (_) {}
 
   final window = dashboardBookingWindow(DateTime.now());
-  // These three are the same for every role and do not need the directory.
-  // Starting them before the cache decode and the role read is what keeps
-  // a cold open from paying those one after another.
+  // Plans and settings are the same for every role. Bookings are not: a
+  // client must not ask for every row. The read waits until the role is
+  // known (the sign-in screen, or the saved snapshot) before it chooses.
   final bookingF = _timed(
     "bookings",
-    SupabaseService.fetchBookingRows(from: window.from, to: window.to),
+    _bookingRowsForRole(
+      knownRole: knownRole,
+      userId: userId,
+      roleGate: roleGate,
+      from: window.from,
+      to: window.to,
+    ),
     <Map<String, dynamic>>[],
   );
   final planF = _timed("plans", SupabaseService.fetchPlanRows(), <Map<String, dynamic>>[]);
@@ -954,6 +974,42 @@ Future<void> loadAndSeedCoreData(
     homeRecordF: homeRecordF,
     directoryF: directoryF,
   );
+}
+
+Future<void> _primeOpenSpots(_Hold hold, int generation) async {
+  try {
+    if (SupabaseService.currentUser == null) return;
+    final spots = await SupabaseService.loadOpenSpots();
+    if (generation == _loadGeneration) hold.spots.ready(spots);
+  } catch (e) {
+    // ignore: avoid_print
+    print("[open spots] $e");
+  }
+}
+
+/// Own rows for a client. The whole list for a coach or the owner.
+/// A client snapshot on this phone counts as knowing the role, so a warm
+/// open does not wait on the network before choosing the narrower read.
+Future<List<Map<String, dynamic>>> _bookingRowsForRole({
+  required String? knownRole,
+  required String? userId,
+  required Future<String?>? roleGate,
+  required String from,
+  required String to,
+}) async {
+  var role = knownRole;
+  if (role == null && userId != null) {
+    final saved = await BootstrapCache.read(userId);
+    if (saved?["isClient"] == true) role = "client";
+  }
+  role ??= await (roleGate ?? SupabaseService.currentRole());
+  if (role == "client" && userId != null) {
+    return SupabaseService.fetchBookingRows(from: from, to: to, clientId: userId);
+  }
+  if (role == "coach" || role == "owner") {
+    return SupabaseService.fetchBookingRows(from: from, to: to);
+  }
+  return const [];
 }
 
 String _wrongRoleMessage(String role) {
@@ -2087,13 +2143,18 @@ Future<void> _loadSection(
   try {
     switch (section) {
       case GymSection.bookingsRest:
-        final rows = await SupabaseService.loadBookings();
+        final own = hold.ownClientId;
+        final rows = await SupabaseService.loadBookings(clientId: own);
         if (generation != _loadGeneration) return;
         _fullBookingsLoaded = true;
         hold.bookings.setAll(rows);
-        final own = hold.ownClientId;
-        if (own != null) {
-          hold.clientBookings.setAll(rows.where((b) => b.clientId == own).toList());
+        if (own != null) hold.clientBookings.setAll(rows);
+        try {
+          final spots = await SupabaseService.loadOpenSpots();
+          if (generation == _loadGeneration) hold.spots.ready(spots);
+        } catch (e) {
+          // ignore: avoid_print
+          print("[open spots] $e");
         }
       case GymSection.points:
         final rows = await SupabaseService.loadPointsLedgerAll();
@@ -2117,6 +2178,8 @@ Future<void> _loadSection(
         final rows = await SupabaseService.loadProducts();
         if (generation == _loadGeneration) hold.products.setAll(rows);
       case GymSection.coupons:
+        // Clients check one code. The catalog is for the coach and the owner.
+        if (hold.ownClientId != null) return;
         final rows = await SupabaseService.loadCoupons();
         if (generation == _loadGeneration) hold.coupons.setAll(rows);
       case GymSection.programs:
@@ -2137,7 +2200,7 @@ Future<void> _loadSection(
         final rows = await SupabaseService.loadSquads();
         if (generation == _loadGeneration) hold.squads.setAll(rows);
       case GymSection.waitlist:
-        final rows = await SupabaseService.loadWaitlist();
+        final rows = await SupabaseService.loadWaitlist(clientId: hold.ownClientId);
         if (generation == _loadGeneration) hold.waitlist.setAll(rows);
       case GymSection.categories:
         final rows = await SupabaseService.loadPackageCategories();
@@ -2323,6 +2386,7 @@ class _Hold {
         exerciseStatus = ref.read(exerciseCatalogStatusProvider.notifier),
         squads = ref.read(squadsProvider.notifier),
         waitlist = ref.read(waitlistProvider.notifier),
+        spots = ref.read(openSpotsProvider.notifier),
         categories = ref.read(packageCategoriesProvider.notifier),
         equipment = ref.read(equipmentProvider.notifier),
         forms = ref.read(intakeFormTemplatesProvider.notifier),
@@ -2365,6 +2429,7 @@ class _Hold {
   final ExerciseCatalogStatusNotifier exerciseStatus;
   final SquadsNotifier squads;
   final WaitlistNotifier waitlist;
+  final OpenSpotsNotifier spots;
   final PackageCategoriesNotifier categories;
   final EquipmentNotifier equipment;
   final IntakeFormTemplatesNotifier forms;

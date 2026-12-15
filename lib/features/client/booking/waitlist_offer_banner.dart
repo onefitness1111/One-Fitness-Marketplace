@@ -39,15 +39,17 @@ class _WaitlistOfferBannerState extends ConsumerState<WaitlistOfferBanner> {
       );
       // Both the waitlist and the bookings list changed server-side, so
       // re-read rather than guessing at the new state.
-      final waitlist = await SupabaseService.loadWaitlist();
+      final info = ref.read(clientInfoProvider);
+      final waitlist = await SupabaseService.loadWaitlist(clientId: info.id);
       ref.read(waitlistProvider.notifier).setAll(waitlist);
       if (booked) {
-        final bookings = await SupabaseService.loadBookings();
-        final info = ref.read(clientInfoProvider);
+        final bookings = await SupabaseService.loadBookings(clientId: info.id);
         ref.read(allBookingsProvider.notifier).setAll(bookings);
-        ref.read(clientBookingsProvider.notifier)
-            .setAll(bookings.where((b) => b.clientId == info.id).toList());
+        ref.read(clientBookingsProvider.notifier).setAll(bookings);
       }
+      try {
+        ref.read(openSpotsProvider.notifier).ready(await SupabaseService.loadOpenSpots());
+      } catch (_) {}
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
