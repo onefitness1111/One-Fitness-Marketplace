@@ -190,9 +190,13 @@ DateTime sessionStartLocal(Booking b) {
 double hoursUntilSession(Booking b, DateTime now) =>
     sessionStartLocal(b).difference(now).inMinutes / 60.0;
 
+/// True once [now] is at or after this booking's start. Tests pass [now].
+bool bookingHasStarted(Booking booking, [DateTime? now]) =>
+    hoursUntilSession(booking, now ?? DateTime.now()) <= 0;
+
 /// A coach cannot mark Late Cancel in the last [closeHours] before the
-/// session starts. The owner can mark it then. Once the session has
-/// started, a coach can mark Late Cancel again.
+/// session starts. The owner can mark it then. This is only the
+/// before-start window. After the start, [coachAfterStartLocked] applies.
 bool coachLateCancelLocked({
   required bool isOwner,
   required Booking booking,
@@ -205,6 +209,41 @@ bool coachLateCancelLocked({
   if (hoursUntil <= 0) return false;
   return hoursUntil <= closeHours;
 }
+
+/// After the start, a coach may only check in or mark a no-show.
+bool coachAfterStartLocked({
+  required bool isOwner,
+  required Booking booking,
+  DateTime? now,
+}) {
+  if (isOwner) return false;
+  return bookingHasStarted(booking, now);
+}
+
+/// Attendance buttons a coach cannot tap. Empty for the owner.
+Set<String> coachLockedAttendanceKeys({
+  required bool isOwner,
+  required Booking booking,
+  DateTime? now,
+  int closeHours = kNoShowCancelHours,
+}) {
+  if (coachAfterStartLocked(isOwner: isOwner, booking: booking, now: now)) {
+    return const {"early-cancel", "late-cancel"};
+  }
+  if (coachLateCancelLocked(
+    isOwner: isOwner,
+    booking: booking,
+    now: now,
+    closeHours: closeHours,
+  )) {
+    return const {"late-cancel"};
+  }
+  return const {};
+}
+
+/// Shown when [coachAfterStartLocked] is true.
+const String coachAfterStartLockedMessage =
+    "Only Check-in and No Show are available after the session starts. Ask the owner.";
 
 /// Shown under the attendance buttons when [coachLateCancelLocked] is true.
 String coachLateCancelLockedMessage({int closeHours = kNoShowCancelHours}) {

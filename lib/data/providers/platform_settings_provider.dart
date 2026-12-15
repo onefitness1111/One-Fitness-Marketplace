@@ -149,10 +149,11 @@ class PlatformSettings {
   final bool blockRescheduleInWindow;
 
   /// The late-cancellation amount ($15). The owner charges this whenever
-  /// they mark Late Cancel. A coach charges this when they mark Late
-  /// Cancel more than [noShowCancelHours] before the start, and after the
-  /// session has started. A client cancelling their own session is charged
-  /// this only between [noShowCancelHours] and [lateCancellationHours].
+  /// they mark Late Cancel. A coach charges this only when they mark Late
+  /// Cancel more than [noShowCancelHours] before the start. After the
+  /// start, a coach can check in or mark a no-show. A client cancelling
+  /// their own session is charged this only between [noShowCancelHours]
+  /// and [lateCancellationHours].
   /// The session goes back (see membership_utils.dart's
   /// kGiveBackAttendanceStatuses).
   final int lateCancellationFeeCents;

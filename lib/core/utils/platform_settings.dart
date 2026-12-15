@@ -10,9 +10,10 @@ library;
 
 // scheduling defaults (DEFAULT_PLATFORM_SETTINGS.scheduling)
 // The owner Late Cancel uses [kLateCancellationFeeCents] whenever it is
-// marked. A coach uses that fee more than [kNoShowCancelHours] before the
-// start, and after the session has started. Inside that window before the
-// start, a coach cannot mark Late Cancel. [kNoShowFeeCents] is a client
+// marked. A coach uses that fee only more than [kNoShowCancelHours] before
+// the start. Inside that window before the start, a coach cannot mark
+// Late Cancel. After the start, a coach can check in or mark a no-show.
+// [kNoShowFeeCents] is a client
 // self-cancel inside [kNoShowCancelHours], and a coach-marked no-show.
 // A client self-cancel outside [kLateCancellationHours] is free, and one
 // between that and [kNoShowCancelHours] is [kLateCancellationFeeCents].

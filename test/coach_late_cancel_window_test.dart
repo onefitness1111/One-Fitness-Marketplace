@@ -40,7 +40,7 @@ void main() {
     expect(coachLateCancelLockedMessage(closeHours: 4).toLowerCase(), isNot(contains("generated")));
   });
 
-  test("a coach can mark Late Cancel more than 4 hours ahead and after the start", () {
+  test("a coach can mark Late Cancel more than 4 hours ahead, not after the start", () {
     final ahead = start.subtract(const Duration(hours: 5));
     final after = start.add(const Duration(hours: 1));
     expect(
@@ -48,8 +48,12 @@ void main() {
       isFalse,
     );
     expect(
-      coachLateCancelLocked(isOwner: false, booking: bookingAt(after), now: after, closeHours: 4),
-      isFalse,
+      coachLockedAttendanceKeys(isOwner: false, booking: bookingAt(after), now: after),
+      {"early-cancel", "late-cancel"},
+    );
+    expect(
+      coachLockedAttendanceKeys(isOwner: true, booking: bookingAt(after), now: after),
+      isEmpty,
     );
     final edge = start.subtract(const Duration(hours: 4));
     expect(

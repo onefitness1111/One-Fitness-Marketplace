@@ -5,7 +5,8 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/domain_labels.dart";
-import "../../../core/utils/booking_utils.dart" show Offering, trainerOfferingsOn;
+import "../../../core/utils/booking_utils.dart" show Offering, bookingHasStarted, coachAfterStartLockedMessage, trainerOfferingsOn;
+import "../../../core/utils/coach_fee_note.dart";
 import "../../../core/utils/schedule_day_fill.dart";
 import "../../../core/utils/scheduling_utils.dart";
 import "../../../core/widgets/schedule_day_dot.dart";
@@ -411,10 +412,12 @@ class _SessionCard extends ConsumerWidget {
     final first = group.first;
     final cap = capacityInfo(all, trainerId, date, slot, first.sessionType);
     final label = "${sessionTypeLabel(first.sessionType)} · ${fmtSlot(slot)}";
+    final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final coachAfterStart = !isOwner && bookingHasStarted(first);
 
     final card = DragTarget<ClientDragData>(
       onWillAcceptWithDetails: (d) {
-        if (isPast) return false;
+        if (isPast || coachAfterStart) return false;
         final b = d.data.booking;
         return !(b.trainerId == trainerId && b.date == date && b.slot == slot);
       },
@@ -480,7 +483,7 @@ class _SessionCard extends ConsumerWidget {
                     _ClientChip(
                       booking: b,
                       client: _clientFor(b.clientId),
-                      draggable: !isPast,
+                      draggable: !isPast && !coachAfterStart,
                     ),
                   if (hot)
                     Container(
@@ -496,13 +499,17 @@ class _SessionCard extends ConsumerWidget {
                     ),
                 ],
               ),
+              if (coachAfterStart) ...[
+                const SizedBox(height: 8),
+                const CoachFeeNoteBanner(text: coachAfterStartLockedMessage),
+              ],
             ],
           ),
         );
       },
     );
 
-    if (isPast) return card;
+    if (isPast || coachAfterStart) return card;
     return LongPressDraggable<SessionDragData>(
       data: SessionDragData(group: group, label: label),
       onDragStarted: HapticFeedback.mediumImpact,
