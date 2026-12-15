@@ -190,6 +190,28 @@ DateTime sessionStartLocal(Booking b) {
 double hoursUntilSession(Booking b, DateTime now) =>
     sessionStartLocal(b).difference(now).inMinutes / 60.0;
 
+/// A coach cannot mark Late Cancel in the last [closeHours] before the
+/// session starts. The owner can mark it then. Once the session has
+/// started, a coach can mark Late Cancel again.
+bool coachLateCancelLocked({
+  required bool isOwner,
+  required Booking booking,
+  DateTime? now,
+  int closeHours = kNoShowCancelHours,
+}) {
+  if (isOwner) return false;
+  if (closeHours <= 0) return false;
+  final hoursUntil = hoursUntilSession(booking, now ?? DateTime.now());
+  if (hoursUntil <= 0) return false;
+  return hoursUntil <= closeHours;
+}
+
+/// Shown under the attendance buttons when [coachLateCancelLocked] is true.
+String coachLateCancelLockedMessage({int closeHours = kNoShowCancelHours}) {
+  final hours = closeHours == 1 ? "1 hour" : "$closeHours hours";
+  return "Late Cancel isn't available within $hours of the session. Ask the owner.";
+}
+
 /// "free" outside 12 hours, "late" inside 12 and outside 4 ($15, session
 /// returned), "close" inside 4 hours ($25 fee, session still returned).
 /// A coach-marked no-show is not this — that one uses the session.

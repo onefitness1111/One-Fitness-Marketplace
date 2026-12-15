@@ -410,6 +410,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
     final trainerMatch = trainers.where((t) => t.id == widget.trainerId);
     final trainerName = trainerMatch.isNotEmpty ? trainerMatch.first.displayTitle : "Coach";
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
+    final closeHours = ref.watch(platformSettingsProvider).noShowCancelHours;
     final isPast = widget.date.compareTo(isoToday()) < 0;
 
     if (_adding) {
@@ -478,6 +479,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
             final clientRecord = ref.watch(trainerClientRecordsProvider)[b.clientId];
             final missingIntake =
                 clientRecord == null ? const <String>[] : incompleteIntakeTitles(clientRecord);
+            final lateLocked = coachLateCancelLocked(
+              isOwner: isOwner,
+              booking: b,
+              closeHours: closeHours,
+            );
             return AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -550,6 +556,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                       _MarkedAttendanceTag(status: b.attendanceStatus!)
                     else
                       AttendanceButtonRow(
+                        disabled: lateLocked ? const {"late-cancel"} : const {},
                         onTap: (opt) {
                           ref.read(allBookingsProvider.notifier).updateAttendance(b.id, opt.key);
                           final marked = SupabaseService.updateBookingAttendance(b.id, opt.key).catchError((Object _) {
@@ -567,8 +574,10 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                             marked.then((fee) {
                               _rememberFeeNote(b.id, opt.key, client.name, fee);
                               if (fee?["balanceRecorded"] == true && fee?["processing"] != true) return;
-                              // The amount the server actually took. A coach or owner
-                              // Late Cancel is the late fee whenever it is marked.
+                              // The amount the server actually took. The owner Late
+                              // Cancel is the late fee at any time. A coach can
+                              // mark it outside the short window, and after the
+                              // session has started.
                               final cents = attendanceFeeCents(fee);
                               notifyPush(
                                 profileId: b.clientId,
@@ -592,6 +601,12 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                           }
                         },
                       ),
+                    if (lateLocked) ...[
+                      const SizedBox(height: 8),
+                      CoachFeeNoteBanner(
+                        text: coachLateCancelLockedMessage(closeHours: closeHours),
+                      ),
+                    ],
                     if (_feeNotes[b.id] != null) ...[
                       const SizedBox(height: 8),
                       CoachFeeNoteBanner(text: _feeNotes[b.id]!),
