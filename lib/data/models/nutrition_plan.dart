@@ -1,5 +1,12 @@
+import "../../core/utils/water_liters.dart";
+
 /// One macro target set (calories/protein%/carbs%/fats%/water) for either a
 /// training or rest day — mirrors nutritionHelpers.js `getNutritionTargets`.
+///
+/// [water] is liters: a plain number such as "3" or "2.5". Older notes that
+/// still say "100 oz" are converted when the plan is read. The new number is
+/// what gets saved the next time the plan is written. Text that is not an
+/// amount is kept as written.
 class MacroTargets {
   const MacroTargets({this.calories, this.protein, this.carbs, this.fats, this.water});
 
@@ -8,6 +15,15 @@ class MacroTargets {
   final String? carbs;
   final String? fats;
   final String? water;
+
+  /// Same targets, with [water] stored as a plain liters number.
+  MacroTargets withWaterLiters() => MacroTargets(
+        calories: calories,
+        protein: protein,
+        carbs: carbs,
+        fats: fats,
+        water: normalizeWaterLiters(water),
+      );
 
   Map<String, String?> asMap() => {
         "calories": calories,
@@ -22,7 +38,7 @@ class MacroTargets {
         protein: j?["protein"]?.toString(),
         carbs: j?["carbs"]?.toString(),
         fats: j?["fats"]?.toString(),
-        water: j?["water"]?.toString(),
+        water: normalizeWaterLiters(j?["water"]?.toString()),
       );
 }
 

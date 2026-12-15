@@ -12,6 +12,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/ai_visibility.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/notification_triggers.dart";
+import "../../../core/utils/water_liters.dart";
 import "../../../core/utils/write_failure.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
@@ -833,7 +834,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 Text(
                   hasAnyAiNutrition
                       ? "If this client has updated their Nutrition Intake answers since their targets were last set, draft a fresh set from their current answers. You'll review it here before anything changes."
-                      : "This client's Nutrition Intake is complete but no draft has been created yet. Draft whole-number Training/Rest Day targets from their intake answers — you'll review it here before anything is applied.",
+                      : "This client's Nutrition Intake is complete but no draft has been created yet. Draft Training and Rest Day targets, with water in liters, from their intake answers — you'll review it here before anything is applied.",
                   style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.5),
                 ),
                 const SizedBox(height: 10),
@@ -867,10 +868,10 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text("Training: ${p.trainingTargets.calories ?? "—"} kcal", style: TextStyle(fontSize: 12, color: AppColors.mute)),
-                Text("Rest: ${p.restTargets.calories ?? "—"} kcal", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                Text("Training: ${p.trainingTargets.calories ?? "—"} kcal · Water ${formatWaterTarget(p.trainingTargets.water)}", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                Text("Rest: ${p.restTargets.calories ?? "—"} kcal · Water ${formatWaterTarget(p.restTargets.water)}", style: TextStyle(fontSize: 12, color: AppColors.mute)),
                 const SizedBox(height: 8),
-                const HintBox(text: "Approving fills in this client's Training/Rest Day Targets and Calorie Budget from this draft. Review it first if you'd like to adjust anything."),
+                const HintBox(text: "Approving fills in this client's Training/Rest Day Targets, including water in liters, and Calorie Budget from this draft. Review it first if you'd like to adjust anything."),
                 const SizedBox(height: 10),
                 Row(
                   children: [
