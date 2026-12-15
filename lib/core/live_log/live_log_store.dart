@@ -25,6 +25,47 @@ class LiveLogCell {
   }
 }
 
+/// Where one open live session was left: which day, and which exercise.
+///
+/// This is per session (and per client in that session). It is not the old
+/// global "last exercise" value, which a fresh open of a program still
+/// ignores. The split picker is what shows when [started] is false.
+class LiveSessionPlace {
+  const LiveSessionPlace({
+    this.clientId,
+    this.programId,
+    this.dayId,
+    this.exerciseIndex = 0,
+    this.started = false,
+  });
+
+  final String? clientId;
+  final String? programId;
+  final String? dayId;
+  final int exerciseIndex;
+  final bool started;
+
+  Map<String, dynamic> toJson() => {
+        "clientId": clientId,
+        "programId": programId,
+        "dayId": dayId,
+        "exercise": exerciseIndex,
+        "started": started,
+      };
+
+  static LiveSessionPlace? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final exercise = raw["exercise"];
+    return LiveSessionPlace(
+      clientId: raw["clientId"]?.toString(),
+      programId: raw["programId"]?.toString(),
+      dayId: raw["dayId"]?.toString(),
+      exerciseIndex: exercise is num ? exercise.toInt() : 0,
+      started: raw["started"] == true,
+    );
+  }
+}
+
 /// Every logged rep and weight, keyed by session + client + exercise + set.
 ///
 /// Nothing is shared between clients, and a set is never identified by its
@@ -45,15 +86,18 @@ class LiveLogStore {
   final Future<String?> Function()? loadRaw;
 
   final Map<String, LiveLogCell> _cells = {};
+  final Map<String, LiveSessionPlace> _places = {};
   String? openClientId;
   int? openSlot;
 
-  /// Which exercise was on screen is not saved here. A fresh open of a
-  /// program, day, or workout always starts at the first exercise. While a
-  /// live session is in progress, each client's page stays in the logger
-  /// that is still on screen, so flipping between clients can come back.
+  /// A fresh open of a program, day, or workout still starts at the first
+  /// exercise. That global page is not saved. An open live session is
+  /// different: its day and exercise are kept under [rememberSessionPlace]
+  /// so switching sessions, or the dashboard rebuilding, can put that
+  /// session back on the screen it left.
   bool _loaded = false;
   Future<void>? _loading;
+  Future<void> _tail = Future<void>.value();
 
   static String key({
     required String sessionId,
@@ -117,6 +161,62 @@ class LiveLogStore {
       )]
           ?.raw;
 
+  /// The open workout for one live session and one client.
+  ///
+  /// [key] is date, slot, coach, and client. [started] false means the
+  /// split picker is the right screen. Ending the session drops the key.
+  LiveSessionPlace? sessionPlace(String key) => _places[key];
+
+  void rememberSessionPlace({
+    required String key,
+    String? clientId,
+    String? programId,
+    String? dayId,
+    int exerciseIndex = 0,
+    bool started = false,
+  }) {
+    if (key.isEmpty) return;
+    _places[key] = LiveSessionPlace(
+      clientId: clientId,
+      programId: programId,
+      dayId: dayId,
+      exerciseIndex: exerciseIndex < 0 ? 0 : exerciseIndex,
+      started: started,
+    );
+    unawaited(_write());
+  }
+
+  /// Copies logged sets from [from] onto [to] when [from] is newer.
+  ///
+  /// A session used to change its id once the server row arrived, so some
+  /// sets were stored under that row and some under the slot. The screen
+  /// now keeps one id. This brings the older copies across without
+  /// replacing a newer value, and it does not write a second copy back.
+  void adoptSession({required String from, required String to}) {
+    if (from.isEmpty || to.isEmpty || from == to) return;
+    final prefix = "$from\u001f";
+    var changed = false;
+    for (final key in _cells.keys.toList()) {
+      if (!key.startsWith(prefix)) continue;
+      final dest = "$to\u001f${key.substring(prefix.length)}";
+      final src = _cells[key]!;
+      final cur = _cells[dest];
+      if (cur != null && !src.at.isAfter(cur.at)) continue;
+      _cells[dest] = src;
+      changed = true;
+    }
+    if (changed) unawaited(_write());
+  }
+
+  /// Drops every saved workout whose key starts with [prefix].
+  /// Used when that live session ends.
+  void dropSessionPlaces({required String prefix}) {
+    if (prefix.isEmpty) return;
+    final before = _places.length;
+    _places.removeWhere((k, _) => k.startsWith(prefix));
+    if (_places.length != before) unawaited(_write());
+  }
+
   void rememberPlace({
     String? clientId,
     int? slot,
@@ -134,18 +234,26 @@ class LiveLogStore {
 
   Future<void> flush() => _write();
 
-  Future<void> _write() async {
+  Future<void> _write() {
     final saver = persist;
-    if (saver == null) return;
-    try {
-      await saver(jsonEncode({
-        "cells": [for (final e in _cells.entries) e.value.toJson(e.key)],
-        "ui": {
-          "clientId": openClientId,
-          "slot": openSlot,
-        },
-      }));
-    } catch (_) {}
+    if (saver == null) return Future<void>.value();
+    // Snapshot now and write in order. A later drop must not be overwritten
+    // by an earlier save that finishes second.
+    final encoded = jsonEncode({
+      "cells": [for (final e in _cells.entries) e.value.toJson(e.key)],
+      "ui": {
+        "clientId": openClientId,
+        "slot": openSlot,
+      },
+      if (_places.isNotEmpty)
+        "sessions": {for (final e in _places.entries) e.key: e.value.toJson()},
+    });
+    _tail = _tail.then((_) async {
+      try {
+        await saver(encoded);
+      } catch (_) {}
+    });
+    return _tail;
   }
 
   void _read(String encoded) {
@@ -168,6 +276,16 @@ class LiveLogStore {
       openSlot = ui["slot"] is num ? (ui["slot"] as num).toInt() : null;
       // Older builds stored ui.exercise (the one-at-a-time page). It is
       // ignored on purpose: the next open of that workout starts at exercise 1.
+      // A live session's own day and exercise live under "sessions", not here.
+    }
+    final sessions = decoded["sessions"];
+    if (sessions is Map) {
+      sessions.forEach((key, value) {
+        final place = LiveSessionPlace.fromJson(value);
+        final k = key?.toString() ?? "";
+        if (place == null || k.isEmpty) return;
+        _places[k] = place;
+      });
     }
   }
 

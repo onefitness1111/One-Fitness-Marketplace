@@ -114,6 +114,7 @@ class LiveLogOutbox {
 
   static Future<void> flush() async {
     if (_flushing) return;
+    if (!SupabaseService.isReady) return;
     final me = SupabaseService.currentUser?.id;
     if (me == null) return;
     _flushing = true;
@@ -220,7 +221,10 @@ class LiveLogController {
   Timer? _poll;
   bool _disposed = false;
 
-  String get _me => SupabaseService.currentUser?.id ?? "";
+  String get _me {
+    if (!SupabaseService.isReady) return "";
+    return SupabaseService.currentUser?.id ?? "";
+  }
 
   static String key(String exercise, int setNum) => "${exercise}__$setNum";
 

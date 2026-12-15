@@ -81,6 +81,7 @@ class SessionLoggerView extends StatefulWidget {
     this.initialProgramId,
     this.liveSync = true,
     this.sessionId = "",
+    this.sessionPlaceKey,
     this.logStore,
     this.onEnded,
     this.offerBoxingTimer = false,
@@ -126,7 +127,17 @@ class SessionLoggerView extends StatefulWidget {
 
   /// The running session. Logged values are stored under this plus the
   /// client and the exercise, so two clients never share a box.
+  ///
+  /// Callers keep this the same for the life of the session. Changing it
+  /// rebuilds the set grid and the typed numbers land under a new key.
   final String sessionId;
+
+  /// When set, this live session remembers the open day and exercise.
+  /// A rebuild opens that workout again. No key means a fresh open, which
+  /// still starts on the split picker at the first exercise. Ending the
+  /// session drops the saved place; this widget does not do that itself.
+  final String? sessionPlaceKey;
+
   final LiveLogStore? logStore;
 
   LiveLogStore get _store => logStore ?? LiveLogStore.instance;
@@ -191,7 +202,7 @@ class SessionLoggerView extends StatefulWidget {
   State<SessionLoggerView> createState() => _SessionLoggerViewState();
 }
 
-class _SessionLoggerViewState extends State<SessionLoggerView> {
+class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindingObserver {
   String? _selectedProgId;
   String? _dayId;
   bool _sessionStarted = false;
@@ -236,7 +247,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedProgId = widget.initialProgramId;
+    _captureSavedPlace();
     if (widget.liveSync && widget.client.id.isNotEmpty) {
       LiveActivity.revision.addListener(_onLiveRevision);
       _refreshLiveDays();
@@ -251,13 +264,85 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       });
     }
     unawaited(_loadViewPref());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _offerSingleBoxingDay());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _offerSingleBoxingDay();
+      unawaited(_restorePlaceIfNeeded());
+    });
+  }
+
+  /// A place already in memory is applied before the first frame, so the
+  /// split picker does not flash for a workout that is already underway.
+  void _captureSavedPlace() {
+    final key = widget.sessionPlaceKey;
+    if (key == null || key.isEmpty || widget.initialDayId != null) return;
+    final place = widget._store.sessionPlace(key);
+    if (place != null && place.started && (place.dayId ?? "").isNotEmpty) {
+      _applyPlaceFields(place);
+    }
+  }
+
+  Future<void> _restorePlaceIfNeeded() async {
+    final key = widget.sessionPlaceKey;
+    if (key == null || key.isEmpty || !mounted || widget.initialDayId != null) return;
+    if (_sessionStarted && _dayId != null) {
+      _finishResume();
+      return;
+    }
+    await widget._store.ensureLoaded();
+    if (!mounted || _sessionStarted) return;
+    final place = widget._store.sessionPlace(key);
+    if (place == null || !place.started || (place.dayId ?? "").isEmpty) return;
+    setState(() => _applyPlaceFields(place));
+    _finishResume();
+  }
+
+  void _applyPlaceFields(LiveSessionPlace place) {
+    if (place.programId != null && place.programId!.isNotEmpty) {
+      _selectedProgId = place.programId;
+    }
+    _dayId = place.dayId;
+    _sessionStarted = true;
+    _focusIndex = place.exerciseIndex < 0 ? 0 : place.exerciseIndex;
+    _openedAt ??= DateTime.now();
+    if (place.dayId != null && place.dayId!.isNotEmpty) _liveDays = {place.dayId!};
+  }
+
+  /// Seeds drafts and the live channel for a workout that was already open.
+  /// Does not clear typed sets and does not start the day over at exercise 1.
+  void _finishResume() {
+    if (!_sessionStarted || _dayId == null || _dayId!.isEmpty) return;
+    _seedDraftsFromStore();
+    final prog = _currentProgram();
+    if (prog != null && _live == null) _attachLive(prog, _dayId!);
+    // The first set still marks the day live when that has not happened yet.
+    _pendingLiveDayId ??= _dayId;
+    if (mounted) setState(() {});
+  }
+
+  void _writePlace() {
+    final key = widget.sessionPlaceKey;
+    if (key == null || key.isEmpty) return;
+    widget._store.rememberSessionPlace(
+      key: key,
+      clientId: widget.client.id,
+      programId: _selectedProgId ?? _currentProgram()?.id,
+      dayId: _sessionStarted ? _dayId : null,
+      exerciseIndex: _focusIndex,
+      started: _sessionStarted && _dayId != null,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _writePlace();
+    }
   }
 
   /// One boxing day and nothing else: starting the session opens the timer.
   /// A split with other days waits for the coach to choose.
   void _offerSingleBoxingDay() {
-    if (!mounted || !widget.offerBoxingTimer || !widget.autoOpenBoxingTimer || _timerOffered || widget.initialDayId != null) {
+    if (!mounted || !widget.offerBoxingTimer || !widget.autoOpenBoxingTimer || _timerOffered || widget.initialDayId != null || _sessionStarted) {
       return;
     }
     final programs = programsForCoachSession(widget.client);
@@ -353,6 +438,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _saved = true;
       _sessionStarted = false;
     });
+    _writePlace();
   }
 
   Future<void> _openSingleTimer(ProgramDay day, SavedProgram prog) async {
@@ -395,10 +481,12 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _saved = true;
       _sessionStarted = false;
     });
+    _writePlace();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _placeScroll.dispose();
     _rationales.dispose();
     _live?.dispose();
@@ -618,17 +706,19 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
         _sessionStarted = false;
         _focusIndex = 0;
       });
+      _writePlace();
       _scrollPlaceToTop();
     }
   }
 
   /// Which exercise the one-at-a-time view is showing.
   ///
-  /// This stays put only while this logger stays on screen, so a coach can
-  /// flip to another client during a live session and come back to the same
-  /// exercise and scroll position. Opening a program, a day, or a workout
-  /// starts at the first exercise, at the top. Paging while viewing or
-  /// editing is not saved for the next open.
+  /// This stays put while this logger stays on screen, so a coach can flip
+  /// to another client — or another live session — and come back to the
+  /// same exercise and scroll position. A fresh open of a program still
+  /// starts at the first exercise. A live session that passes
+  /// [SessionLoggerView.sessionPlaceKey] also writes the day and this index
+  /// so a rebuild of the dashboard opens the same workout.
   int _focusIndex = 0;
 
   /// Owned by this logger, not the route's primary controller, so a scroll
@@ -722,9 +812,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
     _pendingLiveDayId = null;
     if (prog != null) {
       _attachLive(prog, dayId);
-      if (!announce) return;
-      _pendingLiveDayId = dayId;
+      if (announce) _pendingLiveDayId = dayId;
     }
+    _writePlace();
   }
 
   /// Marks the open day live (and coach-led when staff log it). Runs once,
@@ -732,6 +822,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
   void _markLiveOnFirstSet() {
     final dayId = _pendingLiveDayId;
     if (dayId == null || dayId != _dayId) return;
+    // Keep the pending day when the client is not up yet, so the next set
+    // can still mark it live. Reading the user before that throws.
+    if (!SupabaseService.isReady) return;
     _pendingLiveDayId = null;
     final prog = _currentProgram();
     if (prog == null || !widget.liveSync || widget.client.id.isEmpty) return;
@@ -804,6 +897,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _coachLedDayId = null;
       if (choice == "end") _sessionStarted = false;
     });
+    _writePlace();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text("Workout ended.")),
     );
@@ -1060,6 +1154,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
       _swaps.clear();
       _swapFrom.clear();
     });
+    _writePlace();
   }
 
   @override
@@ -1180,6 +1275,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                           _sessionData.clear();
                           _focusIndex = 0;
                         });
+                        _writePlace();
                         _scrollPlaceToTop();
                       },
                     );
@@ -1502,6 +1598,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                       _focusIndex = 0;
                                     });
                                     _attachLive(prog, d.id);
+                                    _writePlace();
                                     _scrollPlaceToTop();
                                   },
                                 );
@@ -1684,6 +1781,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                         ? null
                                         : () {
                                             setState(() => _focusIndex = index - 1);
+                                            _writePlace();
                                             _scrollPlaceToTop();
                                           },
                                     child: const FittedBox(
@@ -1707,6 +1805,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> {
                                         ? null
                                         : () {
                                             setState(() => _focusIndex = index + 1);
+                                            _writePlace();
                                             _scrollPlaceToTop();
                                           },
                                     child: const FittedBox(

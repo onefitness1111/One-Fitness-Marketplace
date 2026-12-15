@@ -52,6 +52,49 @@ import "../../../core/widgets/session_timer.dart";
 import "../shell/trainer_shell_state.dart";
 import "../../../core/utils/chat_channels.dart";
 
+/// One live session the coach has opened on this dashboard.
+///
+/// The workout screen for each of these stays mounted while the coach
+/// switches pills. [logSessionId] is chosen once: typed sets stay under it,
+/// so the server row arriving later cannot move them to a new id.
+class _HeldLiveSession {
+  _HeldLiveSession({
+    required this.date,
+    required this.slot,
+    required this.trainerId,
+    required this.logSessionId,
+    this.run,
+  });
+
+  final String date;
+  final int slot;
+  final String trainerId;
+  final String logSessionId;
+  String? clientId;
+  final Set<String> openedClientIds = {};
+  bool boxingTimerUsed = false;
+  LiveSession? run;
+  List<String> runClientIds = const [];
+  bool attaching = false;
+
+  String get placePrefix => "$date|$slot|$trainerId|";
+}
+
+String _liveLogSessionId({
+  required String date,
+  required int slot,
+  required String trainerId,
+}) =>
+    "$date|$slot|$trainerId";
+
+String _livePlaceKey({
+  required String date,
+  required int slot,
+  required String trainerId,
+  required String clientId,
+}) =>
+    "$date|$slot|$trainerId|$clientId";
+
 /// Mirrors TrainerHome.jsx — the coach/owner dashboard: greeting header,
 /// owner-only stat row, a collapsible Needs Attention section (each group
 /// still opens on its own), a collapsible day calendar, and that day's
@@ -72,23 +115,14 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   late String _viewDate = isoToday();
   bool _calendarOpen = false;
   final Map<String, String> _feeNotes = {};
-  int? _sessionSlot;
-  String? _sessionClientId;
 
-  /// Clients whose logger has been opened in this session; their drafts are
-  /// kept alive while the coach flips between them.
-  final Set<String> _openedClientIds = {};
+  /// Every live session opened from this dashboard, in the order they were
+  /// opened. Switching pills changes [_activeHeld] only. The panes stay
+  /// mounted, so each workout keeps its screen.
+  final List<_HeldLiveSession> _held = [];
 
-  /// A boxing timer already opened in this visit. Switching clients does not
-  /// pop a second clock on its own.
-  bool _boxingTimerUsed = false;
-
-  /// The row in `session_runs` this screen started, if any. Its existence
-  /// is what switches Beep Your Coach on for the clients booked into this
-  /// slot — before this, "Start Session" never left the device.
-  LiveSession? _run;
-  List<String> _runClientIds = const [];
-  bool _startingRun = false;
+  /// Which held session is on screen. Null means the dashboard itself.
+  int? _activeHeld;
 
   Future<void> _loadFeeNotes() async {
     // Widget tests mount this screen with no Supabase client. The real shell
@@ -110,53 +144,101 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     setState(() => _feeNotes[bookingId] = note);
   }
 
+  int _indexOfSession(String date, int slot, String trainerId) {
+    for (var i = 0; i < _held.length; i++) {
+      final held = _held[i];
+      if (held.date == date && held.slot == slot && held.trainerId == trainerId) return i;
+    }
+    return -1;
+  }
+
+  void _showHeld(int index) {
+    if (index < 0 || index >= _held.length) return;
+    final held = _held[index];
+    setState(() {
+      _activeHeld = index;
+      _viewDate = held.date;
+    });
+    LiveLogStore.instance.rememberPlace(slot: held.slot, clientId: held.clientId);
+  }
+
   /// Starting a session the coach is already running returns the existing
   /// row rather than a second one, so backing out of this screen and
   /// coming back doesn't split the beeps in two.
+  ///
+  /// Opening a session that is already on screen only brings it forward.
+  /// It does not rebuild that workout.
   Future<void> _beginRun(int slot, List<Booking> group) async {
-    if (_startingRun) return;
     final trainerId = ref.read(trainerAuthProvider);
     final first = group.isEmpty ? null : group.first;
     final coachId = first?.trainerId ?? trainerId ?? "";
+    final date = _viewDate;
+    final existing = _indexOfSession(date, slot, coachId);
+    if (existing >= 0) {
+      _showHeld(existing);
+      if (_held[existing].run == null) unawaited(_attachRun(_held[existing], group));
+      return;
+    }
     final live = ref
         .read(liveSessionsProvider)
         .where((r) => r.isLive && r.trainerId == coachId);
-    final rejoining = live.any((r) => r.date == _viewDate && r.slotMin == slot);
+    final rejoining = live.any((r) => r.date == date && r.slotMin == slot);
     if (startingAnotherLiveSessionIsBlocked(liveCount: live.length, alreadyLive: rejoining)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(kLiveSessionCapMessage)),
       );
       return;
     }
+    final known = live.where((r) => r.date == date && r.slotMin == slot);
+    final run = known.isEmpty ? null : known.first;
+    final logId = _liveLogSessionId(date: date, slot: slot, trainerId: coachId);
+    if (run != null) {
+      LiveLogStore.instance.adoptSession(from: run.id, to: logId);
+    }
+    final held = _HeldLiveSession(
+      date: date,
+      slot: slot,
+      trainerId: coachId,
+      logSessionId: logId,
+      run: run,
+    );
     setState(() {
-      _startingRun = true;
-      if (_sessionSlot != slot) {
-        _openedClientIds.clear();
-        _boxingTimerUsed = false;
-      }
-      _sessionSlot = slot;
-      _sessionClientId = null;
+      _held.add(held);
+      _activeHeld = _held.length - 1;
     });
+    LiveLogStore.instance.rememberPlace(slot: slot);
+    await _attachRun(held, group);
+  }
+
+  /// The server row for the clock and for Beep Your Coach.
+  ///
+  /// The workout's log id is already fixed. This does not change it, so
+  /// sets typed before the row arrives stay on the same key.
+  Future<void> _attachRun(_HeldLiveSession held, List<Booking> group) async {
+    if (held.attaching) return;
+    held.attaching = true;
     try {
-      _runClientIds = [for (final b in group) b.clientId];
+      held.runClientIds = [for (final b in group) b.clientId];
       if (ref.read(trainerAuthProvider) != "owner") {
-        await Future.wait(_runClientIds.map((id) => ensureFullClientRecord(ref, id)));
+        await Future.wait(held.runClientIds.map((id) => ensureFullClientRecord(ref, id)));
       }
       if (!mounted) return;
       final run = await SupabaseService.startSessionRun(
         // The booking's coach, not the signed-in id: an owner's id is the
         // literal "owner", which is not a valid trainer_id.
-        trainerId: first?.trainerId ?? trainerId ?? "",
-        date: _viewDate,
-        slotMin: slot,
-        sessionType: first?.sessionType ?? "semi-private",
-        durationMin: first?.durationMin ?? 60,
-        location: first?.locationName,
+        trainerId: held.trainerId,
+        date: held.date,
+        slotMin: held.slot,
+        sessionType: group.isEmpty ? "semi-private" : group.first.sessionType,
+        durationMin: group.isEmpty ? 60 : group.first.durationMin,
+        location: group.isEmpty ? null : group.first.locationName,
       );
       if (!mounted) return;
-      LiveLogStore.instance.rememberPlace(slot: slot);
-      setState(() => _run = run);
-      if (run != null) ref.read(liveSessionsProvider.notifier).apply(run);
+      if (run != null) {
+        LiveLogStore.instance.adoptSession(from: run.id, to: held.logSessionId);
+        setState(() => held.run = run);
+        ref.read(liveSessionsProvider.notifier).apply(run);
+      }
     } catch (e) {
       // The coach can still log the session; only Beep Your Coach is lost,
       // so this says what was lost rather than blocking the session.
@@ -171,7 +253,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _startingRun = false);
+      held.attaching = false;
     }
   }
 
@@ -181,9 +263,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   ///
   /// The screen stays open: the coach may still be saving the last sets,
   /// and yanking them out of the logging grid at the stroke of the hour
-  /// would lose work. Only the clock and Beep Your Coach stop.
-  Future<void> _autoEndRun() async {
-    await _endRun();
+  /// would lose work. Only the clock and Beep Your Coach stop. The workout
+  /// place stays, so the exercise they were on is still there.
+  Future<void> _autoEndRun(_HeldLiveSession held) async {
+    await _stopRun(held);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -196,17 +279,14 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     );
   }
 
-  /// Ending the session is what turns Beep Your Coach off for everyone in
-  /// it, so it happens whenever the coach leaves this screen.
-  Future<void> _endRun() async {
-    final run = _run;
-    _run = null;
+  /// Stops the clock and Beep Your Coach for [held]. The workout screen
+  /// stays until the coach ends the session on purpose.
+  Future<void> _stopRun(_HeldLiveSession held) async {
+    final run = held.run;
+    held.run = null;
     if (run == null) return;
-    // The clock and Beep Your Coach stop. The workout log stays open, so
-    // the coach can still type sets. The "Live now" marker does not: no
-    // day stays joinable after End or after the clock runs out.
-    final clients = _runClientIds;
-    _runClientIds = const [];
+    final clients = held.runClientIds;
+    held.runClientIds = const [];
     try {
       await SupabaseService.endSessionRun(run.id);
       ref.read(liveSessionsProvider.notifier).remove(run.id);
@@ -218,6 +298,34 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       await LiveActivity.closeAllDays(clientId);
     }
     LiveActivity.changed();
+    if (mounted) setState(() {});
+  }
+
+  /// The coach ended this session. Its workout screen and saved place go
+  /// with it. Any other open session stays where it was.
+  Future<void> _endHeld(_HeldLiveSession held) async {
+    await _stopRun(held);
+    LiveLogStore.instance.dropSessionPlaces(prefix: held.placePrefix);
+    if (!mounted) return;
+    setState(() {
+      final index = _held.indexOf(held);
+      if (index >= 0) _held.removeAt(index);
+      if (_held.isEmpty) {
+        _activeHeld = null;
+        LiveLogStore.instance.rememberPlace(clear: true);
+      } else {
+        final next = index.clamp(0, _held.length - 1);
+        _activeHeld = next;
+        LiveLogStore.instance.rememberPlace(slot: _held[next].slot, clientId: _held[next].clientId);
+      }
+    });
+  }
+
+  void _leaveSessionScreen() {
+    // Back leaves the dashboard. The sessions keep running, and each
+    // workout place stays, so rejoining opens the same screen.
+    LiveLogStore.instance.rememberPlace(clear: true);
+    setState(() => _activeHeld = null);
   }
 
   @override
@@ -225,9 +333,31 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     super.initState();
     final saved = LiveLogStore.instance;
     if (saved.openSlot != null) {
-      _sessionSlot = saved.openSlot;
-      _sessionClientId = saved.openClientId;
-      if (saved.openClientId != null) _openedClientIds.add(saved.openClientId!);
+      final date = isoToday();
+      final slot = saved.openSlot!;
+      final auth = ref.read(trainerAuthProvider);
+      final matches = ref.read(allBookingsProvider).where((b) => b.date == date && b.slot == slot);
+      final trainerId = matches.isEmpty ? (auth ?? "") : matches.first.trainerId;
+      final live = ref.read(liveSessionsProvider).where(
+            (r) => r.isLive && r.date == date && r.slotMin == slot && (trainerId.isEmpty || r.trainerId == trainerId),
+          );
+      final run = live.isEmpty ? null : live.first;
+      final coachId = run?.trainerId ?? trainerId;
+      final logId = _liveLogSessionId(date: date, slot: slot, trainerId: coachId);
+      if (run != null) LiveLogStore.instance.adoptSession(from: run.id, to: logId);
+      final held = _HeldLiveSession(
+        date: date,
+        slot: slot,
+        trainerId: coachId,
+        logSessionId: logId,
+        run: run,
+      );
+      if (saved.openClientId != null) {
+        held.clientId = saved.openClientId;
+        held.openedClientIds.add(saved.openClientId!);
+      }
+      _held.add(held);
+      _activeHeld = 0;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances());
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadFeeNotes());
@@ -342,16 +472,48 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     }
     final slots = byTime.keys.toList()..sort();
 
-    if (_sessionSlot != null) {
-      final slot = _sessionSlot!;
-      final group = byTime[slot] ?? const <Booking>[];
+    if (_activeHeld != null && _held.isNotEmpty) {
+      final activeIndex = _activeHeld!.clamp(0, _held.length - 1);
+      final authorName = isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach");
+      final authorRole = isOwner ? "owner" : "coach";
+
+      List<Booking> groupFor(_HeldLiveSession held) {
+        final visible = bookings
+            .where(
+              (b) =>
+                  b.date == held.date &&
+                  b.slot == held.slot &&
+                  (isOwner || b.trainerId == trainerAuth),
+            )
+            .toList();
+        final mine = visible.where((b) => b.trainerId == held.trainerId).toList();
+        return mine.isNotEmpty ? mine : visible;
+      }
+
+      void openLive(LiveSession run) {
+        final index = _indexOfSession(run.date, run.slotMin, run.trainerId);
+        if (index >= 0) {
+          _showHeld(index);
+          return;
+        }
+        _viewDate = run.date;
+        final next = bookings
+            .where((b) => b.date == run.date && b.slot == run.slotMin && b.trainerId == run.trainerId)
+            .toList();
+        unawaited(_beginRun(run.slotMin, next));
+      }
+
+      Widget pageFor(_HeldLiveSession held) {
+      final slot = held.slot;
+      final group = groupFor(held);
       final loggable = group.where((b) {
         final attendee = resolveAttendee(b.clientId, roster, trainers);
         return !attendee.isStaff && roster.any((c) => c.id == b.clientId);
       }).toList();
-      final activeClientId =
-          _sessionClientId ??
-          (loggable.length == 1 ? loggable.first.clientId : null);
+      if (held.clientId == null && loggable.length == 1) {
+        held.clientId = loggable.first.clientId;
+      }
+      final activeClientId = held.clientId ?? (loggable.length == 1 ? loggable.first.clientId : null);
 
       // Leaving the screen is not ending the session. A coach steps out to
       // check the schedule or another client constantly; ending the run on
@@ -359,15 +521,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       // dashboard offered "Start Session" again as though nothing had
       // happened, and Beep Your Coach switched off under the clients still
       // training. Eleven separate runs were recorded for one slot that way.
-      void closeSession() {
-        LiveLogStore.instance.rememberPlace(clear: true);
-        setState(() {
-          _sessionSlot = null;
-          _sessionClientId = null;
-          _openedClientIds.clear();
-          _boxingTimerUsed = false;
-        });
-      }
+      void closeSession() => _leaveSessionScreen();
 
       // Ending it is its own, deliberate act — and it asks first, because
       // it takes Beep Your Coach away from everyone in the session.
@@ -396,29 +550,8 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           ),
         );
         if (confirmed != true) return;
-        await _endRun();
-        if (mounted) closeSession();
+        await _endHeld(held);
       }
-
-      final coachId = group.isNotEmpty
-          ? group.first.trainerId
-          : (_run?.trainerId ?? trainerAuth ?? "");
-      final mineLive = liveRuns.where((r) => r.isLive && r.trainerId == coachId).toList()
-        ..sort((a, b) => a.date == b.date ? a.slotMin.compareTo(b.slotMin) : a.date.compareTo(b.date));
-      void openLive(LiveSession run) {
-        if (run.date == _viewDate && run.slotMin == slot) return;
-        _viewDate = run.date;
-        final next = bookings
-            .where((b) => b.date == run.date && b.slot == run.slotMin && b.trainerId == run.trainerId)
-            .toList();
-        unawaited(_beginRun(run.slotMin, next));
-      }
-
-      final switcher = _LiveSessionSwitcher(
-        runs: mineLive,
-        activeId: _run?.id,
-        onSelect: openLive,
-      );
 
       Widget sessionContent;
       if (loggable.isEmpty) {
@@ -427,7 +560,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              switcher,
               BackBar(onBack: closeSession, title: "Start Session"),
               const SizedBox(height: 10),
               const HintBox(text: "No loggable clients in this session."),
@@ -441,7 +573,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              switcher,
               BackBar(onBack: closeSession, title: "Session"),
               const SizedBox(height: 4),
               Row(
@@ -450,9 +581,9 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                     fmtSlot(slot),
                     style: TextStyle(fontSize: 12, color: AppColors.mute),
                   ),
-                  if (_run != null) ...[
+                  if (held.run != null) ...[
                     const SizedBox(width: 10),
-                    SessionTimer(run: _run!, onRanOut: _autoEndRun),
+                    SessionTimer(run: held.run!, onRanOut: () => _autoEndRun(held)),
                     const Spacer(),
                     TextButton(
                       onPressed: endSession,
@@ -473,7 +604,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 return AppCard(
                   onTap: () {
                     LiveLogStore.instance.rememberPlace(clientId: b.clientId, slot: slot);
-                    setState(() => _sessionClientId = b.clientId);
+                    setState(() => held.clientId = b.clientId);
                   },
                   child: Row(
                     children: [
@@ -507,10 +638,6 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-              child: switcher,
-            ),
-            Padding(
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
               child: Row(
                 children: [
@@ -524,8 +651,8 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                   // the coach actually started it rather than from when this
                   // screen was built — so moving between clients in a
                   // semi-private session doesn't look like a restart.
-                  if (_run != null) ...[
-                    SessionTimer(run: _run!, compact: true, onRanOut: _autoEndRun),
+                  if (held.run != null) ...[
+                    SessionTimer(run: held.run!, compact: true, onRanOut: () => _autoEndRun(held)),
                     const SizedBox(width: 6),
                     TextButton(
                       onPressed: endSession,
@@ -564,7 +691,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                             ? null
                             : () {
                                 LiveLogStore.instance.rememberPlace(clientId: b.clientId, slot: slot);
-                                setState(() => _sessionClientId = b.clientId);
+                                setState(() => held.clientId = b.clientId);
                               },
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
@@ -607,17 +734,15 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                       ),
                     )
                   : () {
-                      // One logger per client the coach has opened, all kept
-                      // alive in an IndexedStack. Each has its own State (keyed
-                      // by client, so sets typed for one never land on another),
-                      // and flipping back to someone finds their exercise, scroll
-                      // position, and draft exactly as they were left. The key
-                      // does not include the run id: the run row arriving must
-                      // not rebuild the logger and drop that place. A new open,
-                      // after this screen is left, builds a new logger at
-                      // exercise 1. The page is not read back from storage.
-                      _openedClientIds.add(activeClientId);
-                      final ids = _openedClientIds
+                      // One logger per client the coach has opened in THIS session,
+                      // kept alive in an IndexedStack. The sessions themselves
+                      // sit in a second stack, so switching time pills does not
+                      // throw this one away. The key does not include the run
+                      // id: the server row arriving must not rebuild the logger.
+                      // The day and exercise are also written per session, so a
+                      // rebuild still opens the workout instead of the picker.
+                      held.openedClientIds.add(activeClientId);
+                      final ids = held.openedClientIds
                           .where((id) => clientRecords[id] != null)
                           .toList();
                       final seats = [
@@ -634,24 +759,30 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                         children: [
                           for (final id in ids)
                             SessionLoggerView(
-                              key: ValueKey("live|$slot|$id"),
+                              key: ValueKey("live|${held.placePrefix}$id"),
                               client: clientRecords[id]!,
                               loggedBy: "coach",
-                              loggedByName: isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach"),
-                              sessionId: _run?.id ?? "${_viewDate}|$slot|${group.isEmpty ? (trainerAuth ?? "") : group.first.trainerId}",
-                              authorName: isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach"),
-                              authorRole: isOwner ? "owner" : "coach",
+                              loggedByName: authorName,
+                              sessionId: held.logSessionId,
+                              sessionPlaceKey: _livePlaceKey(
+                                date: held.date,
+                                slot: held.slot,
+                                trainerId: held.trainerId,
+                                clientId: id,
+                              ),
+                              authorName: authorName,
+                              authorRole: authorRole,
                               emptyProgramText:
                                   "This client doesn't have an active workout program yet.",
                               onSave: (entry) => _saveCoachSession(id, entry),
                               onSaveClientLog: _saveCoachSession,
                               onAdoptSwap: (copy) => _adoptClientSwap(id, copy),
-                              offerBoxingTimer: _viewDate == isoToday(),
+                              offerBoxingTimer: held.date == isoToday(),
                               sessionSeats: seats,
-                              autoOpenBoxingTimer: !_boxingTimerUsed,
+                              autoOpenBoxingTimer: !held.boxingTimerUsed,
                               onBoxingTimerStarted: () {
-                                if (_boxingTimerUsed) return;
-                                setState(() => _boxingTimerUsed = true);
+                                if (held.boxingTimerUsed) return;
+                                setState(() => held.boxingTimerUsed = true);
                               },
                             ),
                         ],
@@ -665,21 +796,59 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       // Beeps are overlaid on the session screen rather than pushed as a
       // route: the coach is mid-set with someone else, and an alert that
       // took over the screen would be worse than the problem it reports.
-      final sessionPage = LocalBackScope(
-        isOpen: true,
-        onBack: closeSession,
-        child: activeClientId != null && loggable.length > 1
-            ? LocalBackScope(
-                isOpen: true,
-                onBack: () => setState(() => _sessionClientId = null),
-                child: sessionContent,
-              )
-            : sessionContent,
+      final onClientList = activeClientId != null && loggable.length > 1;
+      return LocalBackScope(
+        isOpen: identical(held, _held[activeIndex]) && onClientList,
+        onBack: () => setState(() => held.clientId = null),
+        child: sessionContent,
       );
-      if (!kBeepYourCoachEnabled) return sessionPage;
+      }
+
+      final activeHeld = _held[activeIndex];
+      final activeCoach = activeHeld.trainerId.isNotEmpty
+          ? activeHeld.trainerId
+          : (trainerAuth ?? "");
+      final activeLive = liveRuns.where((r) => r.isLive && r.trainerId == activeCoach).toList()
+        ..sort((a, b) => a.date == b.date ? a.slotMin.compareTo(b.slotMin) : a.date.compareTo(b.date));
+      final activeMatch = activeLive.where((r) => r.date == activeHeld.date && r.slotMin == activeHeld.slot);
+      final sessionStack = LocalBackScope(
+        isOpen: true,
+        onBack: _leaveSessionScreen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // One header for every open session. Putting it inside each
+            // page made the workout taller and shorter as the coach
+            // switched, which moved the scroll position.
+            if (activeLive.length >= 2)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                child: _LiveSessionSwitcher(
+                  runs: activeLive,
+                  activeId: activeHeld.run?.id ?? (activeMatch.isEmpty ? null : activeMatch.first.id),
+                  onSelect: openLive,
+                ),
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: activeIndex,
+                sizing: StackFit.expand,
+                children: [
+                  for (final held in _held)
+                    KeyedSubtree(
+                      key: ValueKey("held|${held.logSessionId}"),
+                      child: pageFor(held),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (!kBeepYourCoachEnabled) return sessionStack;
       return CoachBeepAlerts(
         trainerId: trainerAuth ?? "",
-        child: sessionPage,
+        child: sessionStack,
       );
     }
 

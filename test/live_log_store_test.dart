@@ -195,5 +195,81 @@ void main() {
     expect(ui.containsKey("exercise"), isFalse, reason: "the next open must not resume an exercise page");
     expect(ui["clientId"], "a");
     expect(ui["slot"], 540);
+    expect(ui.containsKey("sessions"), isFalse);
+  });
+
+  test("each live session keeps its own day and exercise, and ending drops it", () async {
+    String? saved;
+    final store = LiveLogStore(
+      persist: (encoded) async => saved = encoded,
+      loadRaw: () async => null,
+    );
+    store.rememberSessionPlace(
+      key: "2026-12-15|480|coach|alex",
+      clientId: "alex",
+      programId: "prog-alex",
+      dayId: "upper",
+      exerciseIndex: 1,
+      started: true,
+    );
+    store.rememberSessionPlace(
+      key: "2026-12-15|1200|coach|blair",
+      clientId: "blair",
+      programId: "prog-blair",
+      dayId: "lower",
+      exerciseIndex: 0,
+      started: false,
+    );
+    await store.flush();
+    final again = LiveLogStore(
+      persist: (encoded) async {},
+      loadRaw: () async => saved,
+    );
+    await again.ensureLoaded();
+    final alex = again.sessionPlace("2026-12-15|480|coach|alex");
+    expect(alex?.started, isTrue);
+    expect(alex?.dayId, "upper");
+    expect(alex?.exerciseIndex, 1);
+    expect(again.sessionPlace("2026-12-15|1200|coach|blair")?.started, isFalse);
+    final ui = (jsonDecode(saved!) as Map)["ui"] as Map;
+    expect(ui.containsKey("exercise"), isFalse);
+
+    again.dropSessionPlaces(prefix: "2026-12-15|480|coach|");
+    expect(again.sessionPlace("2026-12-15|480|coach|alex"), isNull);
+    expect(again.sessionPlace("2026-12-15|1200|coach|blair")?.dayId, "lower");
+  });
+
+  test("adopting a session copies sets onto the stable id without a second value", () {
+    final store = LiveLogStore();
+    final older = DateTime.utc(2026, 12, 15, 12);
+    final newer = DateTime.utc(2026, 12, 15, 12, 1);
+    store.remember(
+      sessionId: "run-am",
+      clientId: "alex",
+      exerciseId: "e0",
+      setIndex: 1,
+      field: "weight",
+      raw: "100",
+      at: older,
+    );
+    store.remember(
+      sessionId: "2026-12-15|480|coach",
+      clientId: "alex",
+      exerciseId: "e0",
+      setIndex: 1,
+      field: "weight",
+      raw: "135",
+      at: newer,
+    );
+    store.adoptSession(from: "run-am", to: "2026-12-15|480|coach");
+    expect(
+      store.raw(sessionId: "2026-12-15|480|coach", clientId: "alex", exerciseId: "e0", setIndex: 1, field: "weight"),
+      "135",
+    );
+    store.adoptSession(from: "run-am", to: "2026-12-15|480|other");
+    expect(
+      store.raw(sessionId: "2026-12-15|480|other", clientId: "alex", exerciseId: "e0", setIndex: 1, field: "weight"),
+      "100",
+    );
   });
 }
