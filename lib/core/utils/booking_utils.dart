@@ -479,9 +479,23 @@ BookingCheck? waiverGateCheck({
   required ClientInfo info,
   required ClientRecord record,
   required List<WaiverDoc> waiverDocs,
+  Iterable<WaiverEquivalent> equivalents = const [],
+  bool signaturesKnown = true,
 }) {
   if (info.isStaff) return null; // a coach booking themselves needs no waiver, same as the membership bypass above
-  final outstanding = outstandingWaivers(allDocs: waiverDocs, signatures: record.signatures, clientPlanIds: info.heldPlanIds);
+  if (!signaturesKnown) {
+    return const BookingCheck(
+      ok: false,
+      reason: "waiver-unavailable",
+      msg: "We couldn't load your signed documents just now. Nothing has been marked unsigned. Try again in a moment.",
+    );
+  }
+  final outstanding = outstandingWaivers(
+    allDocs: waiverDocs,
+    signatures: record.signatures,
+    clientPlanIds: info.heldPlanIds,
+    equivalents: equivalents,
+  );
   if (outstanding.isEmpty) return null;
   return BookingCheck(
     ok: false,

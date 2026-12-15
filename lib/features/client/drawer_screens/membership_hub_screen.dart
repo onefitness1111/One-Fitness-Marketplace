@@ -9,6 +9,7 @@ import "../../../core/payments/membership_proration.dart";
 import "../../../core/payments/payment_method_picker.dart";
 import "../../../data/models/coupon.dart";
 import "../../../core/payments/payment_sheet_service.dart";
+import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/domain_labels.dart";
@@ -132,8 +133,10 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     for (final doc in ref.read(waiversProvider)) {
       if (doc.archived || !doc.required) continue;
       if (doc.scope != "plan" || doc.planId != plan.id) continue;
+      if (!PromptData.signaturesKnown) return null;
       final signed = signatures.where((s) => s.docId == doc.id);
-      if (signed.isEmpty || !isCurrentSignature(signed.first, doc)) return doc;
+      final equivalents = ref.read(waiverEquivalentsProvider);
+      if (signed.isEmpty || !signed.any((s) => isCurrentSignature(s, doc, equivalents: equivalents))) return doc;
     }
     return null;
   }

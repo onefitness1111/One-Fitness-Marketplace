@@ -1114,10 +1114,13 @@ Future<void> _openClient({
   // both intakes looked incomplete and that blank snapshot was saved.
   homeRecordF ??= _beginHomeRecordRead(me);
   if (clearSamples) hold.homeLoad.markLoading();
+  // A failed read must throw. An empty list is a client who has not signed,
+  // and the two used to look the same.
   final signaturesF = _timed(
     "waiver-signatures",
     SupabaseService.loadWaiverSignatures(clientId: me),
     <WaiverSignatureRecord>[],
+    fatal: true,
   );
   final clientRows = await clientF;
   final bookingRows = await bookingF;
@@ -1332,13 +1335,48 @@ Future<void> _applyWaiverSignatures(
 ) async {
   try {
     final rows = await signaturesF;
+    if (generation != _loadGeneration) return;
     final docs = [for (final row in rows) row.toSignedDocument()];
     if (docs.isNotEmpty) {
       hold.ownRecord.update((r) => r.mergeSignaturesFrom(docs));
     }
-  } catch (_) {
-  } finally {
-    if (generation == _loadGeneration) PromptData.signaturesLoaded();
+    PromptData.signaturesLoaded();
+  } catch (e) {
+    debugPrint("[bootstrap] waiver signatures: $e");
+    if (generation == _loadGeneration) PromptData.signaturesFailedLoad();
+  }
+}
+
+/// Loads the signed-in client's waiver signatures again. Returns true when
+/// the list is known. A failure leaves whatever was already on screen and
+/// does not mark those documents unsigned.
+Future<bool> retryClientWaiverSignatures(dynamic ref) async {
+  final me = SupabaseService.currentUser?.id;
+  if (me == null) {
+    PromptData.signaturesFailedLoad();
+    return false;
+  }
+  final hold = _Hold.read(ref);
+  try {
+    final rows = await SupabaseService.loadWaiverSignatures(clientId: me);
+    final docs = [for (final row in rows) row.toSignedDocument()];
+    if (docs.isNotEmpty) {
+      hold.ownRecord.update((r) => r.mergeSignaturesFrom(docs));
+    }
+    final ids = [
+      for (final doc in ref.read(waiversProvider) as List<WaiverDoc>) doc.id,
+    ];
+    try {
+      hold.equivalents.setAll(await SupabaseService.loadWaiverEquivalents(ids));
+    } catch (e) {
+      debugPrint("[bootstrap] waiver equivalents: $e");
+    }
+    PromptData.signaturesLoaded();
+    return true;
+  } catch (e) {
+    debugPrint("[bootstrap] waiver signatures: $e");
+    PromptData.signaturesFailedLoad();
+    return false;
   }
 }
 
@@ -1353,11 +1391,21 @@ void _applyWhenReady(
     final settings = SupabaseService.settingsFromJson(row);
     if (settings != null) hold.settings.update((_) => settings);
   }));
-  unawaited(waiverF.then((rows) {
+  unawaited(waiverF.then((rows) async {
     if (generation != _loadGeneration) return;
-    hold.waivers.setAll(SupabaseService.waiversFromRows(rows));
+    final docs = SupabaseService.waiversFromRows(rows);
+    hold.waivers.setAll(docs);
     _sectionInflight[GymSection.waivers] = Future<void>.value();
     PromptData.waiversLoaded();
+    try {
+      final pairs = await SupabaseService.loadWaiverEquivalents([
+        for (final doc in docs) doc.id,
+      ]);
+      if (generation != _loadGeneration) return;
+      hold.equivalents.setAll(pairs);
+    } catch (e) {
+      debugPrint("[bootstrap] waiver equivalents: $e");
+    }
   }).catchError((Object _) {
     if (generation == _loadGeneration) PromptData.waiversLoaded();
   }));
@@ -2360,6 +2408,7 @@ class _Hold {
         bookings = ref.read(allBookingsProvider.notifier),
         plans = ref.read(membershipPlansProvider.notifier),
         waivers = ref.read(waiversProvider.notifier),
+        equivalents = ref.read(waiverEquivalentsProvider.notifier),
         settings = ref.read(platformSettingsProvider.notifier),
         records = ref.read(trainerClientRecordsProvider.notifier),
         role = ref.read(roleProvider.notifier),
@@ -2403,6 +2452,7 @@ class _Hold {
   final AllBookingsNotifier bookings;
   final MembershipPlansNotifier plans;
   final WaiversNotifier waivers;
+  final WaiverEquivalentsNotifier equivalents;
   final PlatformSettingsNotifier settings;
   final TrainerClientRecordsNotifier records;
   final RoleNotifier role;

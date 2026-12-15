@@ -4,6 +4,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/utils/merge_token_utils.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/waiver_doc.dart";
 import "../../../data/providers/client_providers.dart";
@@ -145,6 +146,48 @@ class _ManageWaiversScreenState extends ConsumerState<ManageWaiversScreen> {
             _creating = false;
           }),
           onSave: (w) async {
+            final previous = editingDoc;
+            if (previous != null && previous.body != w.body) {
+              var signed = _signedCount(previous.id);
+              try {
+                final serverCount = await SupabaseService.waiverSignedClientCount(previous.id);
+                if (serverCount > signed) signed = serverCount;
+              } catch (_) {
+                // The roster count still decides when the count can't be read.
+              }
+              if (!context.mounted) return;
+              if (shouldAskToResign(
+                previousBody: previous.body,
+                nextBody: w.body,
+                signedCount: signed,
+              )) {
+                final choice = await showDialog<WaiverResignChoice>(
+                  context: context,
+                  builder: (ctx) => RequireResignDialog(signedCount: signed),
+                );
+                if (!context.mounted || choice == null) return;
+                if (choice == WaiverResignChoice.keepExisting) {
+                  try {
+                    await SupabaseService.recordWaiverEquivalent(
+                      docId: previous.id,
+                      oldHash: documentVersionHash(previous.body),
+                      newHash: documentVersionHash(w.body),
+                    );
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            "Couldn't keep the existing signatures — check your connection and try again.",
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                }
+              }
+            }
             try {
               await SupabaseService.upsertWaiverDoc(w);
             } catch (e) {
@@ -597,6 +640,54 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Whether saving new wording should ask the owner to keep or replace
+/// signatures already on file.
+bool shouldAskToResign({
+  required String previousBody,
+  required String nextBody,
+  required int signedCount,
+}) =>
+    previousBody != nextBody && signedCount > 0;
+
+enum WaiverResignChoice { requireNew, keepExisting }
+
+/// Shown when a document that people have signed gets new wording.
+class RequireResignDialog extends StatelessWidget {
+  const RequireResignDialog({super.key, required this.signedCount});
+
+  final int signedCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final people = signedCount == 1 ? "1 person has" : "$signedCount people have";
+    return AlertDialog(
+      backgroundColor: AppColors.card,
+      title: const Text("Require everyone to sign again?"),
+      content: Text(
+        "$people already signed this document. You can ask everyone to sign the new wording, or keep the signatures already on file.",
+        style: TextStyle(color: AppColors.gold, fontSize: 13, height: 1.45),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          style: TextButton.styleFrom(foregroundColor: AppColors.mute),
+          child: const Text("Cancel"),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, WaiverResignChoice.requireNew),
+          style: TextButton.styleFrom(foregroundColor: AppColors.gold),
+          child: const Text("Require new signatures"),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, WaiverResignChoice.keepExisting),
+          style: TextButton.styleFrom(foregroundColor: AppColors.gold),
+          child: const Text("Keep existing signatures"),
+        ),
+      ],
     );
   }
 }

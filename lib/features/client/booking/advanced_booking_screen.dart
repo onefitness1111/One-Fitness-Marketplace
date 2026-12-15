@@ -4,6 +4,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "package:uuid/uuid.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/theme/app_colors.dart";
@@ -24,6 +25,7 @@ import "../../../data/models/waitlist_entry.dart";
 import "../../../data/models/waiver_doc.dart";
 import "../drawer_screens/waiver_signing_screen.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../../../core/payments/outstanding_balance.dart";
@@ -494,9 +496,23 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
     }
 
     final record = ref.watch(clientRecordProvider);
-    final waiverCheck = waiverGateCheck(info: info, record: record, waiverDocs: ref.watch(waiversProvider));
+    final equivalents = ref.watch(waiverEquivalentsProvider);
+    final waiverCheck = waiverGateCheck(
+      info: info,
+      record: record,
+      waiverDocs: ref.watch(waiversProvider),
+      equivalents: equivalents,
+      signaturesKnown: PromptData.signaturesKnown,
+    );
     if (waiverCheck != null) {
-      final outstanding = outstandingWaivers(allDocs: ref.watch(waiversProvider), signatures: record.signatures, clientPlanIds: info.heldPlanIds);
+      final outstanding = outstandingWaivers(
+        allDocs: ref.watch(waiversProvider),
+        signatures: record.signatures,
+        clientPlanIds: info.heldPlanIds,
+        equivalents: equivalents,
+        signaturesKnown: PromptData.signaturesKnown,
+      );
+      final unavailable = waiverCheck.reason == "waiver-unavailable";
       return Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -507,8 +523,15 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
             HintBox(text: waiverCheck.msg ?? "You need to sign a document before you can book."),
             const SizedBox(height: 10),
             BtnGold(
-              onPressed: outstanding.isEmpty ? widget.onGoSignatures : () => setState(() => _signingDoc = outstanding.first),
-              child: const Text("Sign now"),
+              onPressed: unavailable
+                  ? () async {
+                      await retryClientWaiverSignatures(ref);
+                      if (mounted) setState(() {});
+                    }
+                  : outstanding.isEmpty
+                      ? widget.onGoSignatures
+                      : () => setState(() => _signingDoc = outstanding.first),
+              child: Text(unavailable ? "Try again" : "Sign now"),
             ),
           ],
         ),

@@ -121,18 +121,21 @@ class BookingDeniedScreen extends StatelessWidget {
     required this.onBack,
     required this.onGoMemberships,
     required this.onGoSignatures,
+    this.onRetrySignatures,
   });
 
   final BookingCheck check;
   final VoidCallback onBack;
   final VoidCallback onGoMemberships;
   final VoidCallback onGoSignatures;
+  final VoidCallback? onRetrySignatures;
 
   @override
   Widget build(BuildContext context) {
     final isLimitHit = check.reason == "capacity" || check.reason == "trainer-conflict";
     final isConflict = check.reason == "conflict";
     final needsWaiver = check.reason == "waiver-required";
+    final signaturesUnavailable = check.reason == "waiver-unavailable";
     final title = isConflict
         ? "Session conflict"
         : check.reason == "capacity"
@@ -141,7 +144,9 @@ class BookingDeniedScreen extends StatelessWidget {
                 ? "Not actually available"
                 : needsWaiver
                     ? "Signature needed"
-                    : "Can't book this session";
+                    : signaturesUnavailable
+                        ? "Signed documents didn't load"
+                        : "Can't book this session";
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 50, 18, 18),
@@ -150,7 +155,7 @@ class BookingDeniedScreen extends StatelessWidget {
           Icon(
             isConflict || isLimitHit ? LucideIcons.calendarCheck : LucideIcons.circleSlash,
             size: 36,
-            color: isConflict || isLimitHit ? AppColors.gold : AppColors.warning,
+            color: isConflict || isLimitHit || signaturesUnavailable ? AppColors.gold : AppColors.warning,
           ),
           const SizedBox(height: 16),
           Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800), textAlign: TextAlign.center),
@@ -164,7 +169,13 @@ class BookingDeniedScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 26),
-          if (needsWaiver)
+          if (signaturesUnavailable)
+            BtnGold(
+              onPressed: onRetrySignatures ?? onBack,
+              full: true,
+              child: Text("Try again", style: TextStyle(color: AppColors.onGold)),
+            )
+          else if (needsWaiver)
             BtnGold(
               onPressed: onGoSignatures,
               full: true,
