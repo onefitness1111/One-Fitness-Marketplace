@@ -11,6 +11,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/ai_visibility.dart";
 import "../../../core/utils/notification_triggers.dart";
 import "../../../core/utils/nutrition_helpers.dart";
+import "../../../core/utils/water_liters.dart";
 import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/nutrition_library_entry.dart";
@@ -56,8 +57,8 @@ class NutritionBuilderScreen extends ConsumerStatefulWidget {
 }
 
 class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen> {
-  late MacroTargets _training = widget.existing?.trainingTargets ?? const MacroTargets();
-  late MacroTargets _rest = widget.existing?.restTargets ?? const MacroTargets();
+  late MacroTargets _training = (widget.existing?.trainingTargets ?? const MacroTargets()).withWaterLiters();
+  late MacroTargets _rest = (widget.existing?.restTargets ?? const MacroTargets()).withWaterLiters();
   late DaySplit<Map<String, String>> _mealBudgets = widget.existing?.mealBudgets ?? const DaySplit(training: {}, rest: {});
   late List<NutritionMeal> _breakfast = [...(widget.existing?.breakfast ?? [])];
   late List<NutritionMeal> _lunch = [...(widget.existing?.lunch ?? [])];
@@ -141,8 +142,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
   }
 
   NutritionPlan _buildPlan() => NutritionPlan(
-        trainingTargets: _training,
-        restTargets: _rest,
+        trainingTargets: _training.withWaterLiters(),
+        restTargets: _rest.withWaterLiters(),
         mealBudgets: _mealBudgets,
         breakfast: _breakfast,
         lunch: _lunch,
@@ -203,8 +204,8 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
 
   Future<void> _applyNutritionDraft(NutritionProgramEntry draft) async {
     setState(() {
-      _training = draft.trainingTargets;
-      _rest = draft.restTargets;
+      _training = draft.trainingTargets.withWaterLiters();
+      _rest = draft.restTargets.withWaterLiters();
       _mealBudgets = draft.mealBudgets;
       if (draft.guidelines != null && draft.guidelines!.isNotEmpty) syncControllerText(_guidelines, draft.guidelines!);
       final draftTips = clientProgramTips(draft.tips);
@@ -429,7 +430,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                   Text(
                     hasAnyAiNutrition
                         ? "If this client has updated their Nutrition Intake answers since their targets were last set, draft a fresh set from their current answers. You'll review it here before anything on this page changes."
-                        : "This client's Nutrition Intake is complete but no draft has been created yet. Draft whole-number Training/Rest Day targets, Water, Calorie Budget, and coaching notes from their intake answers — you'll review it here before anything is applied.",
+                        : "This client's Nutrition Intake is complete but no draft has been created yet. Draft Training and Rest Day targets, water in liters, a calorie budget, and coaching notes from their intake answers — you'll review it here before anything is applied.",
                     style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.5),
                   ),
                   const SizedBox(height: 10),
@@ -467,11 +468,11 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                   const Text("Calorie and macro targets are ready", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   const SizedBox(height: 6),
                   Text(
-                    "Training: ${p.trainingTargets.calories ?? "—"} kcal · ${p.trainingTargets.protein ?? "—"}/${p.trainingTargets.carbs ?? "—"}/${p.trainingTargets.fats ?? "—"}% P/C/F",
+                    "Training: ${p.trainingTargets.calories ?? "—"} kcal · ${p.trainingTargets.protein ?? "—"}/${p.trainingTargets.carbs ?? "—"}/${p.trainingTargets.fats ?? "—"}% P/C/F · Water ${formatWaterTarget(p.trainingTargets.water)}",
                     style: TextStyle(fontSize: 12, color: AppColors.mute),
                   ),
                   Text(
-                    "Rest: ${p.restTargets.calories ?? "—"} kcal · ${p.restTargets.protein ?? "—"}/${p.restTargets.carbs ?? "—"}/${p.restTargets.fats ?? "—"}% P/C/F",
+                    "Rest: ${p.restTargets.calories ?? "—"} kcal · ${p.restTargets.protein ?? "—"}/${p.restTargets.carbs ?? "—"}/${p.restTargets.fats ?? "—"}% P/C/F · Water ${formatWaterTarget(p.restTargets.water)}",
                     style: TextStyle(fontSize: 12, color: AppColors.mute),
                   ),
                   if (p.mealBudgets.training.isNotEmpty)
@@ -488,7 +489,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                       child: Text('"${p.guidelines}"', style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
                     ),
                   const SizedBox(height: 8),
-                  const HintBox(text: "Applying fills in the Training/Rest Day Targets, Water, Calorie Budget, and Guidelines & Notes below with this draft — your meals and grocery list are untouched. Review it first if you'd like to adjust anything."),
+                  const HintBox(text: "Applying fills in the Training/Rest Day Targets, water in liters, Calorie Budget, and Guidelines & Notes below with this draft — your meals and grocery list are untouched. Review it first if you'd like to adjust anything."),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -797,7 +798,7 @@ class _TargetsCard extends StatelessWidget {
             children: [
               Expanded(child: MiniField(label: "Fat % (%)", value: targets.fats ?? "", onChange: (v) => onChange(MacroTargets(calories: targets.calories, protein: targets.protein, carbs: targets.carbs, fats: v, water: targets.water)))),
               const SizedBox(width: 6),
-              Expanded(child: MiniField(kind: FieldKind.measure, label: "Water", value: targets.water ?? "", onChange: (v) => onChange(MacroTargets(calories: targets.calories, protein: targets.protein, carbs: targets.carbs, fats: targets.fats, water: v)))),
+              Expanded(child: MiniField(kind: FieldKind.decimal, label: "Water (L)", value: targets.water ?? "", onChange: (v) => onChange(MacroTargets(calories: targets.calories, protein: targets.protein, carbs: targets.carbs, fats: targets.fats, water: v)))),
               const SizedBox(width: 6),
               const Expanded(child: SizedBox()),
             ],

@@ -4349,8 +4349,8 @@ class SupabaseService {
         .toList(),
   });
 
-  /// Drafts (or, with forceRegenerate, redrafts) whole-number Training/Rest
-  /// Day calorie & macro targets, water, a per-meal calorie budget split,
+  /// Drafts (or, with forceRegenerate, redrafts) Training/Rest Day calorie
+  /// and macro targets, water in liters, a per-meal calorie budget split,
   /// and coaching notes from this client's Nutrition Intake answers via
   /// Claude — mirrors generateAiNutritionProgram in supabaseData.js. Writes
   /// straight into client_records server-side (service-role); the caller

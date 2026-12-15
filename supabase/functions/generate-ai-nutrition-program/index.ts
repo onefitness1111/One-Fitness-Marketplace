@@ -141,8 +141,8 @@ serve(async (req) => {
         system:
           "You are an expert sports nutrition coach setting a client's FIRST calorie and macro targets from their intake answers. " +
           "Use Mifflin-St Jeor, then adjust for their goal. Never prescribe an extreme deficit or surplus: cap a deficit near 20-25% below maintenance and a surplus near 10-20% above it. If the answers look unsafe, set moderate targets and say so in notes. " +
-          "Produce training and rest day targets. protein, carbs, and fats are percents of calories and must sum to 100. water is liters, a whole number. mealBudgets are whole-number kcal for breakfast, lunch, dinner, and snacks and must sum to the day's calories. " +
-          "Every number is a single plain integer as a string. notes are a few plain sentences for the coach, mentioning allergies and the goal. No markdown.",
+          "Produce training and rest day targets. protein, carbs, and fats are percents of calories and must sum to 100. water is liters, a number with at most one decimal place, such as 3 or 2.5. Never use ounces, cups, gallons, or milliliters for water. mealBudgets are whole-number kcal for breakfast, lunch, dinner, and snacks and must sum to the day's calories. " +
+          "Calories, protein, carbs, fats, and meal budgets are each a single plain integer as a string. water is a plain liters number as a string, such as \"3\" or \"2.5\". notes are a few plain sentences for the coach, mentioning allergies and the goal. No markdown.",
         messages: [{
           role: "user",
           content: [
@@ -183,6 +183,70 @@ serve(async (req) => {
       const match = String(value).match(/\d+/);
       return match ? match[0] : "";
     }
+    // Liters, kept to one decimal. A unit that slipped through is converted.
+    // Anything that is not an amount becomes blank rather than a bad target.
+    function sanitizeWaterLiters(value: any): string {
+      if (value == null) return "";
+      const text = String(value).trim();
+      if (!text) return "";
+      const match = text.match(/^(\d+\.?\d*|\.\d+)\s*([a-zA-Z. ]*)$/);
+      if (!match) return "";
+      const amount = Number(match[1]);
+      if (!Number.isFinite(amount) || amount < 0) return "";
+      const unit = match[2].toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+      let liters = amount;
+      switch (unit) {
+        case "":
+        case "l":
+        case "liter":
+        case "liters":
+        case "litre":
+        case "litres":
+          liters = amount;
+          break;
+        case "oz":
+        case "ounce":
+        case "ounces":
+        case "fl oz":
+        case "floz":
+        case "fl ounce":
+        case "fl ounces":
+        case "fluid oz":
+        case "fluid ounce":
+        case "fluid ounces":
+          liters = amount / 33.814;
+          break;
+        case "ml":
+        case "milliliter":
+        case "milliliters":
+        case "millilitre":
+        case "millilitres":
+          liters = amount / 1000;
+          break;
+        case "gal":
+        case "gallon":
+        case "gallons":
+          liters = amount * 3.785;
+          break;
+        case "cup":
+        case "cups":
+          liters = amount * 0.2366;
+          break;
+        default:
+          return "";
+      }
+      return formatLiters(liters);
+    }
+    function formatLiters(liters: number): string {
+      if (!Number.isFinite(liters) || liters < 0) return "";
+      const scaled = liters * 10;
+      const base = Math.floor(scaled);
+      const frac = scaled - base;
+      const tenths = frac > 0.5 - 1e-9 ? base + 1 : base;
+      const whole = Math.floor(tenths / 10);
+      const tenth = tenths % 10;
+      return tenth === 0 ? String(whole) : `${whole}.${tenth}`;
+    }
     function normalizeMacroPercents(p: number, c: number, f: number) {
       const sum = p + c + f;
       if (!sum) return { protein: 34, carbs: 33, fats: 33 };
@@ -219,7 +283,7 @@ serve(async (req) => {
         protein: String(protein),
         carbs: String(carbs),
         fats: String(fats),
-        water: sanitizeNumericField(t?.water),
+        water: sanitizeWaterLiters(t?.water),
         mealBudgets: normalizeMealBudgets(
           Number(calories) || 0,
           Number(sanitizeNumericField(t?.mealBudgets?.breakfast)) || 0,

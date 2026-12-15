@@ -5,6 +5,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/meal_resize.dart";
 import "../../../core/utils/nutrition_utils.dart";
+import "../../../core/utils/water_liters.dart";
 import "../../../core/widgets/swipe_to_delete.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/client_record.dart";
@@ -1180,7 +1181,7 @@ class _TargetStrip extends StatelessWidget {
                   width: width,
                   child: _TargetTile(
                     label: field.$2,
-                    value: _value(targets[field.$1], field.$3),
+                    value: _value(field.$1, targets[field.$1], field.$3),
                   ),
                 ),
             ],
@@ -1197,7 +1198,7 @@ class _TargetStrip extends StatelessWidget {
               padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
               child: _TargetTile(
                 label: fields[i].$2,
-                value: _value(targets[fields[i].$1], fields[i].$3),
+                value: _value(fields[i].$1, targets[fields[i].$1], fields[i].$3),
               ),
             ),
           ),
@@ -1205,10 +1206,12 @@ class _TargetStrip extends StatelessWidget {
     );
   }
 
-  static String _value(String? raw, bool percent) {
+  static String _value(String key, String? raw, bool percent) {
     final v = (raw ?? "").trim();
     if (v.isEmpty) return "—";
-    return percent ? "$v%" : v;
+    if (percent) return "$v%";
+    if (key == "water") return formatWaterTarget(v);
+    return v;
   }
 }
 
