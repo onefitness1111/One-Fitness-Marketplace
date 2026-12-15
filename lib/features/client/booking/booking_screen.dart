@@ -5,6 +5,7 @@ import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/motion/booked_screen.dart";
 import "coach_profile_screen.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/theme/app_colors.dart";
@@ -37,6 +38,7 @@ import "../../../data/models/trainer.dart";
 import "../../../data/models/waitlist_entry.dart";
 import "../../../data/models/waiver_doc.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../drawer_screens/waiver_signing_screen.dart";
@@ -444,8 +446,18 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
       allDocs: ref.read(waiversProvider),
       signatures: ref.read(clientRecordProvider).signatures,
       clientPlanIds: info.heldPlanIds,
+      equivalents: ref.read(waiverEquivalentsProvider),
+      signaturesKnown: PromptData.signaturesKnown,
     );
   }
+
+  BookingCheck? _waiverCheck(ClientInfo info) => waiverGateCheck(
+        info: info,
+        record: ref.read(clientRecordProvider),
+        waiverDocs: ref.read(waiversProvider),
+        equivalents: ref.read(waiverEquivalentsProvider),
+        signaturesKnown: PromptData.signaturesKnown,
+      );
 
   /// Shows the "Signature needed" screen; its button opens the waiver right
   /// here, and [resume] runs once everything is signed.
@@ -661,7 +673,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     if (_freeAssessment) {
       // The free first session needs no plan and is charged to none — the
       // waiver still applies, and the database still enforces capacity.
-      final waiverCheck = waiverGateCheck(info: info, record: ref.read(clientRecordProvider), waiverDocs: ref.read(waiversProvider));
+      final waiverCheck = _waiverCheck(info);
       if (waiverCheck != null) {
         _needsSignature(waiverCheck, () => _onSlotTap(t, sessionType, discipline, slot, mine, isFull));
         return;
@@ -670,7 +682,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     } else if (_rescheduling == null) {
       final held = heldAccessPlans(info, ref.read(membershipPlansProvider));
       final settings = ref.read(platformSettingsProvider);
-      final waiverCheck = waiverGateCheck(info: info, record: ref.read(clientRecordProvider), waiverDocs: ref.read(waiversProvider));
+      final waiverCheck = _waiverCheck(info);
       if (waiverCheck != null) {
         _needsSignature(waiverCheck, () => _onSlotTap(t, sessionType, discipline, slot, mine, isFull));
         return;
@@ -739,7 +751,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     final bookings = ref.read(clientBookingsProvider);
     final held = heldAccessPlans(info, ref.read(membershipPlansProvider));
     final settings = ref.read(platformSettingsProvider);
-    final waiverCheck = waiverGateCheck(info: info, record: ref.read(clientRecordProvider), waiverDocs: ref.read(waiversProvider));
+    final waiverCheck = _waiverCheck(info);
     if (waiverCheck != null) {
       _needsSignature(waiverCheck, () => _joinWaitlist(t, sessionType, discipline, slot));
       return;
@@ -1072,6 +1084,16 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
           }),
           onGoMemberships: widget.onGoMemberships,
           onGoSignatures: _startSigning,
+          onRetrySignatures: () async {
+            final ok = await retryClientWaiverSignatures(ref);
+            if (!mounted) return;
+            if (ok) {
+              setState(() {
+                _denied = null;
+                _afterSigning = null;
+              });
+            }
+          },
         ),
       );
     }

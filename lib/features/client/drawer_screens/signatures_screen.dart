@@ -2,6 +2,8 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/navigation/local_back_stack.dart";
+import "../../../core/session/prompt_data.dart";
+import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/merge_token_utils.dart";
 import "../../../core/widgets/signed_waiver_tile.dart";
@@ -53,7 +55,15 @@ class _SignaturesScreenState extends ConsumerState<SignaturesScreen> {
     final client = ref.watch(clientRecordProvider);
     final info = ref.watch(clientInfoProvider);
     final allDocs = ref.watch(waiversProvider);
-    final outstanding = outstandingWaivers(allDocs: allDocs, signatures: client.signatures, clientPlanIds: info.heldPlanIds);
+    final equivalents = ref.watch(waiverEquivalentsProvider);
+    final signaturesKnown = PromptData.signaturesKnown;
+    final outstanding = outstandingWaivers(
+      allDocs: allDocs,
+      signatures: client.signatures,
+      clientPlanIds: info.heldPlanIds,
+      equivalents: equivalents,
+      signaturesKnown: signaturesKnown,
+    );
 
     // Opening it here rather than in initState: the waiver list is loaded
     // with everything else, so on a cold start it can still be empty when
@@ -106,6 +116,41 @@ class _SignaturesScreenState extends ConsumerState<SignaturesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: PromptData.signaturesLoadFailed,
+            builder: (context, failed, _) {
+              if (!failed) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    border: Border.all(color: AppColors.gold),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Couldn't load your signed documents. Try again — nothing has been marked unsigned.",
+                        style: TextStyle(color: AppColors.gold, fontSize: 13, height: 1.4),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () async {
+                          await retryClientWaiverSignatures(ref);
+                          if (mounted) setState(() {});
+                        },
+                        style: TextButton.styleFrom(foregroundColor: AppColors.gold),
+                        child: const Text("Try again"),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           if (outstanding.isNotEmpty) ...[
             SectionLabel("Needs Your Signature (${outstanding.length})"),
             ...outstanding.map((d) => AppCard(
@@ -123,7 +168,9 @@ class _SignaturesScreenState extends ConsumerState<SignaturesScreen> {
             const SizedBox(height: 10),
           ],
           const SectionLabel("Signed Documents"),
-          if (client.signatures.isEmpty)
+          if (!signaturesKnown)
+            const SizedBox.shrink()
+          else if (client.signatures.isEmpty)
             const HintBox(
               text: "Waivers and contracts you've signed will appear here once ONE Fitness adds them — nothing's required of you yet.",
             )

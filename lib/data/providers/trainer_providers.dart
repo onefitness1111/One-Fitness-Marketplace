@@ -1,6 +1,7 @@
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/chat/live_messages.dart";
 import "../../core/utils/date_utils.dart";
+import "../../core/utils/merge_token_utils.dart";
 import "../mock/meal_catalog.dart";
 import "../mock/mock_data.dart";
 import "../models/blocked_time.dart";
@@ -491,6 +492,17 @@ class WaiversNotifier extends Notifier<List<WaiverDoc>> {
 }
 
 final waiversProvider = NotifierProvider<WaiversNotifier, List<WaiverDoc>>(WaiversNotifier.new);
+
+/// Old document hashes that still count as the current wording.
+class WaiverEquivalentsNotifier extends Notifier<List<WaiverEquivalent>> {
+  @override
+  List<WaiverEquivalent> build() => const [];
+
+  void setAll(List<WaiverEquivalent> next) => state = next;
+}
+
+final waiverEquivalentsProvider =
+    NotifierProvider<WaiverEquivalentsNotifier, List<WaiverEquivalent>>(WaiverEquivalentsNotifier.new);
 
 /// Which roster client is open in the Clients tab (App.jsx `activeId`).
 class SelectedClientIdNotifier extends Notifier<String?> {

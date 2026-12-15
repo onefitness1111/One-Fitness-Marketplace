@@ -19,6 +19,7 @@ import "../programs/client_tips.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
 import "../utils/date_utils.dart";
+import "../utils/merge_token_utils.dart";
 import "../utils/open_spots.dart";
 import "../utils/sms_delivery.dart";
 import "../../data/models/activity_entry.dart";
@@ -3061,28 +3062,14 @@ class SupabaseService {
     if (b.locationName != null) "locationName": b.locationName,
   };
 
-  /// `client_records.data` is a single JSONB column holding many features'
-  /// worth of state (see ClientRecord's own doc comment) — upsert replaces
-  /// the whole column, so every write here re-fetches the current blob and
-  /// merges the patch on top rather than reconstructing it from this app's
-  /// (currently partial) ClientRecord model, to avoid silently dropping
-  /// fields this app doesn't model yet (program/logs/tourSeen/...).
+  /// Replaces only the keys in [patch], under a row lock. The signatures
+  /// list is never one of those keys: a save cannot wipe a signature that
+  /// landed while this screen was open.
   static Future<void> upsertClientRecordPatch(
     String profileId,
     Map<String, dynamic> patch,
-  ) async {
-    final row = await client
-        .from("client_records")
-        .select("data")
-        .eq("profile_id", profileId)
-        .maybeSingle();
-    final current = (row?["data"] as Map?)?.cast<String, dynamic>() ?? const {};
-    final next = {...current, ...patch};
-    await client.from("client_records").upsert({
-      "profile_id": profileId,
-      "data": next,
-    });
-  }
+  ) =>
+      patchClientRecord(profileId, patch);
 
   /// Replaces only the keys in [patch], under a row lock, so a nutrition
   /// save and a measurements save cannot wipe each other out.
@@ -3206,14 +3193,12 @@ class SupabaseService {
     String profileId,
     Map<String, dynamic> patch,
   ) async {
-    try {
-      await client.rpc("patch_client_record", params: {
-        "p_client": profileId,
-        "p_patch": patch,
-      });
-    } catch (_) {
-      await upsertClientRecordPatch(profileId, patch);
-    }
+    final safe = Map<String, dynamic>.from(patch)..remove("signatures");
+    if (safe.isEmpty) return;
+    await client.rpc("patch_client_record", params: {
+      "p_client": profileId,
+      "p_patch": safe,
+    });
     // The food log lives on this record (see the nutrition migration). Logging
     // a meal can earn the nutrition streak immediately, not only overnight.
     if (patch.containsKey("foodLog")) {
@@ -3272,10 +3257,7 @@ class SupabaseService {
       "energy": entry.energy,
       "motivation": entry.motivation,
     });
-    await client.from("client_records").upsert({
-      "profile_id": clientId,
-      "data": {...current, "habitLogs": logs},
-    });
+    await patchClientRecord(clientId, {"habitLogs": logs});
   }
 
   static Map<String, dynamic> _commMessageToJson(CommMessage m) => {
@@ -4170,10 +4152,7 @@ class SupabaseService {
           })
           .eq("profile_id", profileId);
     } catch (_) {}
-    await client.from("client_records").upsert({
-      "profile_id": profileId,
-      "data": {...current, "tourSeen": nextTourSeen},
-    });
+    await patchClientRecord(profileId, {"tourSeen": nextTourSeen});
   }
 
   static Map<String, dynamic> _macroTargetsToJson(MacroTargets t) => t.asMap();
@@ -6454,6 +6433,48 @@ class SupabaseService {
 
   static Future<void> upsertWaiverDoc(WaiverDoc w) =>
       _mergeJsonbUpsert("waiver_docs", w.id, _waiverDocToJson(w));
+
+  /// Old hashes that still count for these documents. The table itself is
+  /// not readable from the app; this returns only the pairs.
+  static Future<List<WaiverEquivalent>> loadWaiverEquivalents(List<String> docIds) async {
+    if (docIds.isEmpty) return const [];
+    final rows = await client.rpc("waiver_equivalent_pairs", params: {
+      "p_doc_ids": docIds,
+    });
+    if (rows is! List) return const [];
+    return [
+      for (final raw in rows)
+        if (raw is Map)
+          WaiverEquivalent(
+            docId: raw["doc_id"]?.toString() ?? "",
+            oldHash: raw["old_hash"]?.toString() ?? "",
+            newHash: raw["new_hash"]?.toString() ?? "",
+          ),
+    ].where((p) => p.docId.isNotEmpty && p.oldHash.isNotEmpty && p.newHash.isNotEmpty).toList();
+  }
+
+  /// Owner only. Links the previous wording to the new one so existing
+  /// signatures still count.
+  static Future<void> recordWaiverEquivalent({
+    required String docId,
+    required String oldHash,
+    required String newHash,
+  }) =>
+      client.rpc("record_waiver_equivalent", params: {
+        "p_doc_id": docId,
+        "p_old_hash": oldHash,
+        "p_new_hash": newHash,
+      });
+
+  /// How many people have a signature row for this document. Owner only.
+  static Future<int> waiverSignedClientCount(String docId) async {
+    final value = await client.rpc("waiver_signed_client_count", params: {
+      "p_doc_id": docId,
+    });
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? "") ?? 0;
+  }
 
   static Future<void> deleteWaiverDoc(String id) async {
     await client.from("waiver_docs").delete().eq("id", id);

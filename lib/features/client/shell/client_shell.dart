@@ -31,7 +31,7 @@ import "../../../data/models/tour_step.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
-import "../../../data/providers/trainer_providers.dart" show waiversProvider;
+import "../../../data/providers/trainer_providers.dart" show waiversProvider, waiverEquivalentsProvider;
 import "../badges/badge_gallery_screen.dart";
 import "../beep/client_live_session_layer.dart";
 import "client_moments.dart";
@@ -294,6 +294,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   /// opening underneath it in the very frame it's about to appear.
   bool get _waiverPromptPending {
     if (!PromptData.ready.value) return false;
+    if (!PromptData.signaturesKnown) return false;
     if (!_waiverPromptArmed) return false;
     if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return false;
     final info = ref.read(clientInfoProvider);
@@ -302,11 +303,13 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       allDocs: ref.read(waiversProvider),
       signatures: ref.read(clientRecordProvider).signatures,
       clientPlanIds: info.heldPlanIds,
+      equivalents: ref.read(waiverEquivalentsProvider),
     ).isNotEmpty;
   }
 
   Future<void> _maybePromptWaiver(String screen, void Function(String) go) async {
     if (!PromptData.ready.value) return;
+    if (!PromptData.signaturesKnown) return;
     if (!_waiverPromptArmed || _waiverPromptOpen || screen != "dashboard") return;
     if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return;
     final info = ref.read(clientInfoProvider);
@@ -315,6 +318,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       allDocs: ref.read(waiversProvider),
       signatures: ref.read(clientRecordProvider).signatures,
       clientPlanIds: info.heldPlanIds,
+      equivalents: ref.read(waiverEquivalentsProvider),
     );
     if (outstanding.isEmpty) return;
     _waiverPromptArmed = false;
@@ -402,12 +406,14 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       requestNotifications: () => requestPushThenIosTip(context, PushService.registerForCurrentUser),
       waiverNeeded: () {
         if (!ref.read(platformSettingsProvider).requireWaiverAtSignup) return false;
+        if (!PromptData.signaturesKnown) return false;
         final person = ref.read(clientInfoProvider);
         if (person.isStaff) return false;
         return outstandingWaivers(
           allDocs: ref.read(waiversProvider),
           signatures: ref.read(clientRecordProvider).signatures,
           clientPlanIds: person.heldPlanIds,
+          equivalents: ref.read(waiverEquivalentsProvider),
         ).isNotEmpty;
       },
       showWaiver: () => _maybePromptWaiver("dashboard", go),

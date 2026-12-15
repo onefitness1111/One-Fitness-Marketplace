@@ -423,15 +423,21 @@ serve(async (req) => {
       documentVersionHash,
       photoVideoOptOut: photoVideoRelease !== true,
     };
-    const nextRecord: Record<string, any> = {
-      ...record,
-      signatures: [...((record.signatures as any[]) || []).filter((s) => s?.docId !== waiverId), summary],
+    // Append under a row lock. A whole-document write here used to replace
+    // signatures that were saved a moment earlier, including ones that still
+    // count because the owner kept them when the wording changed.
+    const fields: Record<string, unknown> = {
       photoVideoOptOut: photoVideoRelease !== true,
     };
-    if (adoptInitials && sectionRecords[0].image) nextRecord.adoptedInitialsImage = sectionRecords[0].image;
-    if (adoptSignature && !isMinor && signatureImage) nextRecord.adoptedSignatureImage = signatureImage;
-    if (isMinor) nextRecord.guardianName = mergeValues.guardian_name;
-    await admin.from("client_records").upsert({ profile_id: clientId, data: nextRecord });
+    if (adoptInitials && sectionRecords[0].image) fields.adoptedInitialsImage = sectionRecords[0].image;
+    if (adoptSignature && !isMinor && signatureImage) fields.adoptedSignatureImage = signatureImage;
+    if (isMinor) fields.guardianName = mergeValues.guardian_name;
+    const { error: appendErr } = await admin.rpc("append_client_waiver_signature", {
+      p_client: clientId,
+      p_signature: summary,
+      p_fields: fields,
+    });
+    if (appendErr) throw appendErr;
 
     console.log(`sign-waiver: ${clientId} signed ${waiverId} (${summary.title}) → ${inserted.id}`);
     return new Response(JSON.stringify({ ok: true, signature: summary, emailedTo }), {

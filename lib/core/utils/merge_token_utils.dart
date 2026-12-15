@@ -285,12 +285,67 @@ List<WaiverSegment> parseWaiverSegments(String resolvedBody) {
 /// changes to the *policy*, not each client's own name/date substitution.
 String documentVersionHash(String rawBody) => sha256.convert(utf8.encode(rawBody)).toString();
 
-/// True when [sig] is a currently-valid signature for [doc] — same
-/// document id AND the owner hasn't edited the body since this was signed.
-/// A stale signature (hash mismatch) should be treated exactly like never
-/// having signed at all — this is the client-side mirror of the
-/// booking-gate check the spec calls for in §5.
-bool isCurrentSignature(SignedDocument sig, WaiverDoc doc) => sig.docId == doc.id && sig.documentVersionHash == documentVersionHash(doc.body);
+/// One old document hash that still counts as [newHash] for [docId].
+/// Recorded when the owner keeps existing signatures after a wording change.
+class WaiverEquivalent {
+  const WaiverEquivalent({
+    required this.docId,
+    required this.oldHash,
+    required this.newHash,
+  });
+
+  final String docId;
+  final String oldHash;
+  final String newHash;
+}
+
+/// Old hashes that still satisfy [currentHash], following old->new pairs
+/// backward. A chain of two wording changes still covers the first signing.
+Set<String> equivalentSignedHashes({
+  required String docId,
+  required String currentHash,
+  required Iterable<WaiverEquivalent> equivalents,
+}) {
+  final accepted = <String>{};
+  final pending = <String>[currentHash];
+  var steps = 0;
+  while (pending.isNotEmpty && steps < 64) {
+    steps++;
+    final hash = pending.removeLast();
+    for (final pair in equivalents) {
+      if (pair.docId != docId || pair.newHash != hash) continue;
+      if (accepted.add(pair.oldHash)) pending.add(pair.oldHash);
+    }
+  }
+  return accepted;
+}
+
+/// True when [sig] is a currently-valid signature for [doc]. The hash has
+/// to match the document's current text, or an equivalent pair the owner
+/// recorded when they kept existing signatures.
+bool signatureCoversDocument(
+  SignedDocument sig,
+  WaiverDoc doc, {
+  Iterable<WaiverEquivalent> equivalents = const [],
+}) {
+  if (sig.docId != doc.id) return false;
+  final hash = sig.documentVersionHash ?? "";
+  if (hash.isEmpty) return false;
+  final current = documentVersionHash(doc.body);
+  if (hash == current) return true;
+  return equivalentSignedHashes(
+    docId: doc.id,
+    currentHash: current,
+    equivalents: equivalents,
+  ).contains(hash);
+}
+
+bool isCurrentSignature(
+  SignedDocument sig,
+  WaiverDoc doc, {
+  Iterable<WaiverEquivalent> equivalents = const [],
+}) =>
+    signatureCoversDocument(sig, doc, equivalents: equivalents);
 
 /// Every non-archived, currently-applicable [WaiverDoc] the client hasn't
 /// (currently) signed yet — "general" scope always applies; "plan" scope
@@ -302,48 +357,153 @@ bool isCurrentSignature(SignedDocument sig, WaiverDoc doc) => sig.docId == doc.i
 /// the membership slot: a package bought alongside a membership never takes
 /// that slot, so checking it alone silently excused that package's contract
 /// from both the prompt and the booking gate.
+/// Milliseconds for a signature time, or 0 when the text cannot be read.
+/// Table rows store an ISO time. Older summaries use "Jun 1, 2026" or
+/// "Dec 12, 2026, 1:05 PM".
+int signedDocumentMillis(String raw) {
+  final direct = DateTime.tryParse(raw);
+  if (direct != null) return direct.millisecondsSinceEpoch;
+  final cleaned = raw.replaceAll("\u202f", " ").replaceAll("\u00a0", " ").trim();
+  final match = RegExp(
+    r"^([A-Za-z]{3,9})\s+(\d{1,2}),\s+(\d{4})(?:,\s+(\d{1,2}):(\d{2})\s*([AP]M))?$",
+  ).firstMatch(cleaned);
+  if (match == null) return 0;
+  const months = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+  };
+  final month = months[match.group(1)!.substring(0, 3).toLowerCase()];
+  if (month == null) return 0;
+  var hour = 0;
+  var minute = 0;
+  if (match.group(4) != null) {
+    hour = int.parse(match.group(4)!);
+    minute = int.parse(match.group(5)!);
+    final pm = match.group(6) == "PM";
+    if (pm && hour < 12) hour += 12;
+    if (!pm && hour == 12) hour = 0;
+  }
+  return DateTime(
+    int.parse(match.group(3)!),
+    month,
+    int.parse(match.group(2)!),
+    hour,
+    minute,
+  ).millisecondsSinceEpoch;
+}
+
+bool _sameSigning(SignedDocument a, SignedDocument b) {
+  if (a.id.isNotEmpty && a.id == b.id) return true;
+  final docA = a.docId ?? "";
+  final docB = b.docId ?? "";
+  if (docA.isEmpty || docA != docB) return false;
+  final hashA = a.documentVersionHash ?? "";
+  final hashB = b.documentVersionHash ?? "";
+  return hashA.isEmpty || hashB.isEmpty || hashA == hashB;
+}
+
+bool _preferIncoming({
+  required SignedDocument incoming,
+  required SignedDocument existing,
+  required bool incomingFromTable,
+  required bool existingFromTable,
+}) {
+  if (incomingFromTable != existingFromTable) {
+    if (!incomingFromTable) return false;
+    final incomingHash = (incoming.documentVersionHash ?? "").isNotEmpty;
+    final existingHash = (existing.documentVersionHash ?? "").isNotEmpty;
+    if (!incomingHash && existingHash) return false;
+    return true;
+  }
+  return signedDocumentMillis(incoming.signedAt) >= signedDocumentMillis(existing.signedAt);
+}
+
 /// Combines signatures from `client_records.data.signatures` with the
-/// authoritative `waiver_signatures` rows. A later copy with a document
-/// version hash wins, so a table row can fill in a blob entry that was
-/// missing one.
+/// `waiver_signatures` rows.
+///
+/// Every distinct signing is kept, so an older hash and a newer one for
+/// the same document can both count. The table row wins when both copies
+/// are the same signing. An older client_records copy does not replace a
+/// newer table row. Newest first.
 List<SignedDocument> mergeSignedDocuments(
   List<SignedDocument> fromRecord,
   List<SignedDocument> fromTable,
 ) {
-  final byDoc = <String, SignedDocument>{};
-  void put(SignedDocument sig) {
-    final key = (sig.docId != null && sig.docId!.isNotEmpty)
-        ? sig.docId!
-        : sig.id;
-    if (key.isEmpty) return;
-    final existing = byDoc[key];
-    final incomingHasHash = (sig.documentVersionHash ?? "").isNotEmpty;
-    final existingHasHash = (existing?.documentVersionHash ?? "").isNotEmpty;
-    if (existing == null || (incomingHasHash && !existingHasHash)) {
-      byDoc[key] = sig;
+  final kept = <SignedDocument>[];
+  final fromTableFlags = <bool>[];
+
+  void consider(SignedDocument sig, {required bool incomingFromTable}) {
+    if (sig.id.isEmpty && (sig.docId == null || sig.docId!.isEmpty)) return;
+    final index = kept.indexWhere((existing) => _sameSigning(existing, sig));
+    if (index < 0) {
+      kept.add(sig);
+      fromTableFlags.add(incomingFromTable);
+      return;
+    }
+    if (_preferIncoming(
+      incoming: sig,
+      existing: kept[index],
+      incomingFromTable: incomingFromTable,
+      existingFromTable: fromTableFlags[index],
+    )) {
+      kept[index] = sig;
+      fromTableFlags[index] = incomingFromTable;
     }
   }
 
   for (final sig in fromRecord) {
-    put(sig);
+    consider(sig, incomingFromTable: false);
   }
   for (final sig in fromTable) {
-    put(sig);
+    consider(sig, incomingFromTable: true);
   }
-  return byDoc.values.toList();
+
+  final order = [for (var i = 0; i < kept.length; i++) i];
+  order.sort((a, b) {
+    final byTime = signedDocumentMillis(kept[b].signedAt)
+        .compareTo(signedDocumentMillis(kept[a].signedAt));
+    if (byTime != 0) return byTime;
+    if (fromTableFlags[a] != fromTableFlags[b]) {
+      return fromTableFlags[a] ? -1 : 1;
+    }
+    return 0;
+  });
+  return [for (final i in order) kept[i]];
 }
 
+/// Documents the client still needs to sign.
+///
+/// A document is signed when ANY of the client's signatures for it matches
+/// the current text or an equivalent hash. [signaturesKnown] false means
+/// the signature list failed to load: nothing is reported as unsigned.
 List<WaiverDoc> outstandingWaivers({
   required List<WaiverDoc> allDocs,
   required List<SignedDocument> signatures,
   required Set<String> clientPlanIds,
-}) =>
-    allDocs.where((d) {
-      if (d.archived || !d.required) return false;
-      if (d.scope == "plan" && !clientPlanIds.contains(d.planId)) return false;
-      final signed = signatures.where((s) => s.docId == d.id);
-      return signed.isEmpty || !isCurrentSignature(signed.first, d);
-    }).toList();
+  Iterable<WaiverEquivalent> equivalents = const [],
+  bool signaturesKnown = true,
+}) {
+  if (!signaturesKnown) return const [];
+  return allDocs.where((d) {
+    if (d.archived || !d.required) return false;
+    if (d.scope == "plan" && !clientPlanIds.contains(d.planId)) return false;
+    final signed = signatures.where((s) => s.docId == d.id);
+    if (signed.isEmpty) return true;
+    return !signed.any(
+      (s) => signatureCoversDocument(s, d, equivalents: equivalents),
+    );
+  }).toList();
+}
 
 /// One clause the client initials. Order and keys must match CLAUSES in
 /// supabase/functions/sign-waiver — the server rejects a submission that
