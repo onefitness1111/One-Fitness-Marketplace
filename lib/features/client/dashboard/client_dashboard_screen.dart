@@ -116,10 +116,9 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
       await SupabaseService.checkInToBooking(booking.id);
       // The booking changed server-side, so re-read rather than guessing
       // at the new state (same pattern as the waitlist banner).
-      final fresh = await SupabaseService.loadBookings();
+      final fresh = await SupabaseService.loadBookings(clientId: info.id);
       ref.read(allBookingsProvider.notifier).setAll(fresh);
-      ref.read(clientBookingsProvider.notifier)
-          .setAll(fresh.where((b) => b.clientId == info.id).toList());
+      ref.read(clientBookingsProvider.notifier).setAll(fresh);
       if (!mounted) return;
       widget.onLogWorkout();
     } catch (e) {

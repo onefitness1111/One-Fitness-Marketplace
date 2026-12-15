@@ -9,6 +9,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/address_utils.dart";
 import "../../../core/utils/date_utils.dart";
+import "../../../core/utils/open_spots.dart";
 import "../../../core/utils/unavailability.dart";
 import "../../../core/utils/domain_labels.dart";
 import "../../../core/widgets/widgets.dart";
@@ -104,7 +105,10 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen> {
         .where((d) => d != "assessment" && d != "programmer")
         .map(disciplineLabel)
         .toSet();
-    final bookings = ref.watch(allBookingsProvider);
+    final bookings = capacityBookings(
+      spots: ref.watch(openSpotsProvider),
+      fallback: ref.watch(allBookingsProvider),
+    );
     final blocked = ref.watch(blockedTimesProvider);
     final next = nextOpenSlot(
       trainer: trainer,

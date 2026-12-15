@@ -103,12 +103,10 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                 showJoin: true,
                 onTap: () => setState(() => _viewId = c.id),
                 onJoin: () async {
-                  final nextParticipants = [...c.participantIds, info.id];
                   try {
-                    await SupabaseService.updateChallengeRow(
-                      c.id,
-                      participantIds: nextParticipants,
-                    );
+                    // join_challenge only adds the signed-in client, and it
+                    // still works after clients can no longer edit the row.
+                    await SupabaseService.joinChallenge(c.id);
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(

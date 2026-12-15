@@ -8,6 +8,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/late_fee_notice.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_utils.dart";
+import "../../../core/utils/open_spots.dart";
 import "../../../core/utils/unavailability.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/onboarding_utils.dart";
@@ -175,6 +176,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
     required ClientInfo info,
     required List<MembershipPlan> plans,
     required List<Booking> bookings,
+    required List<Booking> occupied,
   }) {
     final settings = ref.read(platformSettingsProvider);
     final remaining = _remainingFor(info, plans, bookings);
@@ -213,7 +215,11 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
     });
 
     final blockedTimes = ref.read(blockedTimesProvider);
-    final provisional = [...bookings];
+    // Occupied seats have no client id. The person's own bookings stay on
+    // [bookings] so the session budget and the "you already have this time"
+    // check are not counted against other people.
+    final provisional = [...occupied];
+    final planned = <Booking>[];
     var usedBudget = 0;
     _occurrences = candidates.map((c) {
       final date = c.$1, weekday = c.$2, slot = c.$3;
@@ -278,7 +284,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
       final check = canBookOffering(
         info,
         _sessionType!,
-        provisional,
+        [...bookings, ...planned],
         date,
         slot,
         plans,
@@ -289,18 +295,18 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
         // Carries the plan it was charged to, so the next occurrence's
         // check sees this one against the right balance — and so the real
         // insert records it.
-        provisional.add(
-          Booking(
-            id: "",
-            clientId: info.id,
-            trainerId: match.id,
-            date: date,
-            slot: slot,
-            sessionType: _sessionType!,
-            discipline: _discipline!,
-            planId: check.planId,
-          ),
+        final added = Booking(
+          id: "",
+          clientId: info.id,
+          trainerId: match.id,
+          date: date,
+          slot: slot,
+          sessionType: _sessionType!,
+          discipline: _discipline!,
+          planId: check.planId,
         );
+        provisional.add(added);
+        planned.add(added);
         if (!noBudgetCap) usedBudget++;
         return _Occurrence(
           date: date,
@@ -692,7 +698,15 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
           setState(() {
             _rangeChoice = choice;
             _occurrences = [];
-            _computeOccurrences(info: info, plans: plans, bookings: bookings);
+            _computeOccurrences(
+              info: info,
+              plans: plans,
+              bookings: bookings,
+              occupied: capacityBookings(
+                spots: ref.read(openSpotsProvider),
+                fallback: ref.read(allBookingsProvider),
+              ),
+            );
             _step = "review";
           });
         }

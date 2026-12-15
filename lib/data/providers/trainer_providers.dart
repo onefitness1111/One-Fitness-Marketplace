@@ -6,6 +6,7 @@ import "../mock/mock_data.dart";
 import "../models/blocked_time.dart";
 import "../models/intake_form_template.dart";
 import "../models/booking.dart";
+import "../models/open_spot.dart";
 import "../models/charge.dart";
 import "../models/client_info.dart";
 import "../models/client_record.dart";
@@ -152,6 +153,17 @@ class AllBookingsNotifier extends Notifier<List<Booking>> {
 }
 
 final allBookingsProvider = NotifierProvider<AllBookingsNotifier, List<Booking>>(AllBookingsNotifier.new);
+
+/// Busy slots for the booking grid. Empty and not [OpenSpotSnapshot.ready]
+/// until booking_open_spots has answered.
+class OpenSpotsNotifier extends Notifier<OpenSpotSnapshot> {
+  @override
+  OpenSpotSnapshot build() => const OpenSpotSnapshot();
+
+  void ready(List<OpenSpot> spots) => state = state.readyWith(spots);
+}
+
+final openSpotsProvider = NotifierProvider<OpenSpotsNotifier, OpenSpotSnapshot>(OpenSpotsNotifier.new);
 
 /// Two statuses in one list (App.jsx `waitlist`): "waiting" (single-slot,
 /// join-a-full-session) and "pending-approval" (Recurring Booking
