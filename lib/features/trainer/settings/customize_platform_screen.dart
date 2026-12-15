@@ -307,27 +307,27 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                 if (_tab == "scheduling") ...[
                   _NumberRow(
                     label: "Late cancellation window (hours)",
-                    hint: "Cancelling further out than this is free. Inside it, the late fee below is charged. The session still goes back on the plan.",
+                    hint: "For a client cancelling their own session. Further out than this is free. Inside it, and still outside the short-notice window, the late fee below is charged. A coach or owner Late Cancel does not use this window.",
                     suffix: "hours before session",
                     value: s.lateCancellationHours,
                     onChange: (v) => _set((d) => d.copyWith(lateCancellationHours: v)),
                   ),
                   _MoneyRow(
                     label: "Late cancellation fee",
-                    hint: "Charged when a cancel is inside the window above, and still further out than the shorter window below.",
+                    hint: "A coach or owner Late Cancel charges this whenever they mark it. A client cancelling their own session is charged this only inside the window above and outside the short-notice window. The session goes back on the plan.",
                     cents: s.lateCancellationFeeCents,
                     onChange: (v) => _set((d) => d.copyWith(lateCancellationFeeCents: v)),
                   ),
                   _NumberRow(
                     label: "Short-notice window (hours)",
-                    hint: "A cancel inside this many hours is the higher fee. It is still a cancel: the session goes back. A no-show your coaches mark is the only one that uses the session.",
+                    hint: "For a client cancelling their own session. A client cancelling their own session inside this many hours pays the fee below, and the session still goes back. A coach or owner Late Cancel does not use this window. A no-show your coaches mark is the only mark that uses the session.",
                     suffix: "hours before session",
                     value: s.noShowCancelHours,
                     onChange: (v) => _set((d) => d.copyWith(noShowCancelHours: v)),
                   ),
                   _MoneyRow(
                     label: "Short-notice and no-show fee",
-                    hint: "Charged for a cancel inside the short window, and when a coach marks a real no-show. The cancel gives the session back. The no-show uses it.",
+                    hint: "Charged when a client cancels their own session inside the short-notice window, and when a coach marks a real no-show. The Late Cancel button does not use this amount. The client cancel gives the session back. The no-show uses it.",
                     cents: s.noShowFeeCents,
                     onChange: (v) => _set((d) => d.copyWith(noShowFeeCents: v)),
                   ),

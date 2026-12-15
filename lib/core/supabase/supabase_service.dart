@@ -2257,7 +2257,9 @@ class SupabaseService {
     const defaults = PlatformSettings();
     final renewalOffer = RenewalOfferSettings.fromJson(j["packageRenewal"]);
     // Each saved key stands on its own. A missing key keeps its default:
-    // 12 hours and $15, then 4 hours and $25.
+    // 12 hours and $15, then 4 hours and $25. Those windows are a client
+    // cancelling their own session. A coach or owner Late Cancel uses the
+    // late fee whenever it is marked.
     int savedFeeInt(Object? value, int fallback) {
       final n = _asInt(value);
       if (n == null || n < 0) return fallback;

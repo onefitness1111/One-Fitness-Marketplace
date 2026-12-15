@@ -1106,10 +1106,9 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   if (next == "early-cancel" || next == "late-cancel" || next == "no-show") {
                                     final coachName = t.isNotEmpty ? t.first.displayTitle : "Your coach";
                                     marked.then((fee) {
-                                      // The amount the server actually took. A late cancel before
-                                      // the start follows the 12-hour / 4-hour clock ($0, $15,
-                                      // or $25). From the start until 48 hours after it is $15,
-                                      // then $0. A freeze is decided there.
+                                      // The amount the server actually took. A coach or owner
+                                      // Late Cancel is the late fee whenever it is marked.
+                                      // A no-show is the no-show fee. A freeze is decided there.
                                       _rememberFeeNote(b.id, next, attendee.name, fee);
                                       final cents = attendanceFeeCents(fee);
                                       final onBalance = fee?["balanceRecorded"] == true && fee?["processing"] != true;

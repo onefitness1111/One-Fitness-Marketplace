@@ -82,6 +82,30 @@ test("safe to rerun: no drops, no rewrite of old charges or balances", () => {
   assert.equal(code.includes("primary_trainer_id"), false);
 });
 
+test("staff Late Cancel is the late fee whenever it is marked; client cancel is untouched", () => {
+  const later = readFileSync(new URL("./20261215010000_staff_late_cancel_is_late_fee.sql", import.meta.url), "utf8");
+  const body = later.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const start = body.indexOf("create or replace function public.attendance_fee_quote(");
+  assert.ok(start >= 0);
+  const quote = body.slice(start, body.indexOf("\n$$;", start));
+  assert.equal(quote.includes("session_fee_clock"), false);
+  assert.match(quote, /if p_status = 'late-cancel' then/);
+  assert.match(quote, /'cents', late_cents, 'kind', 'late', 'returnsSession', true/);
+  assert.match(quote, /'cents', noshow_cents, 'kind', 'noshow', 'returnsSession', false/);
+  assert.match(quote, /interval '48 hours'/);
+  assert.match(quote, /'reason', 'after-48h'/);
+  assert.match(quote, /'reason', 'future'/);
+  assert.match(quote, /p_status = 'early-cancel'/);
+  assert.match(quote, /session_fee_block\(b\.client_id, b\.date\)/);
+  assert.equal(body.includes("create or replace function public.cancel_fee_for("), false);
+  assert.equal(body.includes("create or replace function public.session_fee_clock("), false);
+  assert.equal(body.includes("create or replace function public.attendance_fee_for("), false);
+  assert.match(body, /revoke all on function public\.attendance_fee_quote\(uuid, text, timestamptz\) from public, anon, authenticated;/);
+  assert.match(body, /grant execute on function public\.attendance_fee_quote\(uuid, text, timestamptz\) to service_role;/);
+  assert.equal(/grant execute[^;]*(anon|authenticated)/.test(body), false);
+  assert.equal(/\b(update|delete|drop|truncate)\b/i.test(body), false);
+});
+
 test("the later migration removes that exemption", () => {
   const later = readFileSync(new URL("./20261204120000_attendance_fee_saved_status.sql", import.meta.url), "utf8");
   const body = later.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
