@@ -40,11 +40,13 @@ class PushNoticeNotifier extends Notifier<PushNotice> {
     } catch (_) {
       authorized = false;
     }
+    if (!ref.mounted) return;
     var snoozed = false;
     try {
       final raw = (await SharedPreferences.getInstance()).getInt(_snoozeKey);
       snoozed = raw != null && DateTime.now().millisecondsSinceEpoch < raw;
     } catch (_) {}
+    if (!ref.mounted) return;
     state = PushNotice(known: true, authorized: authorized, snoozed: snoozed);
     if (authorized) {
       await PushService.registerForCurrentUser();
