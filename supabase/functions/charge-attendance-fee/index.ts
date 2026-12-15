@@ -1,9 +1,10 @@
 // Charges the fee after a coach or the owner marks late cancel or no-show.
 // Early cancel is free. A saved late cancel is the late fee, and the
 // session goes back. A coach cannot save Late Cancel in the short window
-// before the start; the database refuses that mark. A no-show is $25 and
-// the session is used (the attendance mark already did that; this function
-// does not change the session count).
+// before the start, or at all after the start. The database refuses those
+// marks. A no-show is $25 inside 48 hours after the start, and nothing
+// after that. The session is used (the attendance mark already did that;
+// this function does not change the session count).
 // The amount was saved with the status change. This function collects that
 // quote. It does not read the booking status again. Never while the client
 // is frozen. A mark from before go-live is not collected.

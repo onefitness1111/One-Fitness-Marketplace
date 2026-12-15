@@ -314,7 +314,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   ),
                   _MoneyRow(
                     label: "Late cancellation fee",
-                    hint: "The owner charges this whenever they mark Late Cancel. A coach charges this when they mark Late Cancel more than the short-notice window before the session, and after the session has started. A client cancelling their own session is charged this only inside the window above and outside the short-notice window. The session goes back on the plan.",
+                    hint: "The owner charges this whenever they mark Late Cancel. A coach charges this only when they mark Late Cancel more than the short-notice window before the session. After the session starts, a coach can check in or mark a no-show. A client cancelling their own session is charged this only inside the window above and outside the short-notice window. The session goes back on the plan.",
                     cents: s.lateCancellationFeeCents,
                     onChange: (v) => _set((d) => d.copyWith(lateCancellationFeeCents: v)),
                   ),

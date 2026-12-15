@@ -411,6 +411,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
     final trainerName = trainerMatch.isNotEmpty ? trainerMatch.first.displayTitle : "Coach";
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
     final closeHours = ref.watch(platformSettingsProvider).noShowCancelHours;
+    final coachAfterStart = !isOwner && active.isNotEmpty && bookingHasStarted(active.first);
     final isPast = widget.date.compareTo(isoToday()) < 0;
 
     if (_adding) {
@@ -484,6 +485,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
               booking: b,
               closeHours: closeHours,
             );
+            final afterStart = coachAfterStartLocked(isOwner: isOwner, booking: b);
             return AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -521,7 +523,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                         ),
                       if (!isPast)
                         IconButton(
-                          onPressed: _busy
+                          onPressed: _busy || afterStart
                               ? null
                               : () async {
                                   setState(() => _busy = true);
@@ -546,7 +548,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                                     if (mounted) setState(() => _busy = false);
                                   }
                                 },
-                          icon: Icon(LucideIcons.userMinus, size: 15, color: AppColors.danger),
+                          icon: Icon(
+                            LucideIcons.userMinus,
+                            size: 15,
+                            color: afterStart ? AppColors.mute : AppColors.danger,
+                          ),
                         ),
                     ],
                   ),
@@ -556,7 +562,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                       _MarkedAttendanceTag(status: b.attendanceStatus!)
                     else
                       AttendanceButtonRow(
-                        disabled: lateLocked ? const {"late-cancel"} : const {},
+                        disabled: coachLockedAttendanceKeys(
+                          isOwner: isOwner,
+                          booking: b,
+                          closeHours: closeHours,
+                        ),
                         onTap: (opt) {
                           ref.read(allBookingsProvider.notifier).updateAttendance(b.id, opt.key);
                           final marked = SupabaseService.updateBookingAttendance(b.id, opt.key).catchError((Object _) {
@@ -576,8 +586,8 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                               if (fee?["balanceRecorded"] == true && fee?["processing"] != true) return;
                               // The amount the server actually took. The owner Late
                               // Cancel is the late fee at any time. A coach can
-                              // mark it outside the short window, and after the
-                              // session has started.
+                              // mark it only more than the short window before
+                              // the start.
                               final cents = attendanceFeeCents(fee);
                               notifyPush(
                                 profileId: b.clientId,
@@ -601,10 +611,12 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                           }
                         },
                       ),
-                    if (lateLocked) ...[
+                    if (afterStart || lateLocked) ...[
                       const SizedBox(height: 8),
                       CoachFeeNoteBanner(
-                        text: coachLateCancelLockedMessage(closeHours: closeHours),
+                        text: afterStart
+                            ? coachAfterStartLockedMessage
+                            : coachLateCancelLockedMessage(closeHours: closeHours),
                       ),
                     ],
                     if (_feeNotes[b.id] != null) ...[
@@ -618,10 +630,14 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
           }),
           if (!isPast) ...[
             const SizedBox(height: 6),
-            BtnGhost(full: true, onPressed: () => setState(() => _adding = true), child: const Text("Add a client")),
+            BtnGhost(
+              full: true,
+              onPressed: coachAfterStart ? null : () => setState(() => _adding = true),
+              child: const Text("Add a client"),
+            ),
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: active.isEmpty || _busy
+              onPressed: coachAfterStart || active.isEmpty || _busy
                   ? null
                   : () async {
                       setState(() => _busy = true);
@@ -648,7 +664,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                         if (mounted) setState(() => _busy = false);
                       }
                     },
-              style: OutlinedButton.styleFrom(foregroundColor: AppColors.errorText, side: BorderSide(color: AppColors.danger), minimumSize: Size.fromHeight(44)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: coachAfterStart ? AppColors.mute : AppColors.errorText,
+                side: BorderSide(color: coachAfterStart ? AppColors.line : AppColors.danger),
+                minimumSize: const Size.fromHeight(44),
+              ),
               child: Text(_busy ? "Cancelling…" : "Cancel session"),
             ),
           ],

@@ -1011,6 +1011,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                         booking: b,
                         closeHours: closeHours,
                       );
+                      final afterStart = coachAfterStartLocked(isOwner: isOwner, booking: b);
                       return AppCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1094,7 +1095,11 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                               const SizedBox(height: 9),
                               AttendanceButtonRow(
                                 selected: b.attendanceStatus,
-                                disabled: lateLocked ? const {"late-cancel"} : const {},
+                                disabled: coachLockedAttendanceKeys(
+                                  isOwner: isOwner,
+                                  booking: b,
+                                  closeHours: closeHours,
+                                ),
                                 onTap: (opt) {
                                   final prev = b.attendanceStatus;
                                   final active = prev == opt.key;
@@ -1116,9 +1121,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                     marked.then((fee) {
                                       // The amount the server actually took. The owner Late
                                       // Cancel is the late fee at any time. A coach Late
-                                      // Cancel is that fee outside the short window, and
-                                      // after the session has started. A no-show is the
-                                      // no-show fee. A freeze is decided there.
+                                      // Cancel is that fee only more than the short
+                                      // window before the start. After the start a coach
+                                      // can check in or mark a no-show. A freeze is
+                                      // decided on the server.
                                       _rememberFeeNote(b.id, next, attendee.name, fee);
                                       final cents = attendanceFeeCents(fee);
                                       final onBalance = fee?["balanceRecorded"] == true && fee?["processing"] != true;
@@ -1188,10 +1194,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   }
                                 },
                               ),
-                              if (lateLocked) ...[
+                              if (afterStart || lateLocked) ...[
                                 const SizedBox(height: 8),
                                 CoachFeeNoteBanner(
-                                  text: coachLateCancelLockedMessage(closeHours: closeHours),
+                                  text: afterStart
+                                      ? coachAfterStartLockedMessage
+                                      : coachLateCancelLockedMessage(closeHours: closeHours),
                                 ),
                               ],
                               if (_feeNotes[b.id] != null) ...[
