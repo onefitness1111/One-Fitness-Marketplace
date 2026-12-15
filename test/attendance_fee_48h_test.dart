@@ -73,8 +73,8 @@ void main() {
     expect(sql.contains("create or replace function public.session_fee_clock"), isFalse);
 
     final settings = File("lib/features/trainer/settings/customize_platform_screen.dart").readAsStringSync();
-    expect(settings, contains("A coach or owner Late Cancel charges this whenever they mark it"));
-    expect(settings, contains("The Late Cancel button does not use this amount"));
+    expect(settings, contains("The owner charges this whenever they mark Late Cancel"));
+    expect(settings, contains("A coach cannot mark Late Cancel inside this window before the session starts"));
     expect(settings, contains("A client cancelling their own session inside this many hours pays the fee below"));
   });
 }

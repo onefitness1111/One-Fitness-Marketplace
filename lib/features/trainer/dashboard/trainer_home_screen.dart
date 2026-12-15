@@ -37,6 +37,7 @@ import "../../../data/models/client_info.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/providers/beep_providers.dart";
 import "../../../data/providers/client_balances_provider.dart";
+import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/dashboard_extras.dart";
 import "../../../data/providers/trainer_providers.dart";
@@ -277,6 +278,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     final detailsReady = ref.watch(homeDetailsReadyProvider);
     final trainerAuth = ref.watch(trainerAuthProvider);
     final isOwner = trainerAuth == "owner";
+    final closeHours = ref.watch(platformSettingsProvider).noShowCancelHours;
     final roster = ref.watch(trainerRosterProvider);
     final trainers = ref.watch(trainersProvider);
     final bookings = ref.watch(allBookingsProvider);
@@ -1004,6 +1006,11 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                           ? computeClientStatus(rec, bookings: bookings.where((x) => x.clientId == b.clientId).toList())
                           : null;
                       final t = trainers.where((x) => x.id == b.trainerId);
+                      final lateLocked = coachLateCancelLocked(
+                        isOwner: isOwner,
+                        booking: b,
+                        closeHours: closeHours,
+                      );
                       return AppCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1087,6 +1094,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                               const SizedBox(height: 9),
                               AttendanceButtonRow(
                                 selected: b.attendanceStatus,
+                                disabled: lateLocked ? const {"late-cancel"} : const {},
                                 onTap: (opt) {
                                   final prev = b.attendanceStatus;
                                   final active = prev == opt.key;
@@ -1106,9 +1114,11 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   if (next == "early-cancel" || next == "late-cancel" || next == "no-show") {
                                     final coachName = t.isNotEmpty ? t.first.displayTitle : "Your coach";
                                     marked.then((fee) {
-                                      // The amount the server actually took. A coach or owner
-                                      // Late Cancel is the late fee whenever it is marked.
-                                      // A no-show is the no-show fee. A freeze is decided there.
+                                      // The amount the server actually took. The owner Late
+                                      // Cancel is the late fee at any time. A coach Late
+                                      // Cancel is that fee outside the short window, and
+                                      // after the session has started. A no-show is the
+                                      // no-show fee. A freeze is decided there.
                                       _rememberFeeNote(b.id, next, attendee.name, fee);
                                       final cents = attendanceFeeCents(fee);
                                       final onBalance = fee?["balanceRecorded"] == true && fee?["processing"] != true;
@@ -1178,6 +1188,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                   }
                                 },
                               ),
+                              if (lateLocked) ...[
+                                const SizedBox(height: 8),
+                                CoachFeeNoteBanner(
+                                  text: coachLateCancelLockedMessage(closeHours: closeHours),
+                                ),
+                              ],
                               if (_feeNotes[b.id] != null) ...[
                                 const SizedBox(height: 8),
                                 CoachFeeNoteBanner(text: _feeNotes[b.id]!),
