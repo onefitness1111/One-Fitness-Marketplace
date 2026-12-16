@@ -1,12 +1,12 @@
 import "dart:async";
 
-import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/legal/sms_opt_in_prompt.dart";
+import "../../../core/navigation/back_swipe.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/notification_handoff.dart";
 import "../../../core/notifications/notification_navigation.dart";
@@ -140,7 +140,6 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   // swallowed by the PopScope below, which intercepts pop attempts whenever
   // canPop is false to run its own back-history logic instead.
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  Offset? _dragStart;
 
   // The single source of truth for "what does back mean right now" — used
   // by the top-bar back button, the swipe gesture, and system back/OS
@@ -231,40 +230,11 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     }
   }
 
-  void _onPointerDown(PointerDownEvent e) {
-    // A touch drawing a signature is never a swipe-back.
-    if (SignaturePad.drawingPointers.contains(e.pointer)) {
-      _dragStart = null;
-      return;
-    }
-    if (e.buttons == kPrimaryButton || e.kind != PointerDeviceKind.mouse) {
-      _dragStart = e.position;
-    }
-  }
-
   // Screens that own their own horizontal swipe (a SwipeableTabView between
-  // sub-tabs) — the shell's swipe-to-go-back gesture below would otherwise
-  // fire on the exact same rightward drag a user makes to flip back a tab,
+  // sub-tabs) — the shell's swipe-to-go-back gesture would otherwise fire
+  // on the exact same rightward drag a user makes to flip back a tab,
   // navigating the whole screen away instead of just changing tabs.
   static const _swipeOwnedByScreen = {"plans", "progress", "photos", "measurements"};
-
-  void _onPointerUp(PointerUpEvent e) {
-    final start = _dragStart;
-    _dragStart = null;
-    if (start == null) return;
-    if (_swipeOwnedByScreen.contains(ref.read(clientScreenProvider))) return;
-    if (SwipeableTabView.ownsHorizontalSwipe) return;
-    final delta = e.position - start;
-    // Ignore drags starting inside the Drawer's own left-edge-swipe-to-
-    // open hitbox (Scaffold's default drawerEdgeDragWidth) so the two
-    // gestures never fight over the same swipe; require a deliberate,
-    // mostly-horizontal, rightward motion.
-    if (start.dx > 24 &&
-        delta.dx > 80 &&
-        delta.dx.abs() > delta.dy.abs() * 1.5) {
-      _handleBack();
-    }
-  }
 
   /// The tour is a full-screen, tap-absorbing overlay. It used to re-arm
   /// every single time the client landed back on Dashboard, so coming back
@@ -595,10 +565,9 @@ class _ClientShellState extends ConsumerState<ClientShell> {
               },
             ),
           ),
-          child: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: _onPointerDown,
-          onPointerUp: _onPointerUp,
+          child: BackSwipeListener(
+          onBack: _handleBack,
+          ignored: () => _swipeOwnedByScreen.contains(ref.read(clientScreenProvider)),
           child: Stack(
             children: [
               SafeArea(
