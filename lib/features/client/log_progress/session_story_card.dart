@@ -109,7 +109,9 @@ class SessionStoryCard extends StatelessWidget {
                       const SizedBox(height: 16),
                       _RingsRow(story: story),
                       if (story.hasPrs) ...[
-                        const SizedBox(height: 16),
+                        // About 5 logical px more than the previous gap once
+                        // the 1080 card is fitted onto a phone.
+                        const SizedBox(height: 32),
                         _PrBlock(story: story),
                       ],
                       const SizedBox(height: 12),
@@ -252,36 +254,38 @@ class _RingStat extends StatelessWidget {
       child: Column(
         children: [
           SizedBox(
-            width: 250,
-            height: 250,
+            width: 125,
+            height: 125,
             child: Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
                 const OverflowBox(
-                  maxWidth: 460,
-                  maxHeight: 460,
+                  maxWidth: 230,
+                  maxHeight: 230,
                   child: CustomPaint(
                     painter: _NeonRingPainter(),
-                    size: Size(460, 460),
+                    size: Size(230, 230),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       value,
+                      maxLines: 1,
+                      softWrap: false,
                       style: storyText(
-                        size: tight ? 48 : (compact ? 62 : 78),
+                        size: tight ? 24 : (compact ? 31 : 39),
                         weight: FontWeight.w700,
-                        letterSpacing: compact ? -2 : -1,
+                        letterSpacing: compact ? -1 : -0.5,
                         shadows: const [
-                          Shadow(color: Color(0x8CFFFFFF), blurRadius: 12),
+                          Shadow(color: Color(0x8CFFFFFF), blurRadius: 6),
                           Shadow(
                             color: Color(0xE6000000),
-                            offset: Offset(0, 2),
-                            blurRadius: 8,
+                            offset: Offset(0, 1),
+                            blurRadius: 4,
                           ),
                         ],
                       ),
@@ -311,9 +315,9 @@ class _NeonRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    const stroke = 9.0;
-    // Outer diameter 250, matching the mockup ring.
-    const radius = (250 - stroke) / 2;
+    const stroke = 4.5;
+    // Outer diameter 125, half the original ring.
+    const radius = (125 - stroke) / 2;
 
     void glow(Color color, double sigma) {
       canvas.drawCircle(
@@ -327,10 +331,10 @@ class _NeonRingPainter extends CustomPainter {
       );
     }
 
-    glow(const Color(0x2EFFFFFF), 40);
-    glow(const Color(0x61FFFFFF), 22);
-    glow(const Color(0xB3FFFFFF), 12);
-    glow(const Color(0xF2FFFFFF), 5);
+    glow(const Color(0x2EFFFFFF), 20);
+    glow(const Color(0x61FFFFFF), 11);
+    glow(const Color(0xB3FFFFFF), 6);
+    glow(const Color(0xF2FFFFFF), 2.5);
 
     canvas.drawCircle(
       center,
@@ -345,12 +349,12 @@ class _NeonRingPainter extends CustomPainter {
     );
     canvas.drawCircle(
       center,
-      radius - 1,
+      radius - 0.5,
       Paint()
         ..color = const Color(0xE6FFFFFF)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 16
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+        ..strokeWidth = 8
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
     canvas.restore();
 
