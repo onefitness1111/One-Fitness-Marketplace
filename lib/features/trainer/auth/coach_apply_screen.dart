@@ -8,6 +8,7 @@ import "package:image_picker/image_picker.dart";
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/platform/read_bytes.dart";
 import "../../../core/platform/web_fallback.dart";
 
@@ -268,6 +269,7 @@ class _CoachApplyScreenState extends State<CoachApplyScreen> {
             if (pathOf("location-$i") != null) pathOf("location-$i"),
         ],
       });
+      MetaEvents.logSubmitApplication();
       if (mounted) setState(() => _sent = true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Placeholders. Replace with the real Meta App ID and client token.
+         See docs/meta-app-events.md. -->
+    <string name="facebook_app_id">META_APP_ID_PLACEHOLDER</string>
+    <string name="facebook_client_token">META_CLIENT_TOKEN_PLACEHOLDER</string>
+</resources>

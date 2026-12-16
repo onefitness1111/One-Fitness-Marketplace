@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/motion/booked_screen.dart";
 import "coach_profile_screen.dart";
@@ -271,6 +272,11 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         _showError(res.error ?? "The payment didn't go through.");
         return;
       }
+      MetaEvents.logCardPurchase(
+        cardSettled: !res.noPaymentNeeded && !res.bankProcessing,
+        amountCents: res.amountCents,
+        chargeId: res.chargeId ?? piId,
+      );
       SingleSessionOutcome out;
       try {
         out = await SupabaseService.confirmSingleSession(piId);
@@ -288,6 +294,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
 
   Future<void> _afterSingle(SingleSessionOutcome out, Trainer t, String sessionType, String discipline, int slot) async {
     if (out.booked) {
+      MetaEvents.logSchedule();
       final saved = await SupabaseService.loadBookingById(out.bookingId!);
       if (saved != null) {
         ref.read(allBookingsProvider.notifier).addBooking(saved);
@@ -888,6 +895,7 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
         ref.read(allBookingsProvider.notifier).cancelBooking(rescheduling.id);
       }
       final saved = await SupabaseService.insertBooking(draft);
+      MetaEvents.logSchedule();
       // Both lists: the client's own (their upcoming sessions) and the
       // gym-wide one the slot list reads for "Booked" / "x of 4 open".
       final allBookings = ref.read(allBookingsProvider.notifier);

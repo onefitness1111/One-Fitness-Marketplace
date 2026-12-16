@@ -102,6 +102,12 @@
 					<string>onefitness</string>
 				</array>
 			</dict>
+			<dict>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>fbMETA_APP_ID_PLACEHOLDER</string>
+				</array>
+			</dict>
 		</array>
 		<!-- Lets APNs wake the app for a push while it's backgrounded or
 		     terminated. Without this, iOS delivers only when the app
@@ -121,5 +127,21 @@
 		<array>
 			<string>tel</string>
 		</array>
+		<!-- Meta App Events. Placeholders until the real App ID and client
+		     token are filled in (see docs/meta-app-events.md). Auto-init
+		     stays off so the SDK does not start until Dart says so, and
+		     metadata logging stays off so deep links are not attached. -->
+		<key>FacebookAppID</key>
+		<string>META_APP_ID_PLACEHOLDER</string>
+		<key>FacebookClientToken</key>
+		<string>META_CLIENT_TOKEN_PLACEHOLDER</string>
+		<key>FacebookDisplayName</key>
+		<string>ONE Fitness</string>
+		<key>FacebookAutoInitEnabled</key>
+		<false/>
+		<key>FBSDKAutoLogMetaDataEnabled</key>
+		<false/>
+		<key>NSUserTrackingUsageDescription</key>
+		<string>ONE Fitness uses this to measure which ads bring new members to the app. We never share your health data.</string>
 	</dict>
 </plist>

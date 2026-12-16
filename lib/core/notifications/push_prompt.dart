@@ -4,6 +4,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:app_settings/app_settings.dart";
+import "../analytics/meta_events.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
 import "ios_preview_tip.dart";
@@ -69,6 +70,7 @@ class PushNoticeNotifier extends Notifier<PushNotice> {
       final settings = await FirebaseMessaging.instance.getNotificationSettings();
       if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
         await FirebaseMessaging.instance.requestPermission();
+        await MetaEvents.requestTrackingIfNeeded();
       } else if (settings.authorizationStatus == AuthorizationStatus.denied) {
         await AppSettings.openAppSettings();
       }

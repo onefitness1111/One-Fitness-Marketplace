@@ -1,6 +1,7 @@
 import "dart:async";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/cash_purchase.dart";
@@ -303,6 +304,11 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
           couponCode: couponCode.isEmpty ? null : couponCode,
           paymentMethod: tender == PayTender.ach ? "ach" : "card",
           businessName: ref.read(platformSettingsProvider).businessName,
+          // A program is not one of the four content types, so it is
+          // reported with packages.
+          checkoutContentType: plan.kind == PlanKind.membership
+              ? MetaEvents.contentMembership
+              : MetaEvents.contentPackage,
         );
         if (result.cancelled) {
           if (mounted) setState(() => _busyPlanId = null);
@@ -312,6 +318,11 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
           if (mounted) setState(() => _error = result.error);
           return;
         }
+        MetaEvents.logCardPurchase(
+          cardSettled: !result.noPaymentNeeded && !result.bankProcessing && tender != PayTender.ach,
+          amountCents: result.amountCents,
+          chargeId: result.chargeId,
+        );
         final membership = plan.kind == PlanKind.membership;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

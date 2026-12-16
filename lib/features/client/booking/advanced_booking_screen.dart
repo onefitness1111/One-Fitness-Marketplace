@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:uuid/uuid.dart";
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/calendar/device_calendar_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/session/prompt_data.dart";
@@ -361,6 +362,7 @@ class _AdvancedBookingScreenState extends ConsumerState<AdvancedBookingScreen> {
         );
         try {
           final saved = await SupabaseService.insertBooking(draft);
+          MetaEvents.logSchedule();
           ref.read(clientBookingsProvider.notifier).addBooking(saved);
           ref.read(allBookingsProvider.notifier).addBooking(saved);
           firstBooked ??= saved;
