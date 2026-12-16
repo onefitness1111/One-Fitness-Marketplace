@@ -8,7 +8,9 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:image_picker/image_picker.dart";
 import "package:path_provider/path_provider.dart";
 
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/platform/share_bytes.dart";
+import "../../../core/platform/social_share.dart";
 import "../../../core/platform/story_playback.dart";
 import "../../../core/platform/story_video_export.dart";
 import "../../../core/platform/story_video_request.dart";
@@ -17,11 +19,11 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/session_story.dart";
 import "../../../core/utils/share_origin.dart";
 import "../../../core/utils/story_video.dart";
-import "../../../core/widgets/app_buttons.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "session_story_card.dart";
+import "share_destination_bar.dart";
 import "story_video_ui.dart";
 
 /// Gold edge on the black share image. Fixed so a light theme does not
@@ -502,11 +504,16 @@ class SessionSharePreviewScreen extends StatefulWidget {
     required this.story,
     this.photoBytes,
     this.video,
+    this.shareHandler,
   });
 
   final SessionStory story;
   final Uint8List? photoBytes;
   final StoryShareVideo? video;
+
+  /// Tests pass this so a tap does not write a file or open a share sheet.
+  /// The phone leaves it null and uses [deliverWorkoutShare].
+  final Future<String?> Function(ShareDestination destination)? shareHandler;
 
   @override
   State<SessionSharePreviewScreen> createState() =>
@@ -556,81 +563,142 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
     if (mounted) setState(() => _playing = _playback.isPlaying);
   }
 
-  Future<void> _share() async {
-    final video = widget.video;
-    if (video?.path == null) {
+  Future<void> _onDestination(ShareDestination destination) async {
+    final handler = widget.shareHandler;
+    if (handler != null) {
       setState(() => _busy = true);
       try {
-        await shareStoryBoundary(boundaryKey: _boundary, origin: context);
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Couldn't open the share sheet.")),
-          );
-        }
+        final notice = await handler(destination);
+        if (!mounted || notice == null || notice.isEmpty) return;
+        _showNotice(notice);
       } finally {
         if (mounted) setState(() => _busy = false);
       }
       return;
     }
+
+    final preparingVideo = widget.video?.path != null;
     setState(() => _busy = true);
-    if (!mounted) return;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const _PreparingVideo(),
-      ),
-    );
-    try {
-      final overlay = await _writeOverlayPng();
-      if (overlay == null) {
-        _shareFailed();
-        return;
-      }
-      final matrix = _photoTransform.value.storage;
-      final dir = await getTemporaryDirectory();
-      final output = "${dir.path}/one-fitness-workout.mp4";
-      final exported = await exportStoryVideo(
-        StoryVideoRequest(
-          videoPath: video!.path!,
-          overlayPngPath: overlay,
-          outputPath: output,
-          start: video.start,
-          duration: video.duration,
-          brightness: storyBrightnessDefault,
-          mute: _muted,
-          boomerang: video.boomerang,
-          boomerangFrames: video.boomerangFrames,
-          scale: matrix[0] == 0 ? 1 : matrix[0],
-          translateX: matrix[12],
-          translateY: matrix[13],
+    if (preparingVideo && mounted) {
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => const _PreparingVideo(),
         ),
       );
-      if (!mounted) return;
-      if (exported == null) {
-        _shareFailed();
-        return;
-      }
-      await shareLocalFile(
-        path: exported,
-        mimeType: "video/mp4",
-        sharePositionOrigin: shareOriginFrom(context),
-      );
+    }
+    try {
+      final request = preparingVideo
+          ? await _videoRequest(destination)
+          : await _photoRequest(destination);
+      if (request == null || !mounted) return;
+      final notice = await deliverWorkoutShare(request);
+      if (!mounted || notice == null || notice.isEmpty) return;
+      _showNotice(notice);
     } catch (_) {
-      _shareFailed();
+      _shareFailed(
+        preparingVideo
+            ? "Couldn't prepare the video."
+            : "Couldn't open the share sheet.",
+      );
     } finally {
-      if (mounted) {
+      if (preparingVideo && mounted) {
         Navigator.of(context, rootNavigator: true).pop();
-        setState(() => _busy = false);
       }
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _shareFailed() {
+  Future<WorkoutShareRequest?> _photoRequest(ShareDestination destination) async {
+    final boundary = _boundary.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) {
+      _shareFailed("Couldn't open the share sheet.");
+      return null;
+    }
+    final image = await boundary.toImage(
+      pixelRatio: storyExportPixelRatio(boundary.size.width),
+    );
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (data == null) {
+      _shareFailed("Couldn't open the share sheet.");
+      return null;
+    }
+    final bytes = data.buffer.asUint8List();
+    final dir = await getTemporaryDirectory();
+    final path = "${dir.path}/one-fitness-workout.png";
+    await writeStoryTemp(path, bytes);
+    if (!mounted) return null;
+    return WorkoutShareRequest(
+      destination: destination,
+      path: path,
+      bytes: bytes,
+      mimeType: "image/png",
+      video: false,
+      metaAppId: kMetaAppId,
+      origin: shareOriginFrom(context),
+    );
+  }
+
+  Future<WorkoutShareRequest?> _videoRequest(ShareDestination destination) async {
+    final video = widget.video;
+    if (video?.path == null) return null;
+    final overlay = await _writeOverlayPng();
+    if (overlay == null) {
+      _shareFailed("Couldn't prepare the video.");
+      return null;
+    }
+    final matrix = _photoTransform.value.storage;
+    final dir = await getTemporaryDirectory();
+    final output = "${dir.path}/one-fitness-workout.mp4";
+    final exported = await exportStoryVideo(
+      StoryVideoRequest(
+        videoPath: video!.path!,
+        overlayPngPath: overlay,
+        outputPath: output,
+        start: video.start,
+        duration: video.duration,
+        brightness: storyBrightnessDefault,
+        mute: _muted,
+        boomerang: video.boomerang,
+        boomerangFrames: video.boomerangFrames,
+        scale: matrix[0] == 0 ? 1 : matrix[0],
+        translateX: matrix[12],
+        translateY: matrix[13],
+      ),
+    );
+    if (!mounted) return null;
+    if (exported == null) {
+      _shareFailed("Couldn't prepare the video.");
+      return null;
+    }
+    return WorkoutShareRequest(
+      destination: destination,
+      path: exported,
+      mimeType: "video/mp4",
+      video: true,
+      metaAppId: kMetaAppId,
+      origin: shareOriginFrom(context),
+    );
+  }
+
+  void _shareFailed(String message) {
     if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showNotice(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Couldn't prepare the video.")),
+      SnackBar(
+        backgroundColor: const Color(0xFF161617),
+        content: Text(
+          message,
+          style: const TextStyle(
+            color: shareCardGold,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 
@@ -779,13 +847,9 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
                 ),
               ],
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
-            child: BtnGold(
-              onPressed: _busy ? null : _share,
-              full: true,
-              child: Text(_busy ? "Saving…" : "Share"),
-            ),
+          ShareDestinationBar(
+            busy: _busy,
+            onPressed: _onDestination,
           ),
         ],
       ),

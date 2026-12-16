@@ -11,5 +11,6 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         StoryVideoExporter.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        SocialShare.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 }

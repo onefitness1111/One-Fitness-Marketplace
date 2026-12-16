@@ -120,6 +120,17 @@
         <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token"/>
         <meta-data android:name="com.facebook.sdk.AutoInitEnabled" android:value="false"/>
         <meta-data android:name="com.facebook.sdk.AutoLogMetaDataEnabled" android:value="false"/>
+        <!-- Workout share buttons hand a photo or video to Instagram,
+             Facebook, and X. The file stays in app cache. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_file_paths" />
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -140,6 +151,11 @@
         </intent>
         <!-- So the app can see whether Health Connect is installed. -->
         <package android:name="com.google.android.apps.healthdata"/>
+        <!-- Share workout: see whether these apps are installed, then
+             hand them the card. -->
+        <package android:name="com.instagram.android"/>
+        <package android:name="com.facebook.katana"/>
+        <package android:name="com.twitter.android"/>
         <intent>
             <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>
         </intent>

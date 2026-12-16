@@ -126,6 +126,14 @@
 		<key>LSApplicationQueriesSchemes</key>
 		<array>
 			<string>tel</string>
+			<!-- Share workout buttons ask whether these apps are installed
+			     before opening them. iOS only answers for schemes listed here. -->
+			<string>instagram</string>
+			<string>instagram-stories</string>
+			<string>instagram-reels</string>
+			<string>facebook-stories</string>
+			<string>fb</string>
+			<string>twitter</string>
 		</array>
 		<!-- Meta App Events. Placeholders until the real App ID and client
 		     token are filled in (see docs/meta-app-events.md). Auto-init
