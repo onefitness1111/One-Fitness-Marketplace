@@ -91,9 +91,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _openedFromNotification = false;
   String? _messageSyncKey;
 
+  /// True while the thread is sitting on the newest message. A message that
+  /// arrives then is scrolled into view. Scrolling up to read history turns
+  /// this off until the person comes back to the bottom.
+  bool _pinnedToLatest = true;
+  bool _movingToLatest = false;
+
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_noteScrollAnchor);
     final pending = ref.read(clientChatOpenRequestProvider);
     if (pending != null && pending.isNotEmpty) {
       _recipientId = pending;
@@ -106,6 +113,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ref.read(clientChatOpenRequestProvider.notifier).clear();
       });
     }
+    if (_view == _ChatView.thread) _revealLatest();
     _loadPrefs();
   }
 
@@ -146,7 +154,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
     if (_isSetUp && _view == _ChatView.thread && _recipientId != null) {
       _markOpen(_recipientId!);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom(animate: false));
+      _pinnedToLatest = true;
+      _revealLatest();
     }
   }
 
@@ -168,8 +177,57 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _view = _ChatView.thread;
     });
     _markOpen(recipientId);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    _pinnedToLatest = true;
+    _revealLatest();
   }
+
+  void _noteScrollAnchor() {
+    if (_movingToLatest || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _pinnedToLatest = threadIsPinnedToLatest(
+      hasScroll: true,
+      pixels: position.pixels,
+      maxScrollExtent: position.maxScrollExtent,
+    );
+  }
+
+  /// Brings the newest message on screen after this frame, once the list
+  /// has laid out the row that just arrived.
+  void _revealLatest() {
+    if (!_pinnedToLatest) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest());
+  }
+
+  void _jumpToLatest([int attempt = 0]) {
+    if (!mounted || !_pinnedToLatest) return;
+    if (!_scrollController.hasClients) {
+      if (attempt >= 3) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest(attempt + 1));
+      return;
+    }
+    _movingToLatest = true;
+    _scrollToBottom(animate: false);
+    _movingToLatest = false;
+    _pinnedToLatest = true;
+    // The new row can finish laying out on the next frame. Jump again so it
+    // is not left just below the fold.
+    if (attempt == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest(1));
+    }
+  }
+
+  void _revealIfThreadGrew(List<CommMessage>? before, List<CommMessage> after) {
+    if (_view != _ChatView.thread || _recipientId == null) return;
+    final coachId = _recipientId!;
+    final oldId = newestMessageId(_messagesInThread(before ?? const [], coachId));
+    final newId = newestMessageId(_messagesInThread(after, coachId));
+    if (newId != null && newId != oldId) _revealLatest();
+  }
+
+  List<CommMessage> _messagesInThread(List<CommMessage> comms, String coachId) =>
+      comms.where((c) => c.trainerId == null || c.trainerId == coachId).toList();
+
+  Future<void> _reloadMessages() => requestMessageRefresh();
 
   void _scrollToBottom({bool animate = true}) {
     if (!_scrollController.hasClients) return;
@@ -238,8 +296,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
     _msgController.clear();
     setState(() => _pendingIds.add(tempId));
+    _pinnedToLatest = true;
     ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(comms: [pending, ...r.comms]));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    _revealLatest();
     var savedOk = false;
     CommMessage? savedRow;
     try {
@@ -360,6 +419,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<ClientRecord>(clientRecordProvider, (previous, next) {
+      _revealIfThreadGrew(previous?.comms, next.comms);
+    });
     ref.listen<String?>(clientChatOpenRequestProvider, (previous, next) {
       if (next == null || next.isEmpty) return;
       setState(() {
@@ -369,6 +431,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _openedFromNotification = true;
       });
       _markOpen(next);
+      _pinnedToLatest = true;
+      _revealLatest();
       ref.read(clientChatOpenRequestProvider.notifier).clear();
     });
     return ChatEntryGate(child: _buildChat(context));
@@ -458,12 +522,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               conversations: _recentConversations(client, candidates, ref.watch(unreadChatKeysProvider)),
               emptyText: "No conversations yet. Message your coach below — they'll see it right away.",
               newChatLabel: "New message",
+              onRefresh: _reloadMessages,
               onOpen: (coachId) {
                 setState(() {
                   _recipientId = coachId;
                   _view = _ChatView.thread;
                 });
                 _markOpen(coachId);
+                _pinnedToLatest = true;
+                _revealLatest();
               },
               onNewChat: () => setState(() => _view = _ChatView.picker),
             ),
@@ -476,9 +543,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       (t) => t.id == _recipientId,
       orElse: () => candidates.first,
     );
-    final thread = client.comms
-        .where((c) => c.trainerId == null || c.trainerId == selectedCoach.id)
-        .toList()
+    final thread = _messagesInThread(client.comms, selectedCoach.id)
       ..sort((a, b) => a.sentAt.compareTo(b.sentAt));
 
     return LocalBackScope(
@@ -492,22 +557,37 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onChange: () => _openChangeSheet(realCandidates: realCandidates, businessName: settings.businessName),
         ),
         Expanded(
-          child: thread.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      "No messages yet — everything you send here is timestamped and logged.",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+          child: RefreshIndicator(
+            color: AppColors.gold,
+            onRefresh: _reloadMessages,
+            child: thread.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: constraints.maxHeight,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                "No messages yet — everything you send here is timestamped and logged.",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  )
+                : ListView(
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    children: _buildBubbleList(thread, selectedCoach, info.id),
                   ),
-                )
-              : ListView(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  children: _buildBubbleList(thread, selectedCoach, info.id),
-                ),
+          ),
         ),
         const SmsOptInPromptSlot(padding: EdgeInsets.fromLTRB(16, 0, 16, 8)),
         _Composer(

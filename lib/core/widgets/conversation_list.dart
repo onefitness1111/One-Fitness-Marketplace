@@ -43,6 +43,7 @@ class ConversationList extends StatelessWidget {
     required this.conversations,
     required this.onOpen,
     required this.onNewChat,
+    this.onRefresh,
     this.onNewBroadcast,
     this.newChatLabel = "New message",
     this.emptyText = "No conversations yet.",
@@ -51,6 +52,9 @@ class ConversationList extends StatelessWidget {
   final List<ChatConversation> conversations;
   final ValueChanged<String> onOpen;
   final VoidCallback onNewChat;
+
+  /// Drag down to reload. Null leaves the list as it was.
+  final Future<void> Function()? onRefresh;
   final VoidCallback? onNewBroadcast;
   final String newChatLabel;
   final String emptyText;
@@ -60,18 +64,31 @@ class ConversationList extends StatelessWidget {
     return Column(
       children: [
         Expanded(
-          child: conversations.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      emptyText,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
-                    ),
+          child: _pullToRefresh(
+            onRefresh: onRefresh,
+            child: conversations.isEmpty
+              ? LayoutBuilder(
+                  builder: (context, constraints) => ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      SizedBox(
+                        height: constraints.maxHeight,
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              emptyText,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : ListView.separated(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   itemCount: conversations.length,
                   separatorBuilder: (context, i) => Divider(height: 1, color: AppColors.line, indent: 70),
@@ -144,6 +161,7 @@ class ConversationList extends StatelessWidget {
                     );
                   },
                 ),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -177,6 +195,19 @@ class ConversationList extends StatelessWidget {
       ],
     );
   }
+}
+
+Widget _pullToRefresh({
+  required Future<void> Function()? onRefresh,
+  required Widget child,
+}) {
+  final refresh = onRefresh;
+  if (refresh == null) return child;
+  return RefreshIndicator(
+    color: AppColors.gold,
+    onRefresh: refresh,
+    child: child,
+  );
 }
 
 /// Time for today, weekday within the last week, date beyond that — the

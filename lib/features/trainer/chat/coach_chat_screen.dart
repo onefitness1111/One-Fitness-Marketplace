@@ -113,6 +113,11 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   String? _messageSyncKey;
   void Function()? _surfaceReload;
 
+  /// True while this thread is sitting on the newest message. A reply that
+  /// arrives then — from the app or by text — is scrolled into view.
+  bool _pinnedToLatest = true;
+  bool _movingToLatest = false;
+
   /// Text outcomes for messages staff chose to also text, so the sender
   /// sees when a text was skipped and, on the latest outgoing text, whether
   /// the carrier delivered it.
@@ -155,6 +160,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_noteScrollAnchor);
     _loadPrefs();
     _loadStaff();
     _surfaceReload = () {
@@ -388,7 +394,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     });
     if (_isSetUp) {
       _markThreadRead(_recipientId!);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom(animate: false));
+      _pinnedToLatest = true;
+      _revealLatest();
     }
   }
 
@@ -423,7 +430,67 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       _view = _ChatView.thread;
     });
     _markThreadRead(recipientId);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    _pinnedToLatest = true;
+    _revealLatest();
+  }
+
+  void _noteScrollAnchor() {
+    if (_movingToLatest || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _pinnedToLatest = threadIsPinnedToLatest(
+      hasScroll: true,
+      pixels: position.pixels,
+      maxScrollExtent: position.maxScrollExtent,
+    );
+  }
+
+  void _revealLatest() {
+    if (!_pinnedToLatest) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest());
+  }
+
+  void _jumpToLatest([int attempt = 0]) {
+    if (!mounted || !_pinnedToLatest) return;
+    if (!_scrollController.hasClients) {
+      if (attempt >= 3) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest(attempt + 1));
+      return;
+    }
+    _movingToLatest = true;
+    _scrollToBottom(animate: false);
+    _movingToLatest = false;
+    _pinnedToLatest = true;
+    // The new row can finish laying out on the next frame. Jump again so it
+    // is not left just below the fold.
+    if (attempt == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest(1));
+    }
+  }
+
+  Future<void> _reloadMessages() => requestMessageRefresh();
+
+  void _revealIfClientThreadGrew(
+    Map<String, ClientRecord>? previous,
+    Map<String, ClientRecord> next, {
+    required String? trainerAuth,
+    required bool isOwner,
+  }) {
+    if (_view != _ChatView.thread || _recipientId == null) return;
+    final id = _recipientId!;
+    final oldId = newestMessageId(_visibleThread(previous?[id]?.comms ?? const [], trainerAuth: trainerAuth, isOwner: isOwner));
+    final newId = newestMessageId(_visibleThread(next[id]?.comms ?? const [], trainerAuth: trainerAuth, isOwner: isOwner));
+    if (newId != null && newId != oldId) _revealLatest();
+  }
+
+  List<CommMessage> _visibleThread(
+    List<CommMessage> comms, {
+    required String? trainerAuth,
+    required bool isOwner,
+  }) {
+    if (isOwner) {
+      return messagesForOwnerThread(comms, coachKey: _ownerCoachKey ?? kOwnerBusinessKey, ownerIds: _ownerIds());
+    }
+    return comms.where((m) => staffSeesMessage(m, isOwner: false, trainerAuth: trainerAuth)).toList();
   }
 
   /// Marks a client's unread messages read the moment the coach actually
@@ -520,8 +587,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     );
     _msgController.clear();
     setState(() => _pendingIds.add(tempId));
+    _pinnedToLatest = true;
     ref.read(trainerClientRecordsProvider.notifier).update(client.id, (r) => r.copyWith(comms: [pending, ...r.comms]));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    _revealLatest();
     try {
       final saved = await SupabaseService.sendMessage(
         clientId: client.id,
@@ -711,6 +779,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         _view = _ChatView.thread;
         _prefsLoaded = true;
       });
+      _pinnedToLatest = true;
+      _revealLatest();
       if (owner) {
         _markOwnerThreadRead(next, coachKey);
       } else {
@@ -742,6 +812,9 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   Widget _buildChat(BuildContext context) {
     final trainerAuth = ref.watch(trainerAuthProvider);
     final isOwner = trainerAuth == "owner";
+    ref.listen<Map<String, ClientRecord>>(trainerClientRecordsProvider, (previous, next) {
+      _revealIfClientThreadGrew(previous, next, trainerAuth: trainerAuth, isOwner: isOwner);
+    });
     _syncLiveChat(showingChat: ref.watch(trainerModeProvider) == "chat", isOwner: isOwner);
     if (!_prefsLoaded) {
       return Center(child: Text("Loading your chats…", style: TextStyle(fontSize: 14, color: AppColors.txt)));
@@ -861,6 +934,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
               emptyText: _ownerQuery.trim().isEmpty && _ownerFilter == kOwnerFilterAll
                   ? "No conversations yet. Start one with a client below — everything you send is timestamped and logged."
                   : "No conversations match.",
+              onRefresh: _reloadMessages,
               onOpen: (id) {
                 if (id.startsWith("squad:")) {
                   setState(() {
@@ -887,6 +961,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                   _view = _ChatView.thread;
                 });
                 _markOwnerThreadRead(parsed.clientId, parsed.coachKey);
+                _pinnedToLatest = true;
+                _revealLatest();
               },
               onNewChat: () => setState(() => _view = _ChatView.picker),
               onNewBroadcast: () => setState(() => _view = _ChatView.broadcast),
@@ -916,6 +992,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
           ),
           Expanded(
             child: ConversationList(
+              onRefresh: _reloadMessages,
               conversations: [
                 if (_coachFilter == 0) ..._recentConversations(roster, records, trainerAuth, isOwner, unreadKeys),
                 ..._staffConversations(unreadKeys),
@@ -943,6 +1020,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                   _view = _ChatView.thread;
                 });
                 _markThreadRead(clientId);
+                _pinnedToLatest = true;
+                _revealLatest();
               },
               onNewChat: () => setState(() => _view = _ChatView.picker),
               onNewBroadcast: () => setState(() => _view = _ChatView.broadcast),
@@ -972,22 +1051,37 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
           onChange: () => _openChangeSheet(roster),
         ),
         Expanded(
-          child: thread.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      "No messages yet — everything you send here is timestamped and logged.",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+          child: RefreshIndicator(
+            color: AppColors.gold,
+            onRefresh: _reloadMessages,
+            child: thread.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: constraints.maxHeight,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                "No messages yet — everything you send here is timestamped and logged.",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  )
+                : ListView(
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    children: _buildBubbleList(thread, client.id),
                   ),
-                )
-              : ListView(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  children: _buildBubbleList(thread, client.id),
-                ),
+          ),
         ),
         _Composer(
           controller: _msgController,
