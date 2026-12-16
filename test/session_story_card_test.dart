@@ -269,8 +269,9 @@ void main() {
     );
     expect(find.text("PRS THIS SESSION"), findsNothing);
     expect(find.text("Row"), findsNothing);
-    expect(find.text("Exercises"), findsOneWidget);
-    expect(find.text("Sets"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
+    expect(find.text("Sets"), findsNothing);
+    expect(find.text("Lbs Lifted"), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -280,12 +281,9 @@ void main() {
       buildSessionStory(log: _pullSession(), earlierLogs: _pullHistory()),
     );
     expect(find.text("Pull - Strength"), findsOneWidget);
-    expect(find.text("6"), findsOneWidget);
-    expect(find.text("16"), findsOneWidget);
-    expect(find.text("8,450"), findsOneWidget);
-    expect(find.text("Exercises"), findsOneWidget);
-    expect(find.text("Sets"), findsOneWidget);
-    expect(find.text("Lbs Lifted"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
+    expect(find.text("Sets"), findsNothing);
+    expect(find.text("Lbs Lifted"), findsNothing);
     expect(find.text("PRS THIS SESSION"), findsOneWidget);
     expect(find.text("Barbell Row"), findsOneWidget);
     expect(find.text("225 lbs"), findsOneWidget);
@@ -293,7 +291,8 @@ void main() {
     expect(find.text("180 lbs"), findsOneWidget);
     expect(find.byKey(const Key("story-trophy")), findsNWidgets(2));
     expect(find.text("Powered by"), findsOneWidget);
-    expect(find.text("The ONE Fitness Marketplace"), findsOneWidget);
+    expect(find.text("ONE Fitness"), findsOneWidget);
+    expect(find.text("The ONE Fitness Marketplace"), findsNothing);
     expect(find.textContaining("@"), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -310,7 +309,7 @@ void main() {
     final story = buildSessionStory(
       log: _session(
         title:
-            "A very long workout title that should stay on two lines and must not overflow the story card",
+            "A very long workout title that must stay on one line and must not overflow the story card",
         exercises: [
           for (final name in names)
             LoggedExercise(name: name, sets: [_set(1, 3, 300)]),
@@ -319,6 +318,9 @@ void main() {
       earlierLogs: [for (final name in names) _earlier(name, 100)],
     );
     await _pumpCard(tester, story);
+    final title = tester.widget<Text>(find.byKey(const Key("story-title")));
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
     expect(find.text("Barbell Row"), findsOneWidget);
     expect(find.text("Overhead Press"), findsOneWidget);
     expect(find.text("Back Squat"), findsNothing);

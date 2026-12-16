@@ -495,7 +495,7 @@ class _SessionShareButtonState extends ConsumerState<SessionShareButton> {
   }
 }
 
-/// Preview of the story, with a brightness slider when a photo is set.
+/// Preview of the story. A photo can be pinched and dragged.
 class SessionSharePreviewScreen extends StatefulWidget {
   const SessionSharePreviewScreen({
     super.key,
@@ -516,8 +516,9 @@ class SessionSharePreviewScreen extends StatefulWidget {
 class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
   final _boundary = GlobalKey();
   final _overlayBoundary = GlobalKey();
+  final _stackKey = GlobalKey();
   final _photoTransform = TransformationController();
-  double _brightness = storyBrightnessDefault;
+  double _hintBottom = 240;
   bool _busy = false;
   bool _playing = false;
   bool _muted = false;
@@ -597,7 +598,7 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
           outputPath: output,
           start: video.start,
           duration: video.duration,
-          brightness: _brightness,
+          brightness: storyBrightnessDefault,
           mute: _muted,
           boomerang: video.boomerang,
           boomerangFrames: video.boomerangFrames,
@@ -647,9 +648,40 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
     return path;
   }
 
+  /// Puts the reposition hint on the photo, just above the workout title.
+  /// The hint stays outside the share boundary, so it is not exported.
+  void _alignHint() {
+    final stack = _stackKey.currentContext;
+    final boundary = _boundary.currentContext;
+    if (stack == null || boundary == null) return;
+    Element? title;
+    void walk(Element element) {
+      if (element.widget.key == const Key("story-title")) {
+        title = element;
+        return;
+      }
+      element.visitChildElements(walk);
+    }
+
+    (boundary as Element).visitChildElements(walk);
+    final titleBox = title?.renderObject;
+    final stackBox = stack.findRenderObject();
+    if (titleBox is! RenderBox || stackBox is! RenderBox) return;
+    if (!titleBox.hasSize || !stackBox.hasSize || !titleBox.attached) return;
+    final top = titleBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    final bottom = stackBox.size.height - top.dy + 10;
+    if ((_hintBottom - bottom).abs() < 1) return;
+    setState(() => _hintBottom = bottom);
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasPhoto = _photo != null || _isVideo;
+    if (hasPhoto) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _alignHint();
+      });
+    }
     return Scaffold(
       key: const Key("session-share-preview"),
       backgroundColor: Colors.black,
@@ -687,76 +719,68 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
               ),
             ),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-              child: FittedBox(
-                child: RepaintBoundary(
-                  key: _boundary,
-                  child: SessionStoryCard(
-                    story: widget.story,
-                    photo: _photo,
-                    brightness: _brightness,
-                    photoTransform: hasPhoto ? _photoTransform : null,
+            child: Stack(
+              key: _stackKey,
+              fit: StackFit.expand,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                  child: FittedBox(
+                    child: RepaintBoundary(
+                      key: _boundary,
+                      child: SessionStoryCard(
+                        story: widget.story,
+                        photo: _photo,
+                        photoTransform: hasPhoto ? _photoTransform : null,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                if (hasPhoto)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: _hintBottom,
+                    child: IgnorePointer(
+                      child: _RepositionHint(
+                        _isVideo
+                            ? "Pinch or drag the video to reposition it."
+                            : "Pinch or drag the photo to reposition it.",
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (_isVideo)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    key: const Key("story-play"),
-                    onPressed: _togglePlay,
-                    icon: Icon(
-                      _playing ? Icons.pause : Icons.play_arrow,
-                      color: Colors.white,
-                    ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  key: const Key("story-play"),
+                  onPressed: _togglePlay,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _playing ? Icons.pause : Icons.play_arrow,
+                    color: Colors.white,
                   ),
-                  IconButton(
-                    key: const Key("story-mute"),
-                    onPressed: () {
-                      setState(() => _muted = !_muted);
-                      unawaited(_playback.setMuted(_muted));
-                    },
-                    icon: Icon(
-                      _muted ? Icons.volume_off : Icons.volume_up,
-                      color: Colors.white,
-                    ),
+                ),
+                IconButton(
+                  key: const Key("story-mute"),
+                  onPressed: () {
+                    setState(() => _muted = !_muted);
+                    unawaited(_playback.setMuted(_muted));
+                  },
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _muted ? Icons.volume_off : Icons.volume_up,
+                    color: Colors.white,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          if (hasPhoto) ...[
-            Text(
-              "Brightness",
-              style: TextStyle(color: AppColors.mute, fontSize: 13),
-            ),
-            Slider(
-              key: const Key("story-brightness"),
-              value: _brightness,
-              min: storyBrightnessMin,
-              max: storyBrightnessMax,
-              activeColor: Colors.white,
-              inactiveColor: const Color(0xFF3A3A3C),
-              onChanged: (v) => setState(() => _brightness = v),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text(
-                _isVideo
-                    ? "Pinch or drag the video to reposition it."
-                    : "Pinch or drag the photo to reposition it.",
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF8B8A85), fontSize: 12),
-              ),
-            ),
-          ],
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
             child: BtnGold(
               onPressed: _busy ? null : _share,
               full: true,
@@ -764,6 +788,31 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One line over the photo. Shrinks on a narrow phone instead of wrapping.
+class _RepositionHint extends StatelessWidget {
+  const _RepositionHint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Color(0xFF8B8A85),
+          fontSize: 12,
+          height: 1.15,
+        ),
       ),
     );
   }

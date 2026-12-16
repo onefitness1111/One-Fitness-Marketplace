@@ -243,7 +243,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked, isNull);
     expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
-    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    expect(find.text("Brightness"), findsNothing);
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.text("Pull - Strength"), findsOneWidget);
     expect(
@@ -325,7 +326,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key("story-play")), findsOneWidget);
     expect(find.byKey(const Key("story-mute")), findsOneWidget);
-    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    expect(find.text("Brightness"), findsNothing);
     expect(
       find.text("Pinch or drag the video to reposition it."),
       findsOneWidget,
@@ -363,7 +365,7 @@ void main() {
       tester.getSize(find.byKey(const Key("session-story-card"))),
       const Size(1080, 1920),
     );
-    expect(find.text("8,450"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
     expect(find.text("225 lbs"), findsOneWidget);
     expect(find.text("180 lbs"), findsOneWidget);
     expect(find.textContaining("@"), findsNothing);

@@ -1,5 +1,4 @@
 import "dart:typed_data";
-import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
 
@@ -68,8 +67,8 @@ class SessionStoryCard extends StatelessWidget {
   /// Overlay export. The video shows through; the fade and type stay.
   final bool transparentBackground;
 
-  /// Pinch and drag. Owned by the preview so a brightness change does not
-  /// reset the crop. Omitted on a still render.
+  /// Pinch and drag. Owned by the preview so a rebuild does not reset the
+  /// crop. Omitted on a still render.
   final TransformationController? photoTransform;
 
   @override
@@ -101,32 +100,16 @@ class SessionStoryCard extends StatelessWidget {
                   decoration: BoxDecoration(gradient: storyFade),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 78),
+                  padding: const EdgeInsets.only(bottom: 20),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 48),
-                        child: Text(
-                          story.title,
-                          key: const Key("story-title"),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: storyText(
-                            size: 76,
-                            weight: FontWeight.w600,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 58),
-                      _RingsRow(story: story),
+                      _StoryTitle(story.title),
                       if (story.hasPrs) ...[
-                        const SizedBox(height: 78),
+                        const SizedBox(height: 72),
                         _PrBlock(story: story),
                       ],
-                      const SizedBox(height: 64),
+                      const SizedBox(height: 48),
                       const _PoweredBy(),
                     ],
                   ),
@@ -140,22 +123,54 @@ class SessionStoryCard extends StatelessWidget {
   }
 }
 
-class _RingsRow extends StatelessWidget {
-  const _RingsRow({required this.story});
+/// One line. Shrinks to fit, then ellipsizes only once it would drop below
+/// a readable size on the 1080-wide card.
+class _StoryTitle extends StatelessWidget {
+  const _StoryTitle(this.text);
 
-  final SessionStory story;
+  final String text;
+
+  static const _size = 76.0;
+  static const _minScale = 0.55;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _RingStat(value: "${story.exercises}", label: "Exercises"),
-        const SizedBox(width: 64),
-        _RingStat(value: "${story.sets}", label: "Sets"),
-        const SizedBox(width: 64),
-        _RingStat(value: story.volumeText, label: story.volumeLabel),
-      ],
+    final style = storyText(
+      size: _size,
+      weight: FontWeight.w600,
+      letterSpacing: -0.5,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 40),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth;
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            maxLines: 1,
+            textAlign: TextAlign.center,
+          )..layout();
+          final natural = painter.width;
+          painter.dispose();
+          final scale = maxWidth <= 0 || natural <= maxWidth
+              ? 1.0
+              : ((maxWidth - 2) / natural).clamp(_minScale, 1.0);
+          return Text(
+            text,
+            key: const Key("story-title"),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: scale == 1
+                ? style
+                : style.copyWith(
+                    fontSize: _size * scale,
+                    letterSpacing: -0.5 * scale,
+                  ),
+          );
+        },
+      ),
     );
   }
 }
@@ -199,137 +214,6 @@ class _Photo extends StatelessWidget {
   }
 }
 
-class _RingStat extends StatelessWidget {
-  const _RingStat({required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = value.length >= 5;
-    final tight = value.length >= 7;
-    return SizedBox(
-      width: 270,
-      child: Column(
-        children: [
-          SizedBox(
-            width: 250,
-            height: 250,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                const OverflowBox(
-                  maxWidth: 460,
-                  maxHeight: 460,
-                  child: CustomPaint(
-                    painter: _NeonRingPainter(),
-                    size: Size(460, 460),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      value,
-                      style: storyText(
-                        size: tight ? 48 : (compact ? 62 : 78),
-                        weight: FontWeight.w700,
-                        letterSpacing: compact ? -2 : -1,
-                        shadows: const [
-                          Shadow(color: Color(0x8CFFFFFF), blurRadius: 12),
-                          Shadow(
-                            color: Color(0xE6000000),
-                            offset: Offset(0, 2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 34),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: storyText(size: 40, weight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NeonRingPainter extends CustomPainter {
-  const _NeonRingPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    const stroke = 9.0;
-    // Outer diameter 250, matching the mockup ring.
-    const radius = (250 - stroke) / 2;
-
-    void glow(Color color, double sigma) {
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
-      );
-    }
-
-    glow(const Color(0x2EFFFFFF), 40);
-    glow(const Color(0x61FFFFFF), 22);
-    glow(const Color(0xB3FFFFFF), 12);
-    glow(const Color(0xF2FFFFFF), 5);
-
-    canvas.drawCircle(
-      center,
-      radius - stroke / 2,
-      Paint()..color = const Color(0x40000000),
-    );
-
-    canvas.save();
-    canvas.clipPath(
-      Path()
-        ..addOval(Rect.fromCircle(center: center, radius: radius - stroke / 2)),
-    );
-    canvas.drawCircle(
-      center,
-      radius - 1,
-      Paint()
-        ..color = const Color(0xE6FFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 16
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
-    canvas.restore();
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 class _PrBlock extends StatelessWidget {
   const _PrBlock({required this.story});
 
@@ -359,7 +243,7 @@ class _PrBlock extends StatelessWidget {
               const Expanded(child: _HeaderLine(fadeOutLeft: false)),
             ],
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 36),
           for (var i = 0; i < shown.length; i++)
             _PrRow(
               pr: shown[i],
@@ -415,7 +299,7 @@ class _PrRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(6, 18, 6, 18),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
       decoration: BoxDecoration(
         border: underline
             ? const Border(bottom: BorderSide(color: Color(0x2EFFFFFF)))
@@ -540,13 +424,13 @@ class _PoweredBy extends StatelessWidget {
               letterSpacing: 1,
             ),
           ),
-          const SizedBox(width: 16),
-          const _WhiteLogo(),
-          const SizedBox(width: 16),
+          const SizedBox(width: 18),
+          const _BrandLogo(),
+          const SizedBox(width: 18),
           Text(
-            "The ONE Fitness Marketplace",
+            "ONE Fitness",
             style: storyText(
-              size: 30,
+              size: 32,
               weight: FontWeight.w700,
               letterSpacing: 1,
             ),
@@ -557,37 +441,17 @@ class _PoweredBy extends StatelessWidget {
   }
 }
 
-class _WhiteLogo extends StatelessWidget {
-  const _WhiteLogo();
+/// The real mark, unfiltered: black kettlebell and arms, white outline.
+class _BrandLogo extends StatelessWidget {
+  const _BrandLogo();
 
   @override
   Widget build(BuildContext context) {
-    Widget mark(Color color) {
-      return ColorFiltered(
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        child: Image.asset(
-          "assets/images/logo.png",
-          height: 40,
-          errorBuilder: (_, _, _) => const SizedBox(width: 40, height: 40),
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: 40,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Transform.translate(
-            offset: const Offset(0, 2),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-              child: mark(const Color(0xE6000000)),
-            ),
-          ),
-          mark(Colors.white),
-        ],
-      ),
+    return Image.asset(
+      "assets/images/logo.png",
+      height: 84,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 84),
     );
   }
 }
