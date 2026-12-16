@@ -19,7 +19,6 @@ import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/membership_utils.dart";
 import "../../../core/widgets/billing_address_form.dart";
 import "../../../core/widgets/widgets.dart";
-import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../data/models/membership_plan.dart";
@@ -30,7 +29,8 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "add_phone_screen.dart";
 import "waiver_signing_screen.dart";
-import "../dashboard/sessions_remaining_badge.dart";
+import "../../shared/membership_access_view.dart";
+import "../../../core/utils/membership_entries.dart";
 
 /// Mirrors MembershipsHub.jsx — current plan status (reusing the same badge
 /// shown on the Dashboard), plan details, browse-and-buy for a client with
@@ -75,6 +75,8 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
   String? _prorateChoicePlanId;
   bool _cancelBusy = false;
   bool _catalog = false;
+  bool _othersOpen = false;
+  String? _openEntryKey;
 
   /// The held plan (other than the primary one) being cancelled / kept.
   String? _heldBusyPlanId;
@@ -381,14 +383,14 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
 
   /// Cancel one of several plans the client holds, leaving the rest alone.
   /// A paid one runs to its paid-through date; a free one ends now.
-  Future<void> _cancelHeld(MembershipPlan p) async {
+  Future<void> _cancelHeld(MembershipPlan p, {String? entryKey}) async {
     setState(() {
       _heldBusyPlanId = p.id;
       _error = null;
     });
     Map<String, dynamic> preview;
     try {
-      preview = await SupabaseService.cancelMembership(preview: true, planId: p.id);
+      preview = await SupabaseService.cancelMembership(preview: true, planId: p.id, entryId: entryKey);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -430,14 +432,24 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _heldBusyPlanId = p.id);
     try {
-      final result = await SupabaseService.cancelMembership(planId: p.id);
+      final result = await SupabaseService.cancelMembership(planId: p.id, entryId: entryKey);
       final cancelsAt = result["cancelsAt"] as String?;
-      ref.read(clientInfoProvider.notifier).update((i) => i.copyWith(plans: [
+      ref.read(clientInfoProvider.notifier).update((i) {
+        if (entryKey == null) {
+          return i.copyWith(plans: [
             for (final e in i.plans)
               e.planId == p.id && e.status == "active"
                   ? (cancelsAt != null ? e.copyWith(cancelsAt: cancelsAt) : e.copyWith(status: "cancelled"))
                   : e,
-          ]));
+          ]);
+        }
+        final local = cancelMembershipEntry(i, ref.read(membershipPlansProvider), entryKey, cancelsAt: cancelsAt);
+        return i.copyWith(
+          plans: local.plans,
+          membershipPlanId: local.nextPlanId,
+          clearMembershipPlanId: local.clearedSlot,
+        );
+      });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));
     } finally {
@@ -446,15 +458,18 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
   }
 
   /// Undo a scheduled cancellation of one held plan.
-  Future<void> _keepHeld(MembershipPlan p) async {
+  Future<void> _keepHeld(MembershipPlan p, {String? entryKey}) async {
     setState(() {
       _heldBusyPlanId = p.id;
       _error = null;
     });
     try {
-      await SupabaseService.cancelMembership(resume: true, planId: p.id);
+      await SupabaseService.cancelMembership(resume: true, planId: p.id, entryId: entryKey);
       ref.read(clientInfoProvider.notifier).update((i) => i.copyWith(plans: [
-            for (final e in i.plans) e.planId == p.id && e.status == "active" ? e.copyWith(clearCancelsAt: true) : e,
+            for (var n = 0; n < i.plans.length; n++)
+              (entryKey == null ? i.plans[n].planId == p.id : membershipEntryKey(i.plans[n], n) == entryKey) && i.plans[n].status == "active"
+                  ? i.plans[n].copyWith(clearCancelsAt: true)
+                  : i.plans[n],
           ]));
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst("Exception: ", ""));
@@ -658,7 +673,10 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
       _error = null;
     });
     try {
-      final result = await SupabaseService.cancelMembership();
+      final infoNow = ref.read(clientInfoProvider);
+      final catalog = ref.read(membershipPlansProvider);
+      final primaryKey = membershipBoard(infoNow, catalog, ref.read(clientBookingsProvider)).primary?.key;
+      final result = await SupabaseService.cancelMembership(entryId: primaryKey);
       final cancelsAt = result["cancelsAt"] as String?;
       final feeCents = ((result["feeCents"] as num?) ?? 0).toInt();
       if (mounted && feeCents > 0) {
@@ -670,13 +688,19 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
           ),
         );
       }
-      ref.read(clientInfoProvider.notifier).update(
-            (i) => cancelsAt != null
-                ? i.copyWith(membershipCancelsAt: cancelsAt)
-                // Cancelled outright — drop the plan locally too, so the
-                // screen doesn't keep showing a plan the server just removed.
-                : _withMembershipEnded(i),
-          );
+      ref.read(clientInfoProvider.notifier).update((i) {
+        if (primaryKey == null) {
+          return cancelsAt != null ? i.copyWith(membershipCancelsAt: cancelsAt) : _withMembershipEnded(i);
+        }
+        final local = cancelMembershipEntry(i, catalog, primaryKey, cancelsAt: cancelsAt);
+        return i.copyWith(
+          plans: local.plans,
+          membershipPlanId: local.nextPlanId,
+          clearMembershipPlanId: local.clearedSlot,
+          membershipCancelsAt: cancelsAt,
+          clearMembershipCancelsAt: cancelsAt == null && local.clearedSlot,
+        );
+      });
       // An immediate cancel can hand the primary spot to another plan the
       // client holds (server-side) — pick that up from the real row.
       if (cancelsAt == null) {
@@ -696,7 +720,8 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     final bookings = ref.watch(clientBookingsProvider);
     final plans = ref.watch(membershipPlansProvider);
     final plansNotifier = ref.watch(membershipPlansProvider.notifier);
-    final plan = plansNotifier.byId(info.membershipPlanId);
+    final board = membershipBoard(info, plans, bookings);
+    final plan = board.primary?.plan ?? plansNotifier.byId(info.membershipPlanId);
     _ensureSubscriptionPrice(info, plan);
     final pendingPlan = info.pendingPlanId != null ? plansNotifier.byId(info.pendingPlanId) : null;
     // Everything held that grants sessions — the membership slot plus every
@@ -965,6 +990,25 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
       );
     }
 
+    final openKey = _openEntryKey;
+    if (openKey != null) {
+      final opened = board.all.where((membership) => membership.key == openKey).toList();
+      if (opened.isNotEmpty) {
+        final membership = opened.first;
+        return LocalBackScope(
+          isOpen: true,
+          onBack: () => setState(() => _openEntryKey = null),
+          child: MembershipDetailsView(
+            membership: membership,
+            onBack: () => setState(() => _openEntryKey = null),
+            onKeep: membership.entry.cancelsAt != null ? () => _keepHeld(membership.plan, entryKey: membership.key) : null,
+            onCancel: membership.entry.cancelsAt == null ? () => _cancelHeld(membership.plan, entryKey: membership.key) : null,
+            busy: _heldBusyPlanId != null || _cancelBusy,
+          ),
+        );
+      }
+    }
+
     return LocalBackScope(
       isOpen: _browsing,
       onBack: () => setState(() => _browsing = false),
@@ -980,7 +1024,6 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               child: Text("⚠ $_error", style: TextStyle(color: AppColors.errorText, fontSize: 12, fontWeight: FontWeight.w700)),
             ),
           if (plan != null && !_browsing) ...[
-            SessionsRemainingBadge(info: info, bookings: bookings, showEndNotice: false),
             if (cancelPending)
               Container(
                 margin: const EdgeInsets.only(top: 10),
@@ -1063,6 +1106,29 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (board.primary != null) ...[
+                    Row(
+                      children: [
+                        Text(
+                          plan.kind == PlanKind.package ? "PACKAGE" : "MEMBERSHIP",
+                          style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                        ),
+                        const SizedBox(width: 8),
+                        const PrimaryTag(),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(board.primary!.plan.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(membershipWhenLine(board.primary!.entry), style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                    SessionsLeftBlock(membership: board.primary!, showNote: false),
+                    const SizedBox(height: 12),
+                    Text(
+                      "PLAN DETAILS",
+                      style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   PlanDetailRow(label: "Plan", value: plan.name),
                   ClientMembershipPriceRows(
                     price: _agreed(info, plan),
@@ -1145,13 +1211,11 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               );
             }),
             const SizedBox(height: 10),
-            _HeldPackages(
-              info: info,
-              bookings: bookings,
-              plans: held.where((p) => p.id != plan.id).toList(),
-              onCancel: _cancelHeld,
-              onKeep: _keepHeld,
-              busyPlanId: _heldBusyPlanId,
+            OtherMembershipsFolder(
+              memberships: board.others,
+              open: _othersOpen,
+              onToggle: () => setState(() => _othersOpen = !_othersOpen),
+              onOpen: (membership) => setState(() => _openEntryKey = membership.key),
             ),
             if (!cancelPending) ...[
               SizedBox(
@@ -1201,13 +1265,11 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
             ],
           ] else ...[
             if (plan == null && held.isNotEmpty) ...[
-              _HeldPackages(
-                info: info,
-                bookings: bookings,
-                plans: held,
-                onCancel: _cancelHeld,
-                onKeep: _keepHeld,
-                busyPlanId: _heldBusyPlanId,
+              OtherMembershipsFolder(
+                memberships: board.all,
+                open: _othersOpen,
+                onToggle: () => setState(() => _othersOpen = !_othersOpen),
+                onOpen: (membership) => setState(() => _openEntryKey = membership.key),
               ),
               const HintBox(text: "No recurring membership right now — your packages above still work. Add a membership below whenever you like."),
             ] else if (plan == null)
@@ -1446,110 +1508,6 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
         ],
       ),
       ),
-    );
-  }
-}
-
-/// The packages (and any second access plan) a client holds besides the
-/// membership slot, each with its own balance — the slot alone can't show
-/// a membership and a package together, and both are what booking draws on.
-class _HeldPackages extends StatelessWidget {
-  const _HeldPackages({
-    required this.info,
-    required this.bookings,
-    required this.plans,
-    this.onCancel,
-    this.onKeep,
-    this.busyPlanId,
-  });
-  final ClientInfo info;
-  final List<Booking> bookings;
-  final List<MembershipPlan> plans;
-
-  /// Cancel one held membership on its own (the others are untouched).
-  final ValueChanged<MembershipPlan>? onCancel;
-
-  /// Undo a scheduled cancellation of one held membership.
-  final ValueChanged<MembershipPlan>? onKeep;
-  final String? busyPlanId;
-
-  @override
-  Widget build(BuildContext context) {
-    if (plans.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionLabel(plans.any((p) => p.kind == PlanKind.membership) ? "Your Other Plans" : "Your Packages"),
-        for (final p in plans)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppCard(
-              child: Builder(builder: (context) {
-                final max = effectiveMaxSessions(info, p);
-                final left = sessionsRemainingBalance(info, p, bookings);
-                final enrollment = info.plans.where((e) => e.planId == p.id && e.status == "active").firstOrNull;
-                final endsAt = enrollment?.cancelsAt;
-                final busy = busyPlanId == p.id;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
-                        Text(
-                          "$left of $max left",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                            color: left > 0 ? AppColors.gold : AppColors.errorText,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (p.allowedTypes.isNotEmpty || p.kind == PlanKind.membership)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          [
-                            if (p.allowedTypes.isNotEmpty) "Covers ${coversLabel(p)}",
-                            p.kind == PlanKind.membership ? "resets monthly" : "sessions never expire on their own",
-                          ].join(" · "),
-                          style: TextStyle(fontSize: 12, color: AppColors.mute),
-                        ),
-                      ),
-                    if (endsAt != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          "Cancelled — won't renew. You can keep using it until ${niceDate(endsAt)}.",
-                          style: TextStyle(fontSize: 12, color: AppColors.errorText, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    // Only a membership is cancelled from here — a package
-                    // is already paid in full and simply runs out.
-                    if (p.kind == PlanKind.membership && (endsAt != null ? onKeep != null : onCancel != null))
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: busyPlanId != null ? null : () => (endsAt != null ? onKeep : onCancel)!(p),
-                          style: TextButton.styleFrom(
-                            foregroundColor: endsAt != null ? AppColors.gold : AppColors.errorText,
-                            padding: EdgeInsets.zero,
-                            minimumSize: const Size(0, 32),
-                          ),
-                          child: Text(
-                            busy ? "Working…" : (endsAt != null ? "Keep this plan" : "Cancel this plan"),
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              }),
-            ),
-          ),
-        const SizedBox(height: 4),
-      ],
     );
   }
 }

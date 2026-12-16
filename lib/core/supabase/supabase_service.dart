@@ -2568,10 +2568,21 @@ class SupabaseService {
   }
 
   /// One entry of `clients.plans`.
+  static List<String> _bookedIds(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is String && item.isNotEmpty) item,
+    ];
+  }
+
   static ClientPlanEnrollment enrollmentFromJson(Map p) => ClientPlanEnrollment(
       planId: p["planId"] as String? ?? "",
       status: p["status"] as String? ?? "active",
       startDate: p["startDate"] as String? ?? "",
+      entryId: p["entryId"] as String?,
+      primary: p["primary"] == true,
+      bookedIds: _bookedIds(p["bookedIds"]),
       termMonths: _asInt(p["termMonths"]),
       subscriptionId: p["subscriptionId"] as String?,
       cancelsAt: p["cancelsAt"] as String?,
@@ -5560,10 +5571,15 @@ class SupabaseService {
   static Future<Map<String, dynamic>> adminCancelMembership({
     required String clientId,
     required String mode,
+    String? entryId,
   }) async {
     final res = await client.functions.invoke(
       "admin-cancel-membership",
-      body: {"clientId": clientId, "mode": mode},
+      body: {
+        "clientId": clientId,
+        "mode": mode,
+        if (entryId != null) "entryId": entryId,
+      },
     );
     final data = res.data;
     if (data is Map && data["error"] != null) throw Exception(data["error"].toString());
@@ -6033,10 +6049,12 @@ class SupabaseService {
     bool preview = false,
     bool resume = false,
     String? planId,
+    String? entryId,
   }) => _invokeFunction("cancel-membership", {
         "preview": preview,
         "resume": resume,
         if (planId != null) "planId": planId,
+        if (entryId != null) "entryId": entryId,
       });
 
   /// Client's own upgrade/downgrade of an EXISTING paid subscription —

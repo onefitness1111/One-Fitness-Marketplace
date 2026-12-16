@@ -22,10 +22,13 @@ String previousMonth(String yyyyMm) {
 }
 
 ClientPlanEnrollment? activeEnrollment(ClientInfo info, String planId) {
+  ClientPlanEnrollment? first;
   for (final e in info.plans) {
-    if (e.planId == planId && e.status == "active") return e;
+    if (e.planId != planId || e.status != "active") continue;
+    if (e.primary) return e;
+    first ??= e;
   }
-  return null;
+  return first;
 }
 
 /// Memberships this client is on right now, slot first, then the rest.

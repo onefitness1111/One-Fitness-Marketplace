@@ -132,6 +132,7 @@ export function composeCashPlans({
     planId,
     key: `cash:${receiptKey}`,
     sessions: packageSessions ?? 0,
+    today,
   });
   if (beside) {
     return {
@@ -143,7 +144,7 @@ export function composeCashPlans({
     };
   }
   const current = list.find((entry) => entry && entry.planId === planId && entry.status === "active") || null;
-  if (current && current.cashReceiptKey === receiptKey) {
+  if (list.some((entry) => entry && entry.cashReceiptKey === receiptKey)) {
     return { plans: list, clearLegacy: false, extended: true, alreadyApplied: true };
   }
   if (isMembership && current && current.paymentMethod === "cash") {
@@ -172,6 +173,7 @@ export function composeCashPlans({
     today,
     termMonths,
     endsAt,
+    keepSamePlan: true,
   });
   const written = base.plans.map((entry, index) => {
     if (index !== base.plans.length - 1) return entry;

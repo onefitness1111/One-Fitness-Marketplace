@@ -229,15 +229,27 @@ export function nextPlanEnrollments({
   today,
   termMonths,
   endsAt,
+  keepSamePlan = false,
 }) {
-  const kept = (plans || []).filter((entry) => entry?.planId !== planId);
+  // A second purchase keeps the membership the client already holds.
+  // Renewing the same plan (keepSamePlan false) still replaces that one
+  // entry so an old session override does not carry onto the new term.
+  const kept = keepSamePlan
+    ? (plans || []).filter((entry) => entry)
+    : (plans || []).filter((entry) => entry?.planId !== planId);
   const legacy = num(sessionCountOverride);
   let relocated = kept;
   if (legacy != null && membershipPlanId && membershipPlanId !== planId) {
     relocated = stampLegacyOverride(kept, membershipPlanId, legacy, sessionCountOverrideMonth || null).plans;
   }
+  const fresh = freshEnrollment({ planId, today, termMonths, endsAt });
+  if (keepSamePlan) {
+    fresh.entryId = crypto.randomUUID();
+    const hasActive = relocated.some((entry) => entry && entry.status === "active");
+    if (!hasActive) fresh.primary = true;
+  }
   return {
-    plans: [...relocated, freshEnrollment({ planId, today, termMonths, endsAt })],
+    plans: [...relocated, fresh],
     clearLegacy: legacy != null,
   };
 }

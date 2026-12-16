@@ -25,6 +25,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { nextSlotHolder } from "../_shared/planEnrollments.ts";
+import { cancelOneMembership, membershipEntryKey } from "../_shared/membershipEntries.mjs";
 import { requireCoachPermission } from "../_shared/coachPermissions.ts";
 
 const CORS_HEADERS = {
@@ -67,7 +68,7 @@ serve(async (req) => {
       return json({ error: e instanceof Error ? e.message : String(e) }, 403);
     }
 
-    const { clientId, mode = "period_end", preview = false } = await req.json().catch(() => ({}));
+    const { clientId, mode = "period_end", preview = false, entryId = null } = await req.json().catch(() => ({}));
     if (!clientId) return json({ error: "clientId is required" }, 400);
     if (mode !== "period_end" && mode !== "immediate") {
       return json({ error: "mode must be 'period_end' or 'immediate'" }, 400);
@@ -147,9 +148,17 @@ serve(async (req) => {
 
     const enrollments = Array.isArray(clientRow.plans) ? clientRow.plans : [];
     const endedPlanId = clientRow.membership_plan_id;
-    const nextEnrollments = enrollments.map((e: { planId?: string; status?: string }) =>
-      e?.planId === endedPlanId && e?.status === "active" ? { ...e, status: "cancelled" } : e,
-    );
+    const activeOfSlot = enrollments
+      .map((entry: { planId?: string; status?: string; primary?: boolean; entryId?: string }, index: number) => ({ entry, index }))
+      .filter(({ entry }) => entry?.planId === endedPlanId && entry?.status === "active");
+    const requested = typeof entryId === "string" && entryId
+      ? enrollments.findIndex((entry: { entryId?: string }, index: number) => membershipEntryKey(entry, index) === entryId)
+      : -1;
+    const slotChoice = activeOfSlot.find(({ entry }) => entry?.primary === true) ?? activeOfSlot[0];
+    const cancelIndex = requested >= 0 ? requested : (slotChoice ? slotChoice.index : -1);
+    const cancelKey = cancelIndex >= 0 ? membershipEntryKey(enrollments[cancelIndex], cancelIndex) : null;
+    const cancelled = cancelKey ? cancelOneMembership(enrollments, cancelKey) : null;
+    const nextEnrollments = cancelled?.plans ?? enrollments;
     const next = await nextSlotHolder(admin, nextEnrollments);
 
     const { error } = await admin.from("clients").update({

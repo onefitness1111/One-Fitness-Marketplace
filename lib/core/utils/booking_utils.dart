@@ -9,6 +9,7 @@ import "../../data/models/waiver_doc.dart";
 import "../theme/app_colors.dart";
 import "date_utils.dart";
 import "domain_labels.dart";
+import "membership_entries.dart";
 import "membership_utils.dart";
 import "unavailability.dart";
 import "merge_token_utils.dart";
@@ -445,15 +446,22 @@ BookingCheck canBookOffering(
     return BookingCheck(ok: false, reason: "wrong-type", msg: "Your $names doesn't cover this session type.");
   }
 
-  // First plan with budget left wins — memberships before packages, per
-  // heldAccessPlans, so monthly sessions are spent before a lifetime balance.
+  // The primary membership is drawn on first. When it has no sessions left,
+  // any other active membership that still has sessions covers the booking.
+  // Two purchases of the same plan each have their own count.
+  final board = membershipBoard(info, plans, bookings);
+  final bookable = board.all.where((membership) {
+    if (!covering.any((plan) => plan.id == membership.plan.id)) return false;
+    if (membership.plan.kind == PlanKind.membership && membershipEnded) return false;
+    return membership.leftToBook > 0;
+  }).toList();
+  if (bookable.isNotEmpty) return BookingCheck(ok: true, planId: bookable.first.plan.id);
+
   var exhaustedMax = 0;
   MembershipPlan? exhausted;
   for (final plan in covering) {
     if (plan.kind == PlanKind.membership && membershipEnded) continue;
-    final used = sessionsTowardBookingLimit(info, plan, bookings);
     final max = effectiveMaxSessions(info, plan);
-    if (used < max) return BookingCheck(ok: true, planId: plan.id);
     exhausted ??= plan;
     exhaustedMax = exhausted == plan ? max : exhaustedMax;
   }

@@ -89,7 +89,7 @@ void main() {
     await tester.tap(find.text("8 Semi-Private Package"));
     await tester.pump();
 
-    const notice = "Heads up: a bank payment for 8 Semi-Private Package is still processing. You can still buy it again.";
+    const notice = "Heads up: a bank payment for 8 Semi-Private Package is still processing. You can still buy it again. That purchase is its own membership.";
     expect(find.text(notice), findsOneWidget);
     final noticeWidget = tester.widget<Text>(find.text(notice));
     expect(noticeWidget.style?.color, AppColors.gold);

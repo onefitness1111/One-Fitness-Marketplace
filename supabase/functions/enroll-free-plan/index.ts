@@ -97,6 +97,7 @@ serve(async (req) => {
         today,
         termMonths: plan.termMonths ?? null,
         endsAt: accessExpiresAt ? String(accessExpiresAt) : null,
+        keepSamePlan: true,
       });
 
     const isProgram = plan.kind === "program" || plan.kind === "nutritionProgram";

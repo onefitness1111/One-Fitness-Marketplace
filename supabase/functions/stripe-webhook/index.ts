@@ -329,8 +329,8 @@ async function applyPlanGrant(opts: {
     customerId,
     billingAnchorDay,
     existingGrantStatus,
-    // A second package bought while a bank payment is open adds this many
-    // sessions onto the entry that is already there. It does not replace it.
+    // Sessions on the membership this payment creates. A second purchase
+    // does not add them onto a membership the client already holds.
     sessionCount: packageSessions,
   });
 
