@@ -329,10 +329,13 @@ serve(async (req) => {
     return await record(sent > 0 ? `sent ${sent}` : `skipped: ${refused}`, sent > 0 && smsSid ? smsSid : undefined);
     };
 
-    // Booking by text runs for a client message even outside the 6-hour
-    // routing window. The window still chose this thread. When the branch
-    // answers, staff still get the push and do not get a text of that message.
-    // The work continues after the HTTP response: pg_net gives up at 10s.
+    // Booking by text runs only for a client message in the business chat.
+    // A coach thread and an owner thread are a conversation between two
+    // people, so the assistant stays out even when the words ask to book.
+    // An inbound text is already stored on one of those threads. When the
+    // branch answers, staff still get the push and do not get a text of
+    // that message. The work continues after the HTTP response: pg_net
+    // gives up at 10s.
     if (sender.role === "client") {
       const gate = await textBookingGate(admin, msg, sender.role);
       if (gate.enabled && gate.candidate) {

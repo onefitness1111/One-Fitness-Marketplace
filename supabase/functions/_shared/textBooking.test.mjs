@@ -3,7 +3,6 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { mentionsAi } from "./aiWords.mjs";
 import {
-  ANSWERING_STAFF_MS,
   CLARIFY_AMPM_REPLY,
   CLARIFY_HOURS,
   CUTOFF_EMPTY_HOURS,
@@ -21,10 +20,8 @@ import {
   insideCutoff,
   nearestAlternatives,
   offerDeadline,
-  answeringStaff,
+  bookingAssistantApplies,
   bookingReplyRow,
-  clearlyAsksToBook,
-  earlyBookingQuiet,
   messageCameBySms,
   openQuestionExpired,
   parseRegex,
@@ -495,7 +492,6 @@ test("this path never reads a coach assignment", () => {
 
 const MATT_YES = "Yes please. I swear I'll get better at reserving my time lol";
 const MATT_AT = new Date("2026-12-16T16:37:36Z"); // 8:37:36 AM Pacific
-const COACH_AT = "2026-12-16T16:35:56Z"; // 8:35:56 AM Pacific
 const DEC14_OFFER = {
   status: "open",
   createdAt: "2026-12-14T20:01:00Z",
@@ -512,10 +508,19 @@ const DEC14_OFFER = {
   options: [],
 };
 
+const BUSINESS = { trainer_id: null, routed_to: "business" };
+const COACH_THREAD = { trainer_id: "chris", routed_to: "conversation", origin_channel: "app" };
+const OWNER_THREAD = { trainer_id: "owner-1", routed_to: "business" };
+
+/** The assistant runs only after the thread check. A coach or owner thread never gets a reply. */
+function assistantDecision(message, args) {
+  if (!bookingAssistantApplies(message)) return { action: "ignore", reason: "not_business_chat" };
+  return decideTextBooking(args);
+}
+
 test("Dec 16: Matt answering Coach Chris gets no business reply", () => {
   const parsed = parseRegex(MATT_YES, MATT_AT);
   assert.equal(parsed.intent, "accept");
-  assert.equal(clearlyAsksToBook(MATT_YES), false);
   const openToday = slot({
     date: "2026-12-16",
     slot: 17 * 60,
@@ -524,35 +529,26 @@ test("Dec 16: Matt answering Coach Chris gets no business reply", () => {
     trainerId: "chris",
     coachName: "Coach Chris",
   });
-  const prior = { role: "owner", who: "trainer", createdAt: COACH_AT };
-  assert.equal(answeringStaff(prior, MATT_AT), true);
-  const decision = decideTextBooking({
-    parse: parsed,
-    now: MATT_AT,
-    slots: [openToday],
-    openOffer: DEC14_OFFER,
-    priorTurn: prior,
-    hourlyCount: 0,
-  });
-  assert.equal(decision.action, "ignore");
-  assert.equal(decision.reason, "answering_coach");
-  assert.equal(decision.reply, undefined);
-  assert.equal(decision.supersede, true);
-  assert.notEqual(decision.reply, NOT_OFFERED_REPLY);
+  const coachThread = assistantDecision(
+    { ...COACH_THREAD, body: MATT_YES },
+    { parse: parsed, now: MATT_AT, slots: [openToday], openOffer: DEC14_OFFER, hourlyCount: 0 },
+  );
+  assert.equal(coachThread.action, "ignore");
+  assert.equal(coachThread.reason, "not_business_chat");
+  assert.equal(coachThread.reply, undefined);
+  assert.notEqual(coachThread.reply, NOT_OFFERED_REPLY);
 
-  const quiet = earlyBookingQuiet({
-    parse: parsed,
-    now: MATT_AT,
-    openOffer: DEC14_OFFER,
-    priorTurn: prior,
-  });
-  assert.equal(quiet.action, "ignore");
-  assert.equal(quiet.reply, undefined);
+  const textedCoach = assistantDecision(
+    { trainer_id: "chris", routed_to: "conversation", origin_channel: "sms", body: MATT_YES },
+    { parse: parsed, now: MATT_AT, slots: [openToday], openOffer: DEC14_OFFER, hourlyCount: 0 },
+  );
+  assert.equal(textedCoach.action, "ignore");
+  assert.equal(textedCoach.reply, undefined);
 });
 
-test("a yes to a waiting question whose day has passed is ignored", () => {
+test("a yes in the business chat to a waiting question whose day has passed is ignored", () => {
   const openToday = slot({ date: "2026-12-16", slot: 17 * 60, seats: 1, cap: 4 });
-  const decision = decideTextBooking({
+  const decision = assistantDecision(BUSINESS, {
     parse: parseRegex(MATT_YES, MATT_AT),
     now: MATT_AT,
     slots: [openToday],
@@ -595,118 +591,77 @@ test("a timed-out offer for a day that has not passed still says it expired", ()
   assert.equal(decision.reply, EXPIRED_REPLY);
 });
 
-test("yes still books when the previous message is the business, not the coach", () => {
-  const open = slot({ date: "2026-12-05" });
-  const offer = {
-    status: "open",
-    request: { phase: "confirm", partial: { date: "2026-12-05", intent: "ask_space" } },
-    options: [open],
-    expiresAt: new Date(NOW.getTime() + 3600000).toISOString(),
-  };
-  const booked = decideTextBooking({
-    parse: parseRegex("yes", NOW),
-    now: NOW,
-    slots: [open],
-    openOffer: offer,
-    priorTurn: { role: "owner", who: "auto", createdAt: new Date(NOW.getTime() - 60 * 1000).toISOString() },
-    hourlyCount: 0,
-  });
-  assert.equal(booked.action, "book");
-  assert.equal(booked.slot.date, "2026-12-05");
-
-  const coachJustSpoke = decideTextBooking({
-    parse: parseRegex("yes", NOW),
-    now: NOW,
-    slots: [open],
-    openOffer: offer,
-    priorTurn: { role: "coach", who: "trainer", createdAt: new Date(NOW.getTime() - 2 * 60 * 1000).toISOString() },
-    hourlyCount: 0,
-  });
-  assert.equal(coachJustSpoke.action, "ignore");
-  assert.equal(coachJustSpoke.reason, "answering_coach");
-  assert.equal(coachJustSpoke.reply, undefined);
-
-  const coachEarlier = decideTextBooking({
-    parse: parseRegex("yes", NOW),
-    now: NOW,
-    slots: [open],
-    openOffer: offer,
-    priorTurn: { role: "coach", who: "trainer", createdAt: new Date(NOW.getTime() - ANSWERING_STAFF_MS - 60 * 1000).toISOString() },
-    hourlyCount: 0,
-  });
-  assert.equal(coachEarlier.action, "book");
+test("a clear booking request in a coach or owner thread gets no assistant reply", () => {
+  const open = slot({ date: "2026-12-05", trainerId: "chris", coachName: "Coach Chris" });
+  const ask = parseRegex("book me Saturday at 5pm", NOW);
+  for (const message of [COACH_THREAD, OWNER_THREAD, { trainer_id: "chris", routed_to: "conversation", origin_channel: "sms" }]) {
+    const decision = assistantDecision(message, {
+      parse: ask,
+      now: NOW,
+      slots: [open],
+      hourlyCount: 0,
+    });
+    assert.equal(decision.action, "ignore", JSON.stringify(message));
+    assert.equal(decision.reply, undefined, JSON.stringify(message));
+    assert.equal(bookingAssistantApplies(message), false);
+  }
 });
 
-test("a clear booking request still runs while the client is answering the coach", () => {
-  const day = "2026-12-16";
-  const chris = slot({ trainerId: "chris", coachName: "Coach Chris", date: day });
-  const will = slot({ trainerId: "will", coachName: "Coach Will", date: day });
-  const decision = decideTextBooking({
-    parse: parseRegex("Can I get added for a 5pm session today?", MATT_AT),
-    now: MATT_AT,
-    slots: [chris, will],
-    openOffer: DEC14_OFFER,
-    priorTurn: { role: "coach", who: "trainer", createdAt: COACH_AT },
-    hourlyCount: 0,
-  });
-  assert.equal(decision.action, "clarify");
-  assert.equal(decision.reason, "coach");
-  assert.match(decision.reply, /Which coach/);
-  assert.equal(decision.partial.date, day);
-  assert.ok(decision.expiresAt);
-  const deadline = Date.parse(decision.expiresAt);
-  assert.ok(deadline <= MATT_AT.getTime() + CLARIFY_HOURS * 3600000 + 1000);
-  assert.ok(deadline > MATT_AT.getTime());
-
-  const named = decideTextBooking({
-    parse: parseRegex("I will book Saturday at 5pm", NOW),
-    now: NOW,
-    slots: [
-      slot({ trainerId: "chris", coachName: "Coach Chris", date: "2026-12-05" }),
-      slot({ trainerId: "will", coachName: "Coach Will", date: "2026-12-05" }),
-    ],
-    priorTurn: { role: "coach", who: "trainer", createdAt: new Date(NOW.getTime() - 60 * 1000).toISOString() },
-    hourlyCount: 0,
-  });
-  assert.equal(named.action, "clarify");
-  assert.equal(named.reason, "coach");
+test("a clear booking request in the business chat books", () => {
+  const open = slot({ date: "2026-12-05", trainerId: "chris", coachName: "Coach Chris" });
+  const decision = assistantDecision(
+    { ...BUSINESS, origin_channel: "sms" },
+    { parse: parseRegex("book me Saturday at 5pm", NOW), now: NOW, slots: [open], hourlyCount: 0 },
+  );
+  assert.equal(bookingAssistantApplies(BUSINESS), true);
+  assert.equal(decision.action, "book");
+  assert.equal(decision.slot.trainerId, "chris");
+  assert.equal(decision.slot.date, "2026-12-05");
 });
 
-test("naming a coach still answers the business, and not a coach who just wrote", () => {
+test("the which-coach question still runs in the business chat", () => {
   const day = "2026-12-05";
   const chris = slot({ trainerId: "chris", coachName: "Coach Chris", date: day });
   const will = slot({ trainerId: "will", coachName: "Coach Will", date: day });
+  const first = assistantDecision(BUSINESS, {
+    parse: parseRegex("Can I get added for a 5pm session Saturday?", NOW),
+    now: NOW,
+    slots: [chris, will],
+    hourlyCount: 0,
+  });
+  assert.equal(first.action, "clarify");
+  assert.equal(first.reason, "coach");
+  assert.match(first.reply, /Which coach/);
+  assert.ok(first.expiresAt);
+  const deadline = Date.parse(first.expiresAt);
+  assert.ok(deadline <= NOW.getTime() + CLARIFY_HOURS * 3600000 + 1000);
+  assert.ok(deadline > NOW.getTime());
+
   const offer = {
     status: "open",
-    request: {
-      phase: "clarify",
-      partial: parseRegex("Can I get added for a 5pm session Saturday?", NOW),
-    },
+    request: { phase: "clarify", partial: first.partial },
     options: [],
-    expiresAt: new Date(NOW.getTime() + 3600000).toISOString(),
+    expiresAt: first.expiresAt,
   };
-  const afterBusiness = decideTextBooking({
+  const answer = assistantDecision(BUSINESS, {
     parse: parseRegex("Chris", NOW),
     now: NOW,
     slots: [chris, will],
     openOffer: offer,
-    priorTurn: { role: "owner", who: "auto", createdAt: new Date(NOW.getTime() - 30 * 1000).toISOString() },
     hourlyCount: 0,
   });
-  assert.equal(afterBusiness.action, "book");
-  assert.equal(afterBusiness.slot.trainerId, "chris");
+  assert.equal(answer.action, "book");
+  assert.equal(answer.slot.trainerId, "chris");
 
-  const afterCoach = decideTextBooking({
+  const sameWordsToCoach = assistantDecision(COACH_THREAD, {
     parse: parseRegex("Chris", NOW),
     now: NOW,
     slots: [chris, will],
     openOffer: offer,
-    priorTurn: { role: "owner", who: "trainer", createdAt: new Date(NOW.getTime() - 30 * 1000).toISOString() },
     hourlyCount: 0,
   });
-  assert.equal(afterCoach.action, "ignore");
-  assert.equal(afterCoach.reason, "answering_coach");
-  assert.equal(afterCoach.reply, undefined);
+  assert.equal(sameWordsToCoach.action, "ignore");
+  assert.equal(sameWordsToCoach.reply, undefined);
 });
 
 test("a waiting question expires after 6 hours or at the end of the asked day", () => {
@@ -777,10 +732,13 @@ test("staff writing or booking closes a waiting question, and an auto note does 
   assert.doesNotMatch(sql, /primary_trainer_id/);
 
   const run = readFileSync(new URL("./textBookingRun.ts", import.meta.url), "utf8");
-  assert.match(run, /priorTurn/);
+  const rules = readFileSync(new URL("./textBooking.mjs", import.meta.url), "utf8");
+  assert.match(run, /bookingAssistantApplies/);
   assert.match(run, /earlyBookingQuiet/);
   assert.match(run, /openQuestionExpired/);
   assert.match(run, /expires_at: status === "open"/);
+  assert.doesNotMatch(run, /priorTurn|answeringStaff/);
+  assert.doesNotMatch(rules, /answeringStaff/);
   const chat = readFileSync(new URL("../chat-auto-reply-sms/index.ts", import.meta.url), "utf8");
   assert.match(chat, /staffTurnClosesWaitingQuestion/);
   assert.match(chat, /closeOpenTextBooking/);

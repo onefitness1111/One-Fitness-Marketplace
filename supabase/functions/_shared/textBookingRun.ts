@@ -1,8 +1,8 @@
 // Booking branch for chat-auto-reply-sms.
 //
-// A client's text or in-app message is read here, on every client message,
-// not only inside the 6-hour routing window. The window still decides which
-// thread the message landed in. The reply goes back in that same thread.
+// A client's text or in-app message is read here only when it landed in
+// the business chat. A coach thread and an owner thread are left alone.
+// The reply, when there is one, goes back in that same business thread.
 //
 // The model, when it is called, returns JSON only. Sentences come from
 // textBooking.mjs. Nothing here charges a card or texts a coach.
@@ -19,6 +19,7 @@ import {
   annotateSlots,
   bookedReply,
   bookingReplyRow,
+  bookingAssistantApplies,
   buildOfferedSlots,
   businessText,
   choosePlan,
@@ -58,11 +59,12 @@ const MODEL_SYSTEM =
 
 export async function textBookingGate(
   admin: Admin,
-  msg: { client_id?: string | null; body?: string | null; who?: string | null },
+  msg: { client_id?: string | null; body?: string | null; who?: string | null; trainer_id?: string | null; trainerId?: string | null; routed_to?: string | null; routedTo?: string | null },
   senderRole: string,
 ): Promise<{ enabled: boolean; mode: "watch" | "live"; candidate: boolean }> {
   const off = { enabled: false, mode: "live" as const, candidate: false };
   if (senderRole !== "client" || msg.who === "auto" || !msg.client_id) return off;
+  if (!bookingAssistantApplies(msg)) return off;
   let enabled = false;
   let mode: "watch" | "live" = "live";
   try {
@@ -263,29 +265,6 @@ export async function closeOpenTextBooking(admin: Admin, clientId: string, outco
   if (error) console.warn(`text booking close: ${error.message}`);
 }
 
-async function loadPriorTurn(admin: Admin, msg: { id: string; client_id: string; trainer_id?: string | null; created_at?: string | null }) {
-  let query = admin
-    .from("messages")
-    .select("id, sender_id, who, created_at, trainer_id")
-    .eq("client_id", msg.client_id)
-    .neq("id", msg.id)
-    .order("created_at", { ascending: false })
-    .limit(1);
-  if (msg.created_at) query = query.lte("created_at", msg.created_at);
-  if (msg.trainer_id) query = query.eq("trainer_id", msg.trainer_id);
-  else query = query.is("trainer_id", null);
-  const { data } = await query;
-  const prior = data?.[0];
-  if (!prior) return null;
-  if (prior.who === "auto") return { role: "owner", who: "auto", createdAt: prior.created_at };
-  const party = prior.sender_id ? await loadParty(admin, prior.sender_id) : null;
-  return {
-    role: party?.role || "",
-    who: String(prior.who || ""),
-    createdAt: prior.created_at,
-  };
-}
-
 export async function runTextBooking(admin: Admin, messageId: string): Promise<{ handled: boolean; outcome: string }> {
   const { data: msg, error } = await admin
     .from("messages")
@@ -293,6 +272,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     .eq("id", messageId)
     .maybeSingle();
   if (error || !msg || msg.who === "auto" || !msg.client_id) return { handled: false, outcome: "" };
+  if (!bookingAssistantApplies(msg)) return { handled: false, outcome: "" };
   const sender = await loadParty(admin, msg.sender_id as string);
   if (!sender || sender.role !== "client") return { handled: false, outcome: "" };
 
@@ -342,12 +322,10 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   const pending = open
     ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at, createdAt: open.created_at }
     : null;
-  const priorTurn = await loadPriorTurn(admin, msg);
   const regexQuiet = earlyBookingQuiet({
     parse: parseRegex(text, now),
     now,
     openOffer: pending,
-    priorTurn,
   });
   if (regexQuiet) {
     if (regexQuiet.supersede && open?.id && open.status === "open") {
@@ -484,7 +462,6 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     now,
     slots,
     openOffer: pending,
-    priorTurn,
     hourlyCount: count || 0,
     planCheck: (slot: { sessionType: string; date: string; duplicate?: boolean }) => choosePlan({
       plans: held,

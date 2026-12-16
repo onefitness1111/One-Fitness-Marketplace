@@ -15,8 +15,12 @@
 // is sooner. Six hours is long enough to finish a same-morning booking
 // and short enough that a question from an earlier day is not still open.
 // A yes, or any other follow-up, to a question whose day has already
-// passed is ignored. So is a client who is answering a coach or the owner
-// from the last 6 hours, unless that message itself clearly asks to book.
+// passed is ignored.
+//
+// This assistant speaks only in the business chat: the client wrote the
+// gym, stored with no trainer on the row. A thread with a coach, or with
+// the owner, is a conversation between two people. The assistant stays out
+// of those, whatever the client wrote.
 
 import { businessText } from "./businessName.mjs";
 
@@ -25,7 +29,6 @@ export const CUTOFF_OCCUPIED_HOURS = 2;
 export const CUTOFF_EMPTY_HOURS = 4;
 export const OFFER_HOURS = 2;
 export const CLARIFY_HOURS = 6;
-export const ANSWERING_STAFF_MS = 6 * 60 * 60 * 1000;
 export const TEXT_BOOKING_HOURLY_LIMIT = 6;
 export const LA_ZONE = "America/Los_Angeles";
 
@@ -1037,15 +1040,19 @@ export function waitingQuestionDeadline(now, dateIso) {
   return new Date(ms);
 }
 
-/** The previous message is a coach or the owner, and it is still recent. */
-export function answeringStaff(prior, now, windowMs = ANSWERING_STAFF_MS) {
-  if (!prior || prior.who === "auto") return false;
-  if (prior.role !== "coach" && prior.role !== "owner") return false;
-  const at = Date.parse(prior.createdAt || prior.created_at || "");
-  if (!Number.isFinite(at)) return false;
-  const t = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  const age = t - at;
-  return age >= 0 && age <= windowMs;
+/**
+ * True only for the business chat. The app stores that thread with no
+ * trainer. A coach id is a client-to-coach thread. An owner id is a
+ * client-to-owner thread, even when the route label is still "business".
+ * An inbound text uses the same columns after routing picks the thread.
+ */
+export function bookingAssistantApplies(msg) {
+  if (!msg) return false;
+  const trainerId = msg.trainerId ?? msg.trainer_id ?? null;
+  if (trainerId) return false;
+  const routed = msg.routedTo ?? msg.routed_to;
+  if (routed == null || routed === "") return true;
+  return routed === "business";
 }
 
 /**
@@ -1104,7 +1111,7 @@ export function openQuestionExpired(open, now) {
  * when the message should be read as a booking. Uses the words in the
  * message, so a later model read cannot turn "yes" into a new request.
  */
-export function earlyBookingQuiet({ parse, now, openOffer, priorTurn }) {
+export function earlyBookingQuiet({ parse, now, openOffer }) {
   const working = parse || { intent: "other" };
   const at = now instanceof Date ? now : new Date(now);
   const today = upcomingDays(at, 0)[0]?.date || "";
@@ -1112,9 +1119,6 @@ export function earlyBookingQuiet({ parse, now, openOffer, priorTurn }) {
   let offer = openOffer || null;
   if (wasOpen && openQuestionExpired(offer, at)) offer = { ...offer, status: "expired" };
   const text = String(working.text || "");
-  if (answeringStaff(priorTurn, at) && !clearlyAsksToBook(text)) {
-    return { action: "ignore", reason: "answering_coach", supersede: wasOpen };
-  }
   const asked = offer?.request?.partial?.date || null;
   const askedPassed = Boolean(asked && today && asked < today);
   const fresh = (working.intent === "book" || working.intent === "ask_space") && (
@@ -1161,12 +1165,12 @@ function continueClarify(parse, openOffer) {
   };
 }
 
-export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hourlyCount, priorTurn }) {
+export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hourlyCount }) {
   let working = parse || { intent: "other" };
   let followUp = false;
   const at = now instanceof Date ? now : new Date(now);
   const today = upcomingDays(at, 0)[0]?.date || "";
-  const quiet = earlyBookingQuiet({ parse: working, now: at, openOffer, priorTurn });
+  const quiet = earlyBookingQuiet({ parse: working, now: at, openOffer });
   if (quiet) return quiet;
   if (openOffer && openOffer.status === "open" && openQuestionExpired(openOffer, at)) {
     openOffer = { ...openOffer, status: "expired" };
