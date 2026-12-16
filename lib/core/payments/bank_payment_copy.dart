@@ -61,6 +61,27 @@ String renewalConfirmedSentence({required bool bankProcessing, required String a
   return "Renewal confirmed. $amount was charged to the card on file, plus any card fee shown on the payment screen.";
 }
 
+/// Staff purchase screen. Shown in the accent color. It does not block payment.
+String staffProcessingPurchaseNotice(String planName) {
+  final name = planName.trim().isEmpty ? "this plan" : planName.trim();
+  return "Heads up: a bank payment for $name is still processing. You can still buy it again.";
+}
+
+/// Client purchase screen. Shown in the accent color. It does not block payment.
+String clientProcessingPurchaseNotice(String planName) {
+  final name = planName.trim().isEmpty ? "this plan" : planName.trim();
+  return "You have a bank payment for $name still processing. Buying again adds another one.";
+}
+
+bool planBankPaymentProcessing(List<ClientPlanEnrollment> plans, String planId) {
+  for (final entry in plans) {
+    if (entry.planId == planId && entry.status == "active" && entry.bankPaymentStatus == "processing") {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Short notes for the owner and coach client profile. The slot plan's
 /// card already shows the plan name, so that note stays the short line.
 List<String> bankProcessingNoteLabels(

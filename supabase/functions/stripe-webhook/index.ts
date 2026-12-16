@@ -314,6 +314,7 @@ async function applyPlanGrant(opts: {
     if (priorErr && !relationMissing(priorErr)) throw priorErr;
     existingGrantStatus = prior?.status ?? null;
   }
+  const packageSessions = plan?.kind === "package" ? Math.max(0, Math.trunc(Number(plan?.maxSessions) || 0)) : 0;
   const composed = composePlanGrant(existing ?? {}, {
     planId,
     today,
@@ -328,6 +329,9 @@ async function applyPlanGrant(opts: {
     customerId,
     billingAnchorDay,
     existingGrantStatus,
+    // A second package bought while a bank payment is open adds this many
+    // sessions onto the entry that is already there. It does not replace it.
+    sessionCount: packageSessions,
   });
 
   if (!composed.alreadyGranted && paymentIntentId) {

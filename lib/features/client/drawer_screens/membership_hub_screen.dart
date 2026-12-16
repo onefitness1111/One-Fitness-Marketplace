@@ -864,6 +864,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                       displayCents: _agreed(info, p).cents,
                       isCurrent: current != null && p.id == current.id,
                       held: heldIds.contains(p.id) || info.plans.any((e) => e.planId == p.id && e.status == "active"),
+                      bankNotice: planBankPaymentProcessing(info.plans, p.id) ? clientProcessingPurchaseNotice(p.name) : null,
                       busy: _busyPlanId != null,
                       // A client can hold several plans at once, so anything
                       // picked here is added alongside what they already
@@ -1298,12 +1299,13 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 ),
                 ...g.value.map((p) {
                 final isCurrent = heldIds.contains(p.id);
+                final bankProcessing = planBankPaymentProcessing(info.plans, p.id);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: AppCard(
                     borderColor: isCurrent ? AppColors.gold : null,
                     child: Opacity(
-                      opacity: isCurrent ? 0.75 : 1,
+                      opacity: isCurrent && !bankProcessing ? 0.75 : 1,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1388,7 +1390,15 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                               }),
                             ),
                           const SizedBox(height: 10),
-                          if (isCurrent)
+                          if (bankProcessing)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                clientProcessingPurchaseNotice(p.name),
+                                style: TextStyle(color: AppColors.gold, fontSize: 12, height: 1.35, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          if (isCurrent && !bankProcessing)
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 9),
@@ -1727,6 +1737,7 @@ class _CatalogCard extends StatelessWidget {
     required this.onSelect,
     this.displayCents,
     this.addsToExisting = false,
+    this.bankNotice,
   });
 
   final MembershipPlan plan;
@@ -1743,6 +1754,10 @@ class _CatalogCard extends StatelessWidget {
   /// Already enrolled — true for programs they've bought, which they keep
   /// while also holding a membership.
   final bool held;
+
+  /// Set when a bank payment for this plan is still processing. The plan can
+  /// still be bought; the note is the accent color and does not block that.
+  final String? bankNotice;
   final bool busy;
   final VoidCallback? onSelect;
 
@@ -1786,7 +1801,15 @@ class _CatalogCard extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 10),
-          if (isCurrent || held)
+          if (bankNotice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                bankNotice!,
+                style: TextStyle(color: AppColors.gold, fontSize: 12, height: 1.35, fontWeight: FontWeight.w600),
+              ),
+            ),
+          if ((isCurrent || held) && bankNotice == null)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 8),

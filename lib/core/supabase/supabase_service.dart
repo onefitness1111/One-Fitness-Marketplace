@@ -2552,6 +2552,21 @@ class SupabaseService {
       await client.from("clients").update(clientFields).eq("profile_id", id);
   }
 
+  static List<PlanPurchaseCredit> _purchaseCredits(Object? raw) {
+    if (raw is! List) return const [];
+    final credits = <PlanPurchaseCredit>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final key = item["key"];
+      final sessions = item["sessions"];
+      if (key is! String || key.isEmpty) continue;
+      final count = sessions is int ? sessions : (sessions is num ? sessions.toInt() : null);
+      if (count == null || count < 0) continue;
+      credits.add(PlanPurchaseCredit(key: key, sessions: count, processing: item["processing"] == true));
+    }
+    return credits;
+  }
+
   /// One entry of `clients.plans`.
   static ClientPlanEnrollment enrollmentFromJson(Map p) => ClientPlanEnrollment(
       planId: p["planId"] as String? ?? "",
@@ -2574,6 +2589,8 @@ class SupabaseService {
       heldUntil: p["heldUntil"] as String?,
       paymentIntentId: p["paymentIntentId"] as String?,
       bankPaymentStatus: p["bankPaymentStatus"] as String?,
+      bankOwnerProcessing: p["bankOwnerProcessing"] is bool ? p["bankOwnerProcessing"] as bool : null,
+      purchaseCredits: _purchaseCredits(p["purchaseCredits"]),
       paymentMethod: p["paymentMethod"] as String?,
       renewalDueOn: p["renewalDueOn"] as String?,
       cashReceiptKey: p["cashReceiptKey"] as String?,

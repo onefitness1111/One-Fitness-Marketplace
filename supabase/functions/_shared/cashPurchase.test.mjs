@@ -116,6 +116,42 @@ test("the receipt reuses the paid-purchase wording", () => {
   assert.doesNotMatch(text, /\bAI\b|generated|automatic/i);
 });
 
+test("cash beside a processing bank payment adds sessions and keeps that entry", () => {
+  const plans = [{
+    planId: "pkg",
+    status: "active",
+    startDate: "2026-12-01",
+    paymentIntentId: "pi_bank",
+    bankPaymentStatus: "processing",
+    bankOwnerProcessing: true,
+  }];
+  const added = composeCashPlans({
+    plans,
+    planId: "pkg",
+    today: "2026-12-16",
+    isMembership: false,
+    receiptKey: "cashkey01",
+    packageSessions: 8,
+  });
+  assert.equal(added.preserveExisting, true);
+  assert.equal(added.alreadyApplied, false);
+  assert.equal(added.plans.length, 1);
+  assert.equal(added.plans[0].paymentIntentId, "pi_bank");
+  assert.equal(added.plans[0].bankPaymentStatus, "processing");
+  assert.equal(added.plans[0].maxSessionsOverride, 16);
+  assert.equal(added.plans[0].purchaseCredits[0].key, "cash:cashkey01");
+  const again = composeCashPlans({
+    plans: added.plans,
+    planId: "pkg",
+    today: "2026-12-16",
+    isMembership: false,
+    receiptKey: "cashkey01",
+    packageSessions: 8,
+  });
+  assert.equal(again.alreadyApplied, true);
+  assert.equal(again.plans[0].maxSessionsOverride, 16);
+});
+
 test("the migration locks the new table and does not read private profile fields", () => {
   assert.match(migration, /revoke all on table public\.cash_purchase_receipts from public, anon, authenticated/);
   assert.match(migration, /revoke all on function public\.reject_lapsed_cash_membership\(\) from public, anon, authenticated/);

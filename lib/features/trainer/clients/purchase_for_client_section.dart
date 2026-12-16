@@ -455,6 +455,14 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
             }),
           ],
           const SizedBox(height: 16),
+          if (plan != null && planBankPaymentProcessing(widget.info.plans, plan.id))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                staffProcessingPurchaseNotice(plan.name),
+                style: TextStyle(color: AppColors.gold, fontSize: 12, height: 1.35, fontWeight: FontWeight.w600),
+              ),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
