@@ -1,8 +1,8 @@
 // Booking branch for chat-auto-reply-sms.
 //
-// A client's text or in-app message is read here, on every client message,
-// not only inside the 6-hour routing window. The window still decides which
-// thread the message landed in. The reply goes back in that same thread.
+// A client's text or in-app message is read here only when it landed in
+// the business chat. A coach thread and an owner thread are left alone.
+// The reply, when there is one, goes back in that same business thread.
 //
 // The model, when it is called, returns JSON only. Sentences come from
 // textBooking.mjs. Nothing here charges a card or texts a coach.
@@ -19,6 +19,7 @@ import {
   annotateSlots,
   bookedReply,
   bookingReplyRow,
+  bookingAssistantApplies,
   buildOfferedSlots,
   businessText,
   choosePlan,
@@ -26,8 +27,10 @@ import {
   coachForwardPush,
   coachForwardThread,
   decideTextBooking,
+  earlyBookingQuiet,
   formatWhen,
   normalizeModelParse,
+  openQuestionExpired,
   parseRegex,
   prefilter,
   reasonReply,
@@ -56,11 +59,12 @@ const MODEL_SYSTEM =
 
 export async function textBookingGate(
   admin: Admin,
-  msg: { client_id?: string | null; body?: string | null; who?: string | null },
+  msg: { client_id?: string | null; body?: string | null; who?: string | null; trainer_id?: string | null; trainerId?: string | null; routed_to?: string | null; routedTo?: string | null },
   senderRole: string,
 ): Promise<{ enabled: boolean; mode: "watch" | "live"; candidate: boolean }> {
   const off = { enabled: false, mode: "live" as const, candidate: false };
   if (senderRole !== "client" || msg.who === "auto" || !msg.client_id) return off;
+  if (!bookingAssistantApplies(msg)) return off;
   let enabled = false;
   let mode: "watch" | "live" = "live";
   try {
@@ -246,13 +250,29 @@ function optionRow(slot: {
   };
 }
 
+/** Closes the client's open booking question. Used when a coach or the owner writes. */
+export async function closeOpenTextBooking(admin: Admin, clientId: string, outcome: string): Promise<void> {
+  if (!clientId) return;
+  const { error } = await admin
+    .from("text_booking_offers")
+    .update({
+      status: "superseded",
+      resolved_at: new Date().toISOString(),
+      outcome,
+    })
+    .eq("client_id", clientId)
+    .eq("status", "open");
+  if (error) console.warn(`text booking close: ${error.message}`);
+}
+
 export async function runTextBooking(admin: Admin, messageId: string): Promise<{ handled: boolean; outcome: string }> {
   const { data: msg, error } = await admin
     .from("messages")
-    .select("id, client_id, trainer_id, sender_id, who, body, channel, origin_channel, routed_to")
+    .select("id, client_id, trainer_id, sender_id, who, body, channel, origin_channel, routed_to, created_at")
     .eq("id", messageId)
     .maybeSingle();
   if (error || !msg || msg.who === "auto" || !msg.client_id) return { handled: false, outcome: "" };
+  if (!bookingAssistantApplies(msg)) return { handled: false, outcome: "" };
   const sender = await loadParty(admin, msg.sender_id as string);
   if (!sender || sender.role !== "client") return { handled: false, outcome: "" };
 
@@ -266,14 +286,19 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
 
   const { data: offerRows } = await admin
     .from("text_booking_offers")
-    .select("id, status, request, options, expires_at")
+    .select("id, status, request, options, expires_at, created_at")
     .eq("client_id", msg.client_id)
     .eq("status", "open")
     .order("created_at", { ascending: false })
     .limit(1);
   let open = offerRows?.[0] ?? null;
-  if (open?.expires_at && Date.parse(open.expires_at) <= now.getTime()) {
-    await admin.from("text_booking_offers").update({ status: "expired", resolved_at: now.toISOString() }).eq("id", open.id);
+  if (open && openQuestionExpired({
+    status: open.status,
+    expiresAt: open.expires_at,
+    createdAt: open.created_at,
+    request: open.request,
+  }, now)) {
+    await admin.from("text_booking_offers").update({ status: "expired", resolved_at: now.toISOString() }).eq("id", open.id).eq("status", "open");
     open = { ...open, status: "expired" };
   }
 
@@ -295,9 +320,24 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     .filter(Boolean);
 
   const pending = open
-    ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at }
+    ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at, createdAt: open.created_at }
     : null;
-  const parsed = await readIntent(text, now, pending, recent);
+  const regexQuiet = earlyBookingQuiet({
+    parse: parseRegex(text, now),
+    now,
+    openOffer: pending,
+  });
+  if (regexQuiet) {
+    if (regexQuiet.supersede && open?.id && open.status === "open") {
+      await admin.from("text_booking_offers").update({
+        status: "superseded",
+        resolved_at: now.toISOString(),
+        outcome: regexQuiet.reason,
+      }).eq("id", open.id).eq("status", "open");
+    }
+    return { handled: false, outcome: "" };
+  }
+  const parsed = await readIntent(text, now, pending && pending.status === "open" ? pending : null, recent);
   const parse = { ...parsed, text };
 
   if (gate.mode === "watch") {
@@ -437,8 +477,10 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   });
 
   if (decision.action === "ignore") {
-    if (decision.supersede && open?.id) {
-      await admin.from("text_booking_offers").update({ status: "superseded", resolved_at: now.toISOString() }).eq("id", open.id);
+    if (decision.supersede && open?.id && open.status === "open") {
+      const patch: Record<string, unknown> = { status: "superseded", resolved_at: now.toISOString() };
+      if (decision.reason) patch.outcome = decision.reason;
+      await admin.from("text_booking_offers").update(patch).eq("id", open.id).eq("status", "open");
     }
     return { handled: false, outcome: "" };
   }
@@ -485,6 +527,9 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
       options: [],
       outcome: decision.reason || decision.action,
       resolved_at: status === "open" ? null : now.toISOString(),
+      // Clarify rows used to be saved with no deadline, so a question could
+      // stay open for days. The same deadline the decision computed is stored.
+      expires_at: status === "open" ? (decision.expiresAt || null) : null,
     });
     await staffPush();
     return { handled: true, outcome: decision.reason || "replied" };

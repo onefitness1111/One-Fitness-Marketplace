@@ -48,7 +48,8 @@ import { smsStatusMovesForward } from "../_shared/smsStatus.mjs";
 import { sendPush } from "../_shared/sendPush.ts";
 import { INVITE_SMS_BODY, smsInviteEnabledFlag } from "../_shared/smsInvite.mjs";
 import { pushStaffForClientMessage } from "../_shared/staffAlert.ts";
-import { runTextBooking, textBookingGate } from "../_shared/textBookingRun.ts";
+import { staffTurnClosesWaitingQuestion } from "../_shared/textBooking.mjs";
+import { closeOpenTextBooking, runTextBooking, textBookingGate } from "../_shared/textBookingRun.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,6 +148,22 @@ serve(async (req) => {
 
     const sender = await loadParty(admin, msg.sender_id as string);
     if (!sender) return await record("skipped: sender missing");
+
+    // A coach or the owner taking the thread ends a waiting booking
+    // question. In-app messages that never reach this function are closed
+    // by the database trigger in the same migration.
+    if (staffTurnClosesWaitingQuestion({
+      clientId: msg.client_id,
+      senderId: sender.id,
+      who: msg.who,
+      role: sender.role,
+    })) {
+      try {
+        await closeOpenTextBooking(admin, String(msg.client_id), "coach_replied");
+      } catch (err) {
+        console.warn(`chat-auto-reply-sms: booking question not closed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     const continueRelay = async () => {
     const otherId = smsRecipientId({
@@ -312,10 +329,13 @@ serve(async (req) => {
     return await record(sent > 0 ? `sent ${sent}` : `skipped: ${refused}`, sent > 0 && smsSid ? smsSid : undefined);
     };
 
-    // Booking by text runs for a client message even outside the 6-hour
-    // routing window. The window still chose this thread. When the branch
-    // answers, staff still get the push and do not get a text of that message.
-    // The work continues after the HTTP response: pg_net gives up at 10s.
+    // Booking by text runs only for a client message in the business chat.
+    // A coach thread and an owner thread are a conversation between two
+    // people, so the assistant stays out even when the words ask to book.
+    // An inbound text is already stored on one of those threads. When the
+    // branch answers, staff still get the push and do not get a text of
+    // that message. The work continues after the HTTP response: pg_net
+    // gives up at 10s.
     if (sender.role === "client") {
       const gate = await textBookingGate(admin, msg, sender.role);
       if (gate.enabled && gate.candidate) {
