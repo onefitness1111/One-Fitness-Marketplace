@@ -101,32 +101,18 @@ class SessionStoryCard extends StatelessWidget {
                   decoration: BoxDecoration(gradient: storyFade),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 78),
+                  padding: const EdgeInsets.only(bottom: 32),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 48),
-                        child: Text(
-                          story.title,
-                          key: const Key("story-title"),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: storyText(
-                            size: 76,
-                            weight: FontWeight.w600,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 58),
+                      _StoryTitle(story.title),
+                      const SizedBox(height: 32),
                       _RingsRow(story: story),
                       if (story.hasPrs) ...[
-                        const SizedBox(height: 78),
+                        const SizedBox(height: 36),
                         _PrBlock(story: story),
                       ],
-                      const SizedBox(height: 64),
+                      const SizedBox(height: 24),
                       const _PoweredBy(),
                     ],
                   ),
@@ -135,6 +121,58 @@ class SessionStoryCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One line above the rings. Shrinks to fit, then ellipsizes only once it
+/// would drop below a readable size on the 1080-wide card.
+class _StoryTitle extends StatelessWidget {
+  const _StoryTitle(this.text);
+
+  final String text;
+
+  static const _size = 76.0;
+  static const _minScale = 0.55;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = storyText(
+      size: _size,
+      weight: FontWeight.w600,
+      letterSpacing: -0.5,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 40),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth;
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            maxLines: 1,
+            textAlign: TextAlign.center,
+          )..layout();
+          final natural = painter.width;
+          painter.dispose();
+          final scale = maxWidth <= 0 || natural <= maxWidth
+              ? 1.0
+              : ((maxWidth - 2) / natural).clamp(_minScale, 1.0);
+          return Text(
+            text,
+            key: const Key("story-title"),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: scale == 1
+                ? style
+                : style.copyWith(
+                    fontSize: _size * scale,
+                    letterSpacing: -0.5 * scale,
+                  ),
+          );
+        },
       ),
     );
   }
@@ -253,7 +291,7 @@ class _RingStat extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 34),
+          const SizedBox(height: 22),
           Text(
             label,
             textAlign: TextAlign.center,
@@ -359,7 +397,7 @@ class _PrBlock extends StatelessWidget {
               const Expanded(child: _HeaderLine(fadeOutLeft: false)),
             ],
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 14),
           for (var i = 0; i < shown.length; i++)
             _PrRow(
               pr: shown[i],
@@ -415,7 +453,7 @@ class _PrRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(6, 18, 6, 18),
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
       decoration: BoxDecoration(
         border: underline
             ? const Border(bottom: BorderSide(color: Color(0x2EFFFFFF)))

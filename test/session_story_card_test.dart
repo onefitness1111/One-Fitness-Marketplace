@@ -310,7 +310,7 @@ void main() {
     final story = buildSessionStory(
       log: _session(
         title:
-            "A very long workout title that should stay on two lines and must not overflow the story card",
+            "A very long workout title that must stay on one line and must not overflow the story card",
         exercises: [
           for (final name in names)
             LoggedExercise(name: name, sets: [_set(1, 3, 300)]),
@@ -319,6 +319,9 @@ void main() {
       earlierLogs: [for (final name in names) _earlier(name, 100)],
     );
     await _pumpCard(tester, story);
+    final title = tester.widget<Text>(find.byKey(const Key("story-title")));
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
     expect(find.text("Barbell Row"), findsOneWidget);
     expect(find.text("Overhead Press"), findsOneWidget);
     expect(find.text("Back Squat"), findsNothing);

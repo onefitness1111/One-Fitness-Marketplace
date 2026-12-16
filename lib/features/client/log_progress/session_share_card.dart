@@ -688,7 +688,7 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
             ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
               child: FittedBox(
                 child: RepaintBoundary(
                   key: _boundary,
@@ -703,60 +703,74 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
             ),
           ),
           if (_isVideo)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    key: const Key("story-play"),
-                    onPressed: _togglePlay,
-                    icon: Icon(
-                      _playing ? Icons.pause : Icons.play_arrow,
-                      color: Colors.white,
-                    ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  key: const Key("story-play"),
+                  onPressed: _togglePlay,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _playing ? Icons.pause : Icons.play_arrow,
+                    color: Colors.white,
                   ),
-                  IconButton(
-                    key: const Key("story-mute"),
-                    onPressed: () {
-                      setState(() => _muted = !_muted);
-                      unawaited(_playback.setMuted(_muted));
-                    },
-                    icon: Icon(
-                      _muted ? Icons.volume_off : Icons.volume_up,
-                      color: Colors.white,
-                    ),
+                ),
+                IconButton(
+                  key: const Key("story-mute"),
+                  onPressed: () {
+                    setState(() => _muted = !_muted);
+                    unawaited(_playback.setMuted(_muted));
+                  },
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _muted ? Icons.volume_off : Icons.volume_up,
+                    color: Colors.white,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           if (hasPhoto) ...[
-            Text(
-              "Brightness",
-              style: TextStyle(color: AppColors.mute, fontSize: 13),
-            ),
-            Slider(
-              key: const Key("story-brightness"),
-              value: _brightness,
-              min: storyBrightnessMin,
-              max: storyBrightnessMax,
-              activeColor: Colors.white,
-              inactiveColor: const Color(0xFF3A3A3C),
-              onChanged: (v) => setState(() => _brightness = v),
-            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
               child: Text(
                 _isVideo
                     ? "Pinch or drag the video to reposition it."
                     : "Pinch or drag the photo to reposition it.",
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF8B8A85), fontSize: 12),
+                style: const TextStyle(
+                  color: Color(0xFF8B8A85),
+                  fontSize: 12,
+                  height: 1.15,
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              "Brightness",
+              style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1),
+            ),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                overlayShape: SliderComponentShape.noOverlay,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                // A set padding sizes the slider to the thumb instead of the
+                // 48px overlay, so the card keeps the vertical space.
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              ),
+              child: Slider(
+                key: const Key("story-brightness"),
+                value: _brightness,
+                min: storyBrightnessMin,
+                max: storyBrightnessMax,
+                activeColor: Colors.white,
+                inactiveColor: const Color(0xFF3A3A3C),
+                onChanged: (v) => setState(() => _brightness = v),
               ),
             ),
           ],
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
             child: BtnGold(
               onPressed: _busy ? null : _share,
               full: true,
