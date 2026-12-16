@@ -516,7 +516,9 @@ class SessionSharePreviewScreen extends StatefulWidget {
 class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
   final _boundary = GlobalKey();
   final _overlayBoundary = GlobalKey();
+  final _stackKey = GlobalKey();
   final _photoTransform = TransformationController();
+  double _hintBottom = 240;
   bool _busy = false;
   bool _playing = false;
   bool _muted = false;
@@ -646,9 +648,40 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
     return path;
   }
 
+  /// Puts the reposition hint on the photo, just above the workout title.
+  /// The hint stays outside the share boundary, so it is not exported.
+  void _alignHint() {
+    final stack = _stackKey.currentContext;
+    final boundary = _boundary.currentContext;
+    if (stack == null || boundary == null) return;
+    Element? title;
+    void walk(Element element) {
+      if (element.widget.key == const Key("story-title")) {
+        title = element;
+        return;
+      }
+      element.visitChildElements(walk);
+    }
+
+    (boundary as Element).visitChildElements(walk);
+    final titleBox = title?.renderObject;
+    final stackBox = stack.findRenderObject();
+    if (titleBox is! RenderBox || stackBox is! RenderBox) return;
+    if (!titleBox.hasSize || !stackBox.hasSize || !titleBox.attached) return;
+    final top = titleBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    final bottom = stackBox.size.height - top.dy + 10;
+    if ((_hintBottom - bottom).abs() < 1) return;
+    setState(() => _hintBottom = bottom);
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasPhoto = _photo != null || _isVideo;
+    if (hasPhoto) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _alignHint();
+      });
+    }
     return Scaffold(
       key: const Key("session-share-preview"),
       backgroundColor: Colors.black,
@@ -686,18 +719,37 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
               ),
             ),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-              child: FittedBox(
-                child: RepaintBoundary(
-                  key: _boundary,
-                  child: SessionStoryCard(
-                    story: widget.story,
-                    photo: _photo,
-                    photoTransform: hasPhoto ? _photoTransform : null,
+            child: Stack(
+              key: _stackKey,
+              fit: StackFit.expand,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                  child: FittedBox(
+                    child: RepaintBoundary(
+                      key: _boundary,
+                      child: SessionStoryCard(
+                        story: widget.story,
+                        photo: _photo,
+                        photoTransform: hasPhoto ? _photoTransform : null,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                if (hasPhoto)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: _hintBottom,
+                    child: IgnorePointer(
+                      child: _RepositionHint(
+                        _isVideo
+                            ? "Pinch or drag the video to reposition it."
+                            : "Pinch or drag the photo to reposition it.",
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (_isVideo)
@@ -727,15 +779,6 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
                 ),
               ],
             ),
-          if (hasPhoto)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
-              child: _RepositionHint(
-                _isVideo
-                    ? "Pinch or drag the video to reposition it."
-                    : "Pinch or drag the photo to reposition it.",
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
             child: BtnGold(
@@ -750,7 +793,7 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
   }
 }
 
-/// One line under the card. Shrinks on a narrow phone instead of wrapping.
+/// One line over the photo. Shrinks on a narrow phone instead of wrapping.
 class _RepositionHint extends StatelessWidget {
   const _RepositionHint(this.text);
 

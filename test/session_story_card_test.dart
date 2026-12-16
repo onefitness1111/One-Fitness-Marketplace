@@ -269,8 +269,9 @@ void main() {
     );
     expect(find.text("PRS THIS SESSION"), findsNothing);
     expect(find.text("Row"), findsNothing);
-    expect(find.text("Exercises"), findsOneWidget);
-    expect(find.text("Sets"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
+    expect(find.text("Sets"), findsNothing);
+    expect(find.text("Lbs Lifted"), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -280,12 +281,9 @@ void main() {
       buildSessionStory(log: _pullSession(), earlierLogs: _pullHistory()),
     );
     expect(find.text("Pull - Strength"), findsOneWidget);
-    expect(find.text("6"), findsOneWidget);
-    expect(find.text("16"), findsOneWidget);
-    expect(find.text("8,450"), findsOneWidget);
-    expect(find.text("Exercises"), findsOneWidget);
-    expect(find.text("Sets"), findsOneWidget);
-    expect(find.text("Lbs Lifted"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
+    expect(find.text("Sets"), findsNothing);
+    expect(find.text("Lbs Lifted"), findsNothing);
     expect(find.text("PRS THIS SESSION"), findsOneWidget);
     expect(find.text("Barbell Row"), findsOneWidget);
     expect(find.text("225 lbs"), findsOneWidget);
@@ -293,7 +291,8 @@ void main() {
     expect(find.text("180 lbs"), findsOneWidget);
     expect(find.byKey(const Key("story-trophy")), findsNWidgets(2));
     expect(find.text("Powered by"), findsOneWidget);
-    expect(find.text("The ONE Fitness Marketplace"), findsOneWidget);
+    expect(find.text("ONE Fitness"), findsOneWidget);
+    expect(find.text("The ONE Fitness Marketplace"), findsNothing);
     expect(find.textContaining("@"), findsNothing);
     expect(tester.takeException(), isNull);
   });

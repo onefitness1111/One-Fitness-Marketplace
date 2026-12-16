@@ -220,11 +220,16 @@ void main() {
     final card = tester.element(find.byType(SessionStoryCard));
     await tester.runAsync(() => precacheImage(MemoryImage(photo), card));
     await tester.pump();
+    await tester.pump();
 
     expect(find.text("Share workout"), findsOneWidget);
     expect(find.text("Lower — Glute Priority, Back-Friendly"), findsOneWidget);
-    expect(find.text("29,510"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
+    expect(find.text("Sets"), findsNothing);
+    expect(find.text("Lbs Lifted"), findsNothing);
+    expect(find.text("29,510"), findsNothing);
     expect(find.text("PRS THIS SESSION"), findsOneWidget);
+    expect(find.text("ONE Fitness"), findsOneWidget);
     expect(find.text("250 lbs"), findsOneWidget);
     expect(find.text("330 lbs"), findsOneWidget);
     expect(find.text("65 lbs"), findsOneWidget);
@@ -246,7 +251,12 @@ void main() {
     final hintTop = tester
         .getTopLeft(find.text("Pinch or drag the photo to reposition it."))
         .dy;
+    final hintBottom = tester
+        .getBottomLeft(find.text("Pinch or drag the photo to reposition it."))
+        .dy;
+    final titleTop = tester.getTopLeft(find.byKey(const Key("story-title"))).dy;
     final shareTop = tester.getTopLeft(find.text("Share")).dy;
+    expect(hintBottom, lessThan(titleTop));
     expect(hintTop, lessThan(shareTop));
     final cardTop = tester.getTopLeft(
       find.byKey(const Key("session-story-card")),
@@ -327,6 +337,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump();
       expect(tester.takeException(), isNull, reason: "$logical");
       expect(find.text("Brightness"), findsNothing, reason: "$logical");
       final hint = tester.widget<Text>(
@@ -338,6 +349,13 @@ void main() {
         lessThan(20),
         reason: "$logical",
       );
+      final hintBottom = tester
+          .getBottomLeft(find.text("Pinch or drag the photo to reposition it."))
+          .dy;
+      final titleTop = tester
+          .getTopLeft(find.byKey(const Key("story-title")))
+          .dy;
+      expect(hintBottom, lessThan(titleTop), reason: "$logical");
       final hintTop = tester
           .getTopLeft(find.text("Pinch or drag the photo to reposition it."))
           .dy;

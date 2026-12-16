@@ -1,5 +1,4 @@
 import "dart:typed_data";
-import "dart:ui" as ui;
 
 import "package:flutter/material.dart";
 
@@ -106,15 +105,11 @@ class SessionStoryCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       _StoryTitle(story.title),
-                      const SizedBox(height: 16),
-                      _RingsRow(story: story),
                       if (story.hasPrs) ...[
-                        // About 5 logical px more than the previous gap once
-                        // the 1080 card is fitted onto a phone.
-                        const SizedBox(height: 32),
+                        const SizedBox(height: 72),
                         _PrBlock(story: story),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 48),
                       const _PoweredBy(),
                     ],
                   ),
@@ -128,8 +123,8 @@ class SessionStoryCard extends StatelessWidget {
   }
 }
 
-/// One line above the rings. Shrinks to fit, then ellipsizes only once it
-/// would drop below a readable size on the 1080-wide card.
+/// One line. Shrinks to fit, then ellipsizes only once it would drop below
+/// a readable size on the 1080-wide card.
 class _StoryTitle extends StatelessWidget {
   const _StoryTitle(this.text);
 
@@ -180,26 +175,6 @@ class _StoryTitle extends StatelessWidget {
   }
 }
 
-class _RingsRow extends StatelessWidget {
-  const _RingsRow({required this.story});
-
-  final SessionStory story;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _RingStat(value: "${story.exercises}", label: "Exercises"),
-        const SizedBox(width: 64),
-        _RingStat(value: "${story.sets}", label: "Sets"),
-        const SizedBox(width: 64),
-        _RingStat(value: story.volumeText, label: story.volumeLabel),
-      ],
-    );
-  }
-}
-
 class _Photo extends StatelessWidget {
   const _Photo({
     required this.image,
@@ -239,139 +214,6 @@ class _Photo extends StatelessWidget {
   }
 }
 
-class _RingStat extends StatelessWidget {
-  const _RingStat({required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = value.length >= 5;
-    final tight = value.length >= 7;
-    return SizedBox(
-      width: 270,
-      child: Column(
-        children: [
-          SizedBox(
-            width: 125,
-            height: 125,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                const OverflowBox(
-                  maxWidth: 230,
-                  maxHeight: 230,
-                  child: CustomPaint(
-                    painter: _NeonRingPainter(),
-                    size: Size(230, 230),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: storyText(
-                        size: tight ? 24 : (compact ? 31 : 39),
-                        weight: FontWeight.w700,
-                        letterSpacing: compact ? -1 : -0.5,
-                        shadows: const [
-                          Shadow(color: Color(0x8CFFFFFF), blurRadius: 6),
-                          Shadow(
-                            color: Color(0xE6000000),
-                            offset: Offset(0, 1),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: storyText(size: 40, weight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NeonRingPainter extends CustomPainter {
-  const _NeonRingPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    const stroke = 4.5;
-    // Outer diameter 125, half the original ring.
-    const radius = (125 - stroke) / 2;
-
-    void glow(Color color, double sigma) {
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
-      );
-    }
-
-    glow(const Color(0x2EFFFFFF), 20);
-    glow(const Color(0x61FFFFFF), 11);
-    glow(const Color(0xB3FFFFFF), 6);
-    glow(const Color(0xF2FFFFFF), 2.5);
-
-    canvas.drawCircle(
-      center,
-      radius - stroke / 2,
-      Paint()..color = const Color(0x40000000),
-    );
-
-    canvas.save();
-    canvas.clipPath(
-      Path()
-        ..addOval(Rect.fromCircle(center: center, radius: radius - stroke / 2)),
-    );
-    canvas.drawCircle(
-      center,
-      radius - 0.5,
-      Paint()
-        ..color = const Color(0xE6FFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
-    canvas.restore();
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 class _PrBlock extends StatelessWidget {
   const _PrBlock({required this.story});
 
@@ -401,7 +243,7 @@ class _PrBlock extends StatelessWidget {
               const Expanded(child: _HeaderLine(fadeOutLeft: false)),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 36),
           for (var i = 0; i < shown.length; i++)
             _PrRow(
               pr: shown[i],
@@ -582,13 +424,13 @@ class _PoweredBy extends StatelessWidget {
               letterSpacing: 1,
             ),
           ),
-          const SizedBox(width: 16),
-          const _WhiteLogo(),
-          const SizedBox(width: 16),
+          const SizedBox(width: 18),
+          const _BrandLogo(),
+          const SizedBox(width: 18),
           Text(
-            "The ONE Fitness Marketplace",
+            "ONE Fitness",
             style: storyText(
-              size: 30,
+              size: 32,
               weight: FontWeight.w700,
               letterSpacing: 1,
             ),
@@ -599,37 +441,17 @@ class _PoweredBy extends StatelessWidget {
   }
 }
 
-class _WhiteLogo extends StatelessWidget {
-  const _WhiteLogo();
+/// The real mark, unfiltered: black kettlebell and arms, white outline.
+class _BrandLogo extends StatelessWidget {
+  const _BrandLogo();
 
   @override
   Widget build(BuildContext context) {
-    Widget mark(Color color) {
-      return ColorFiltered(
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        child: Image.asset(
-          "assets/images/logo.png",
-          height: 40,
-          errorBuilder: (_, _, _) => const SizedBox(width: 40, height: 40),
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: 40,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Transform.translate(
-            offset: const Offset(0, 2),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-              child: mark(const Color(0xE6000000)),
-            ),
-          ),
-          mark(Colors.white),
-        ],
-      ),
+    return Image.asset(
+      "assets/images/logo.png",
+      height: 84,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 84),
     );
   }
 }

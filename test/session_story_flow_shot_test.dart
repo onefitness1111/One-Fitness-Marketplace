@@ -365,7 +365,7 @@ void main() {
       tester.getSize(find.byKey(const Key("session-story-card"))),
       const Size(1080, 1920),
     );
-    expect(find.text("8,450"), findsOneWidget);
+    expect(find.text("Exercises"), findsNothing);
     expect(find.text("225 lbs"), findsOneWidget);
     expect(find.text("180 lbs"), findsOneWidget);
     expect(find.textContaining("@"), findsNothing);
