@@ -171,30 +171,47 @@ function subtractSessions(entry, { key, sessions, dropOwner }) {
   return applyBankFlag(copy);
 }
 
-function shouldStack(current, spec) {
-  if (!current) return false;
-  if (current.bankPaymentStatus === "processing" || current.bankOwnerProcessing === true) return true;
-  const sessions = whole(spec.sessionCount);
-  return spec.bankProcessing === true && sessions != null && sessions > 0;
+function newEntryId() {
+  return crypto.randomUUID();
 }
 
-/// Keep a processing bank enrollment and add this purchase beside it.
-/// Null when nothing is processing, so the caller replaces the entry as before.
-export function addPurchaseBesideProcessing(plans, { planId, key, sessions }) {
+function ownsPayment(entry, paymentIntentId) {
+  if (!entry || !paymentIntentId) return false;
+  if (entry.paymentIntentId === paymentIntentId) return true;
+  return purchaseCredits(entry).some((credit) => credit.key === paymentIntentId);
+}
+
+/// A second purchase while a bank payment is still open. The open entry stays
+/// as it is. This purchase is its own membership. Null when nothing is open,
+/// so the caller writes a normal new entry.
+export function addPurchaseBesideProcessing(plans, { planId, key, sessions, today }) {
   const list = Array.isArray(plans) ? plans : [];
-  const index = list.findIndex((entry) => entry && entry.planId === planId && entry.status === "active");
-  if (index < 0) return null;
-  const current = list[index];
-  if (current.bankPaymentStatus !== "processing" && current.bankOwnerProcessing !== true) return null;
-  const stacked = stackPurchase(current, {
-    key,
-    sessions: Math.max(0, whole(sessions) ?? 0),
-    processing: false,
-    planSessions: Math.max(0, whole(sessions) ?? 0),
-  });
-  const next = list.slice();
-  next[index] = stacked.entry;
-  return { plans: next, alreadyApplied: !stacked.added };
+  const open = list.find((entry) =>
+    entry &&
+    entry.planId === planId &&
+    entry.status === "active" &&
+    (entry.bankPaymentStatus === "processing" || entry.bankOwnerProcessing === true)
+  );
+  if (!open) return null;
+  if (key && list.some((entry) => entry && ownsPayment(entry, key))) {
+    return { plans: list, alreadyApplied: true };
+  }
+  if (key && String(key).startsWith("cash:") && list.some((entry) => entry && entry.cashReceiptKey === String(key).slice(5))) {
+    return { plans: list, alreadyApplied: true };
+  }
+  const sessionsAdded = Math.max(0, whole(sessions) ?? 0);
+  const fresh = {
+    planId,
+    status: "active",
+    startDate: today || new Date().toISOString().slice(0, 10),
+    entryId: newEntryId(),
+  };
+  if (sessionsAdded > 0) fresh.maxSessionsOverride = sessionsAdded;
+  if (key && String(key).startsWith("cash:")) {
+    fresh.paymentMethod = "cash";
+    fresh.cashReceiptKey = String(key).slice(5);
+  }
+  return { plans: [...list, fresh], alreadyApplied: false };
 }
 
 export function slotCountsAsBankPaid(plans, slotPlanId) {
@@ -236,93 +253,79 @@ function freshEnrollment(spec) {
  * the processing flag. It does not rebuild the enrollment, so a remaining
  * session count edited by hand stays as it was.
  */
+/**
+ * One purchase, one membership. A second purchase of the same plan is
+ * appended. It does not add its sessions onto an entry that is already
+ * there, and it does not replace that entry.
+ *
+ * Success after a processing grant only clears the processing flag on the
+ * membership this payment already created. A hand-edited session count on
+ * that membership stays as it was.
+ */
 export function composePlanGrant(client, spec) {
   const row = client || {};
   const plans = Array.isArray(row.plans) ? row.plans : [];
-  const owned = plans.find((entry) =>
-    entry &&
-    entry.planId === spec.planId &&
-    entry.status === "active" &&
-    spec.paymentIntentId &&
-    entry.paymentIntentId === spec.paymentIntentId
-  );
-  if (owned) {
-    if (spec.bankProcessing || (owned.bankPaymentStatus !== "processing" && owned.bankOwnerProcessing !== true)) {
+  const owned = plans.find((entry) => entry && entry.status === "active" && ownsPayment(entry, spec.paymentIntentId)) || null;
+  if (owned && spec.paymentIntentId && owned.paymentIntentId === spec.paymentIntentId) {
+    const processing = owned.bankPaymentStatus === "processing" || owned.bankOwnerProcessing === true;
+    if (spec.bankProcessing || !processing) {
       return { alreadyGranted: true, patch: null, snapshot: null };
     }
     const next = plans.map((entry) => (entry === owned ? clearOwnerProcessing(entry) : entry));
     return { alreadyGranted: true, patch: { plans: next }, snapshot: null };
   }
+  if (owned && spec.paymentIntentId) {
+    if (spec.bankProcessing) return { alreadyGranted: true, patch: null, snapshot: null };
+    const settled = settleCredit(owned, spec.paymentIntentId);
+    if (settled.changed) {
+      const next = plans.map((entry) => (entry === owned ? settled.entry : entry));
+      return { alreadyGranted: true, patch: { plans: next }, snapshot: null };
+    }
+    return { alreadyGranted: true, patch: null, snapshot: null };
+  }
 
-  // This payment was already granted. The enrollment may have lost its
-  // payment id when an older app version saved the plan. Keep every field
-  // on it, including a session count edited by hand.
   const grantStatus = spec.existingGrantStatus || null;
-  const current = activeFor(plans, spec.planId);
   if (grantStatus === "succeeded" && spec.bankProcessing) {
     return { alreadyGranted: true, patch: null, snapshot: null };
   }
-  if ((grantStatus === "processing" || grantStatus === "succeeded") && !spec.bankProcessing && current) {
-    const marker = current.paymentIntentId || null;
-    if (marker && marker !== spec.paymentIntentId) {
-      const settled = settleCredit(current, spec.paymentIntentId);
+  if ((grantStatus === "processing" || grantStatus === "succeeded") && !spec.bankProcessing) {
+    const credited = plans.find((entry) => entry && purchaseCredits(entry).some((credit) => credit.key === spec.paymentIntentId));
+    if (credited) {
+      const settled = settleCredit(credited, spec.paymentIntentId);
       if (!settled.changed) return { alreadyGranted: true, patch: null, snapshot: null };
-      const next = plans.map((entry) => (entry === current ? settled.entry : entry));
+      const next = plans.map((entry) => (entry === credited ? settled.entry : entry));
       return { alreadyGranted: true, patch: { plans: next }, snapshot: null };
     }
-    const next = plans.map((entry) => {
-      if (entry !== current) return entry;
-      const copy = clearOwnerProcessing(entry);
-      if (spec.paymentIntentId) copy.paymentIntentId = spec.paymentIntentId;
-      return copy;
-    });
-    return { alreadyGranted: true, patch: { plans: next }, snapshot: null };
-  }
-
-  if (shouldStack(current, spec) && spec.paymentIntentId) {
-    if (purchaseCredits(current).some((credit) => credit.key === spec.paymentIntentId)) {
+    const actives = plans.filter((entry) => entry && entry.planId === spec.planId && entry.status === "active");
+    // An older app can save the plan and drop the payment id. When this
+    // payment is the only membership of that plan, keep that membership
+    // and its session count. When another membership is already there,
+    // do not attach this payment to it.
+    if (actives.length === 1 && !actives[0].paymentIntentId) {
+      const next = plans.map((entry) => {
+        if (entry !== actives[0]) return entry;
+        const copy = clearOwnerProcessing(entry);
+        if (spec.paymentIntentId) copy.paymentIntentId = spec.paymentIntentId;
+        return copy;
+      });
+      return { alreadyGranted: true, patch: { plans: next }, snapshot: null };
+    }
+    if (actives.length >= 1) {
       return { alreadyGranted: true, patch: null, snapshot: null };
     }
-    const add = Math.max(0, whole(spec.sessionCount) ?? 0);
-    const stacked = stackPurchase(current, {
-      key: spec.paymentIntentId,
-      sessions: add,
-      processing: spec.bankProcessing === true,
-      planSessions: add,
-    });
-    const stackedEntry = stacked.entry;
-    // Do not replace a subscription the open payment already linked.
-    if (spec.subscriptionId && !stackedEntry.subscriptionId) stackedEntry.subscriptionId = spec.subscriptionId;
-    const nextPlans = plans.map((entry) => (entry === current ? stackedEntry : entry));
-    const patch = { plans: nextPlans };
-    if (spec.customerId) patch.stripe_customer_id = spec.customerId;
-    return {
-      alreadyGranted: false,
-      patch,
-      snapshot: {
-        tookSlot: false,
-        stacked: true,
-        sessionsAdded: add,
-        replacedEnrollment: null,
-        previousMembershipPlanId: row.membership_plan_id ?? null,
-        previousStripeSubscriptionId: row.stripe_subscription_id ?? null,
-        previousMembershipCancelsAt: row.membership_cancels_at ?? null,
-        previousBillingAnchorDay: row.billing_anchor_day ?? null,
-      },
-    };
   }
 
-  const replaced = activeFor(plans, spec.planId);
-  const nextPlans = [
-    ...plans.filter((entry) => entry?.planId !== spec.planId),
-    freshEnrollment(spec),
-  ];
-  const takesSlot = spec.takesSlot === true;
+  const fresh = freshEnrollment(spec);
+  fresh.entryId = newEntryId();
+  const sessionsAdded = Math.max(0, whole(spec.sessionCount) ?? 0);
+  if (sessionsAdded > 0) fresh.maxSessionsOverride = sessionsAdded;
+  const hasActive = plans.some((entry) => entry && entry.status === "active");
+  if (!hasActive) fresh.primary = true;
+  const nextPlans = [...plans, fresh];
+  const alreadyHeld = plans.some((entry) => entry && entry.planId === spec.planId && entry.status === "active");
+  const takesSlot = spec.takesSlot === true && !alreadyHeld;
   const slotChanged = takesSlot && row.membership_plan_id !== spec.planId;
-  const patch = {
-    plans: nextPlans,
-    stripe_customer_id: spec.customerId ?? null,
-  };
+  const patch = { plans: nextPlans, stripe_customer_id: spec.customerId ?? null };
   if (takesSlot) patch.membership_plan_id = spec.planId;
   if (takesSlot && spec.isMembership && spec.subscriptionId) patch.stripe_subscription_id = spec.subscriptionId;
   if (takesSlot && spec.isMembership) patch.membership_cancels_at = null;
@@ -332,21 +335,34 @@ export function composePlanGrant(client, spec) {
     patch,
     snapshot: {
       tookSlot: slotChanged,
+      separate: true,
+      stacked: false,
+      replacedEnrollment: null,
+      entryId: fresh.entryId,
+      sessionsAdded,
       previousMembershipPlanId: row.membership_plan_id ?? null,
       previousStripeSubscriptionId: row.stripe_subscription_id ?? null,
       previousMembershipCancelsAt: row.membership_cancels_at ?? null,
       previousBillingAnchorDay: row.billing_anchor_day ?? null,
-      replacedEnrollment: replaced,
-      sessionsAdded: Math.max(0, whole(spec.sessionCount) ?? 0),
-      stacked: false,
     },
   };
 }
 
+function promoteIfPrimaryRemoved(previous, next, removed) {
+  const activeBefore = previous.filter((entry) => entry && entry.status === "active" && entry.planId);
+  const marked = activeBefore.find((entry) => entry.primary === true);
+  const implicit = marked || [...activeBefore].sort((a, b) => String(a.startDate || "").localeCompare(String(b.startDate || "")))[0];
+  if (!implicit || implicit !== removed) return next;
+  const remaining = next.filter((entry) => entry && entry.status === "active" && entry.planId);
+  if (remaining.some((entry) => entry.primary === true) || remaining.length === 0) return next;
+  const chosen = [...remaining].sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")))[0];
+  return next.map((entry) => (entry === chosen ? { ...entry, primary: true } : entry));
+}
+
 /**
- * Undo one processing grant. A later payment that owns the enrollment is
- * left alone. Bookings are not part of the patch. A second call is a no-op
- * once the enrollment no longer belongs to this payment.
+ * Undo one processing grant. Only the membership this payment created is
+ * removed. Another membership paid separately stays, including a second
+ * purchase of the same plan. Bookings are not part of the patch.
  */
 export function revokePlanGrant(client, grant) {
   const status = grant?.status;
@@ -358,48 +374,76 @@ export function revokePlanGrant(client, grant) {
   const paymentIntentId = grant.payment_intent_id ?? grant.paymentIntentId;
   const snap = grant.snapshot || {};
   const plans = Array.isArray(client?.plans) ? client.plans : [];
-  const current = activeFor(plans, planId);
-  if (!current) return { noop: true, reason: "missing" };
 
-  const marker = current.paymentIntentId || null;
   if (snap.stacked) {
-    const credits = purchaseCredits(current);
+    const host = plans.find((entry) => entry && purchaseCredits(entry).some((credit) => credit.key === paymentIntentId))
+      || activeFor(plans, planId);
+    if (!host) return { noop: true, reason: "missing" };
+    const credits = purchaseCredits(host);
     const mine = credits.find((credit) => credit.key === paymentIntentId);
+    const marker = host.paymentIntentId || null;
     if (!mine && marker && marker !== paymentIntentId) return { noop: true, reason: "superseded" };
-    const next = subtractSessions(current, {
+    const next = subtractSessions(host, {
       key: paymentIntentId,
       sessions: mine ? mine.sessions : snap.sessionsAdded,
       dropOwner: false,
     });
-    return { noop: false, patch: { plans: plans.map((entry) => (entry === current ? next : entry)) } };
-  }
-  if (marker && marker !== paymentIntentId) return { noop: true, reason: "superseded" };
-  // The phone rewrote the entry and dropped the payment id. Don't guess
-  // when this payment had replaced a plan the client already held.
-  if (!marker && snap.replacedEnrollment) return { noop: true, reason: "unmarked" };
-
-  if (purchaseCredits(current).length > 0) {
-    const recorded = whole(snap.sessionsAdded);
-    const ownerSessions = recorded != null
-      ? recorded
-      : Math.max(0, allowanceOf(current, 0) - creditsTotal(purchaseCredits(current)));
-    const next = subtractSessions(current, {
-      key: paymentIntentId,
-      sessions: ownerSessions,
-      dropOwner: true,
-    });
-    return { noop: false, patch: { plans: plans.map((entry) => (entry === current ? next : entry)) } };
+    return { noop: false, patch: { plans: plans.map((entry) => (entry === host ? next : entry)) } };
   }
 
-  const nextPlans = snap.replacedEnrollment
-    ? plans.map((entry) => (entry === current ? snap.replacedEnrollment : entry))
-    : plans.filter((entry) => entry !== current);
-  const patch = { plans: nextPlans };
-  if (snap.tookSlot && client?.membership_plan_id === planId) {
+  const owned = plans.find((entry) => entry && entry.status === "active" && entry.paymentIntentId === paymentIntentId) || null;
+  if (!owned) {
+    const actives = plans.filter((entry) => entry && entry.planId === planId && entry.status === "active");
+    if (actives.length !== 1) {
+      if (actives.some((entry) => entry.paymentIntentId && entry.paymentIntentId !== paymentIntentId)) {
+        return { noop: true, reason: "superseded" };
+      }
+      return { noop: true, reason: actives.length === 0 ? "missing" : "unmarked" };
+    }
+    const current = actives[0];
+    const marker = current.paymentIntentId || null;
+    if (marker && marker !== paymentIntentId) return { noop: true, reason: "superseded" };
+    if (!marker && snap.replacedEnrollment) return { noop: true, reason: "unmarked" };
+    if (purchaseCredits(current).length > 0) {
+      const recorded = whole(snap.sessionsAdded);
+      const ownerSessions = recorded != null
+        ? recorded
+        : Math.max(0, allowanceOf(current, 0) - creditsTotal(purchaseCredits(current)));
+      const next = subtractSessions(current, {
+        key: paymentIntentId,
+        sessions: ownerSessions,
+        dropOwner: true,
+      });
+      return { noop: false, patch: { plans: plans.map((entry) => (entry === current ? next : entry)) } };
+    }
+    const restored = snap.replacedEnrollment && !snap.separate
+      ? plans.map((entry) => (entry === current ? snap.replacedEnrollment : entry))
+      : promoteIfPrimaryRemoved(plans, plans.filter((entry) => entry !== current), current);
+    const patch = { plans: restored };
+    const still = restored.some((entry) => entry && entry.planId === planId && entry.status === "active");
+    if (snap.tookSlot && client?.membership_plan_id === planId && !still) {
+      patch.membership_plan_id = snap.previousMembershipPlanId ?? null;
+      patch.stripe_subscription_id = snap.previousStripeSubscriptionId ?? null;
+      patch.membership_cancels_at = snap.previousMembershipCancelsAt ?? null;
+      patch.billing_anchor_day = snap.previousBillingAnchorDay ?? null;
+    }
+    return { noop: false, patch };
+  }
+
+  const restored = snap.replacedEnrollment && !snap.separate
+    ? plans.map((entry) => (entry === owned ? snap.replacedEnrollment : entry))
+    : promoteIfPrimaryRemoved(plans, plans.filter((entry) => entry !== owned), owned);
+  const patch = { plans: restored };
+  const still = restored.some((entry) => entry && entry.planId === planId && entry.status === "active");
+  if (snap.tookSlot && client?.membership_plan_id === planId && !still) {
     patch.membership_plan_id = snap.previousMembershipPlanId ?? null;
     patch.stripe_subscription_id = snap.previousStripeSubscriptionId ?? null;
     patch.membership_cancels_at = snap.previousMembershipCancelsAt ?? null;
     patch.billing_anchor_day = snap.previousBillingAnchorDay ?? null;
+  } else if (!still && client?.membership_plan_id === planId) {
+    const next = restored.find((entry) => entry && entry.status === "active" && entry.primary)
+      || restored.find((entry) => entry && entry.status === "active" && entry.planId);
+    patch.membership_plan_id = next?.planId ?? null;
   }
   return { noop: false, patch };
 }

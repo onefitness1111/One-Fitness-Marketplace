@@ -39,8 +39,8 @@ void main() {
   });
 
   test("a processing bank payment is a heads-up, not a block", () {
-    const staff = "Heads up: a bank payment for 8 Semi-Private Package is still processing. You can still buy it again.";
-    const client = "You have a bank payment for 8 Semi-Private Package still processing. Buying again adds another one.";
+    const staff = "Heads up: a bank payment for 8 Semi-Private Package is still processing. You can still buy it again. That purchase is its own membership.";
+    const client = "You have a bank payment for 8 Semi-Private Package still processing. Buying again adds a separate membership.";
     expect(staffProcessingPurchaseNotice("8 Semi-Private Package"), staff);
     expect(clientProcessingPurchaseNotice("8 Semi-Private Package"), client);
     for (final text in [staff, client]) {

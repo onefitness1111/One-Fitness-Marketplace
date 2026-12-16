@@ -40,7 +40,39 @@ test("processing copy never says the payment was received", () => {
   assert.match(bankProcessingNotice({ clientName: "Natalia", planName: "8 Semi-Private Package", kind: "package" }).text, /8 Semi-Private Package/);
 });
 
-test("a card purchase while a bank payment is open adds sessions and does not replace the entry", () => {
+test("a second purchase creates a separate membership and does not add sessions", () => {
+  const held = client([{
+    planId: "pkg",
+    status: "active",
+    startDate: "2026-12-10",
+    maxSessionsOverride: 8,
+  }], { membership_plan_id: "pkg" });
+  const card = composePlanGrant(held, {
+    planId: "pkg",
+    today: "2026-12-16",
+    paymentIntentId: "pi_card",
+    bankProcessing: false,
+    takesSlot: true,
+    isMembership: false,
+    customerId: "cus_1",
+    sessionCount: 8,
+  });
+  assert.equal(card.alreadyGranted, false);
+  assert.equal(card.snapshot.stacked, false);
+  assert.equal(card.snapshot.separate, true);
+  assert.equal(card.snapshot.replacedEnrollment, null);
+  assert.equal(card.patch.membership_plan_id, undefined);
+  assert.equal(card.patch.plans.length, 2);
+  assert.equal(card.patch.plans[0].startDate, "2026-12-10");
+  assert.equal(card.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(card.patch.plans[1].paymentIntentId, "pi_card");
+  assert.equal(card.patch.plans[1].maxSessionsOverride, 8);
+  assert.equal(card.patch.plans[1].startDate, "2026-12-16");
+  assert.equal(typeof card.patch.plans[1].entryId, "string");
+  assert.notEqual(card.patch.plans[1].entryId, card.patch.plans[0].entryId);
+});
+
+test("a card purchase while a bank payment is open is its own membership", () => {
   const held = client([{
     planId: "pkg",
     status: "active",
@@ -49,6 +81,7 @@ test("a card purchase while a bank payment is open adds sessions and does not re
     bankPaymentStatus: "processing",
     bankOwnerProcessing: true,
     maxSessionsOverride: 3,
+    entryId: "bank-entry",
   }], { membership_plan_id: "pkg" });
   const card = composePlanGrant(held, {
     planId: "pkg",
@@ -61,17 +94,16 @@ test("a card purchase while a bank payment is open adds sessions and does not re
     sessionCount: 8,
   });
   assert.equal(card.alreadyGranted, false);
-  assert.equal(card.snapshot.stacked, true);
-  assert.equal(card.patch.membership_plan_id, undefined);
-  assert.equal(card.patch.plans.length, 1);
-  const entry = card.patch.plans[0];
-  assert.equal(entry.paymentIntentId, "pi_bank");
-  assert.equal(entry.startDate, TODAY);
-  assert.equal(entry.maxSessionsOverride, 11);
-  assert.equal(entry.bankPaymentStatus, "processing");
-  assert.equal(entry.purchaseCredits.length, 1);
-  assert.equal(entry.purchaseCredits[0].key, "pi_card");
-  assert.equal(entry.purchaseCredits[0].sessions, 8);
+  assert.equal(card.snapshot.stacked, false);
+  assert.equal(card.patch.plans.length, 2);
+  const bank = card.patch.plans[0];
+  assert.equal(bank.paymentIntentId, "pi_bank");
+  assert.equal(bank.maxSessionsOverride, 3);
+  assert.equal(bank.bankPaymentStatus, "processing");
+  assert.equal(bank.purchaseCredits, undefined);
+  const added = card.patch.plans[1];
+  assert.equal(added.paymentIntentId, "pi_card");
+  assert.equal(added.maxSessionsOverride, 8);
 
   const settled = composePlanGrant({ ...held, plans: card.patch.plans }, {
     planId: "pkg",
@@ -82,32 +114,32 @@ test("a card purchase while a bank payment is open adds sessions and does not re
     sessionCount: 8,
   });
   assert.equal(settled.alreadyGranted, true);
-  assert.equal(settled.patch.plans[0].maxSessionsOverride, 11);
-  assert.equal(settled.patch.plans[0].paymentIntentId, "pi_bank");
-  assert.equal(settled.patch.plans[0].bankPaymentStatus, undefined);
-  assert.equal(settled.patch.plans[0].purchaseCredits[0].sessions, 8);
+  const settledBank = settled.patch.plans.find((entry) => entry.paymentIntentId === "pi_bank");
+  const settledCard = settled.patch.plans.find((entry) => entry.paymentIntentId === "pi_card");
+  assert.equal(settledBank.maxSessionsOverride, 3);
+  assert.equal(settledBank.bankPaymentStatus, undefined);
+  assert.equal(settledCard.maxSessionsOverride, 8);
 
   const failed = revokePlanGrant({ ...held, plans: card.patch.plans }, {
     status: "processing",
     plan_id: "pkg",
     payment_intent_id: "pi_bank",
-    snapshot: { stacked: false, sessionsAdded: 8, tookSlot: true, replacedEnrollment: null },
+    snapshot: { stacked: false, separate: true, sessionsAdded: 8, tookSlot: true, replacedEnrollment: null },
   });
   assert.equal(failed.noop, false);
   assert.equal(failed.patch.plans.length, 1);
+  assert.equal(failed.patch.plans[0].paymentIntentId, "pi_card");
   assert.equal(failed.patch.plans[0].maxSessionsOverride, 8);
-  assert.equal(failed.patch.plans[0].paymentIntentId, undefined);
-  assert.equal(failed.patch.plans[0].bankPaymentStatus, undefined);
-  assert.equal(failed.patch.membership_plan_id, undefined);
 });
 
-test("a bank payment that settles after a card purchase adds its own sessions", () => {
+test("a bank payment that settles after a card purchase is its own membership", () => {
   const held = client([{
     planId: "pkg",
     status: "active",
     startDate: "2026-12-01",
     paymentIntentId: "pi_card",
     maxSessionsOverride: 8,
+    entryId: "card-entry",
   }]);
   const bank = composePlanGrant(held, {
     planId: "pkg",
@@ -116,12 +148,12 @@ test("a bank payment that settles after a card purchase adds its own sessions", 
     bankProcessing: true,
     sessionCount: 8,
   });
-  const entry = bank.patch.plans[0];
-  assert.equal(entry.paymentIntentId, "pi_card");
-  assert.equal(entry.maxSessionsOverride, 16);
-  assert.equal(entry.bankPaymentStatus, "processing");
-  assert.equal(entry.bankOwnerProcessing, false);
-  assert.equal(entry.purchaseCredits[0].processing, true);
+  assert.equal(bank.patch.plans.length, 2);
+  assert.equal(bank.patch.plans[0].paymentIntentId, "pi_card");
+  assert.equal(bank.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(bank.patch.plans[1].paymentIntentId, "pi_bank");
+  assert.equal(bank.patch.plans[1].maxSessionsOverride, 8);
+  assert.equal(bank.patch.plans[1].bankPaymentStatus, "processing");
 
   const settled = composePlanGrant({ plans: bank.patch.plans }, {
     planId: "pkg",
@@ -132,20 +164,81 @@ test("a bank payment that settles after a card purchase adds its own sessions", 
     existingGrantStatus: "processing",
   });
   assert.equal(settled.alreadyGranted, true);
-  assert.equal(settled.patch.plans[0].maxSessionsOverride, 16);
-  assert.equal(settled.patch.plans[0].paymentIntentId, "pi_card");
-  assert.equal(settled.patch.plans[0].bankPaymentStatus, undefined);
-  assert.equal(settled.patch.plans[0].purchaseCredits[0].processing, undefined);
+  const card = settled.patch.plans.find((entry) => entry.paymentIntentId === "pi_card");
+  const bankEntry = settled.patch.plans.find((entry) => entry.paymentIntentId === "pi_bank");
+  assert.equal(card.maxSessionsOverride, 8);
+  assert.equal(bankEntry.maxSessionsOverride, 8);
+  assert.equal(bankEntry.bankPaymentStatus, undefined);
 
   const failed = revokePlanGrant({ plans: bank.patch.plans }, {
     status: "processing",
     plan_id: "pkg",
     payment_intent_id: "pi_bank",
-    snapshot: { stacked: true, sessionsAdded: 8 },
+    snapshot: { separate: true, stacked: false, sessionsAdded: 8, replacedEnrollment: null },
   });
-  assert.equal(failed.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(failed.patch.plans.length, 1);
   assert.equal(failed.patch.plans[0].paymentIntentId, "pi_card");
-  assert.equal(failed.patch.plans[0].purchaseCredits, undefined);
+  assert.equal(failed.patch.plans[0].maxSessionsOverride, 8);
+});
+
+test("an older processing bank payment succeeding does not replace another membership", () => {
+  const held = client([{
+    planId: "pkg",
+    status: "active",
+    startDate: "2026-12-16",
+    paymentIntentId: "pi_card",
+    maxSessionsOverride: 8,
+    entryId: "card-entry",
+  }], { membership_plan_id: "pkg" });
+  const bank = composePlanGrant(held, {
+    planId: "pkg",
+    today: "2026-12-10",
+    paymentIntentId: "pi_3Ul9z4",
+    bankProcessing: false,
+    takesSlot: true,
+    isMembership: false,
+    sessionCount: 8,
+    existingGrantStatus: null,
+  });
+  assert.equal(bank.alreadyGranted, false);
+  assert.equal(bank.patch.plans.length, 2);
+  const card = bank.patch.plans.find((entry) => entry.paymentIntentId === "pi_card");
+  const added = bank.patch.plans.find((entry) => entry.paymentIntentId === "pi_3Ul9z4");
+  assert.equal(card.startDate, "2026-12-16");
+  assert.equal(card.maxSessionsOverride, 8);
+  assert.equal(card.entryId, "card-entry");
+  assert.equal(added.maxSessionsOverride, 8);
+  assert.equal(added.startDate, "2026-12-10");
+  assert.notEqual(added.entryId, "card-entry");
+  assert.equal(bank.patch.membership_plan_id, undefined);
+});
+
+test("a failed bank payment removes only its own membership", () => {
+  const row = client([
+    { planId: "pkg", status: "active", startDate: "2026-12-10", entryId: "dec10", maxSessionsOverride: 8 },
+    {
+      planId: "pkg",
+      status: "active",
+      startDate: "2026-12-16",
+      entryId: "dec16",
+      paymentIntentId: "pi_bank",
+      bankPaymentStatus: "processing",
+      bankOwnerProcessing: true,
+      maxSessionsOverride: 8,
+      primary: true,
+    },
+  ], { membership_plan_id: "pkg" });
+  const undone = revokePlanGrant(row, {
+    status: "processing",
+    plan_id: "pkg",
+    payment_intent_id: "pi_bank",
+    snapshot: { separate: true, stacked: false, sessionsAdded: 8, tookSlot: false, replacedEnrollment: null },
+  });
+  assert.equal(undone.noop, false);
+  assert.equal(undone.patch.plans.length, 1);
+  assert.equal(undone.patch.plans[0].entryId, "dec10");
+  assert.equal(undone.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(undone.patch.plans[0].primary, true);
 });
 
 test("processing grant adds the plan and remembers what was there before", () => {

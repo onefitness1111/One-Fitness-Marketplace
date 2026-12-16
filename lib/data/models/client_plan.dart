@@ -21,6 +21,9 @@ class ClientPlanEnrollment {
     required this.planId,
     required this.status,
     required this.startDate,
+    this.entryId,
+    this.primary = false,
+    this.bookedIds = const [],
     this.termMonths,
     this.subscriptionId,
     this.cancelsAt,
@@ -48,6 +51,22 @@ class ClientPlanEnrollment {
   final String planId;
   final String status; // active | cancelled | ...
   final String startDate; // ISO yyyy-MM-dd
+
+  /// Stable id for this purchase. Absent on rows written before two
+  /// purchases of the same plan could be held at once. Those rows still
+  /// work: one entry for a plan is that plan's only membership.
+  final String? entryId;
+
+  /// The membership sessions are drawn from, and the one shown on top.
+  /// Absent or false on the others. When no active entry is marked, the
+  /// single held membership (or the oldest, if several were saved by an
+  /// older app) is the primary.
+  final bool primary;
+
+  /// Booking ids already counted against this membership. A later change
+  /// of which membership is primary does not move these. Empty on older
+  /// rows; those bookings are counted from the booking list instead.
+  final List<String> bookedIds;
   final int? termMonths;
 
   /// The Stripe subscription this plan renews on — set for a paid
@@ -147,6 +166,8 @@ class ClientPlanEnrollment {
 
   ClientPlanEnrollment copyWith({
     String? status,
+    bool? primary,
+    List<String>? bookedIds,
     String? cancelsAt,
     bool clearCancelsAt = false,
     int? rolloverSessions,
@@ -164,6 +185,9 @@ class ClientPlanEnrollment {
   }) =>
       ClientPlanEnrollment(
         planId: planId,
+        entryId: entryId,
+        primary: primary ?? this.primary,
+        bookedIds: bookedIds ?? this.bookedIds,
         status: status ?? this.status,
         startDate: startDate,
         termMonths: termMonths,
@@ -194,6 +218,9 @@ class ClientPlanEnrollment {
         "planId": planId,
         "status": status,
         "startDate": startDate,
+        if (entryId != null && entryId!.isNotEmpty) "entryId": entryId,
+        if (primary) "primary": true,
+        if (bookedIds.isNotEmpty) "bookedIds": bookedIds,
         if (termMonths != null) "termMonths": termMonths,
         if (subscriptionId != null) "subscriptionId": subscriptionId,
         if (cancelsAt != null) "cancelsAt": cancelsAt,

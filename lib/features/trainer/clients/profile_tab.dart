@@ -39,6 +39,8 @@ import "charge_client_section.dart";
 import "../../../core/privacy/client_contact_privacy.dart";
 import "coach_private_fields.dart";
 import "purchase_for_client_section.dart";
+import "../../shared/membership_access_view.dart";
+import "../../../core/utils/membership_entries.dart";
 import "../../../core/utils/phone_guard.dart";
 import "../../../data/models/client_plan.dart";
 import "../../../core/utils/freeze_utils.dart";
@@ -142,6 +144,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   bool _billingAnchor = false;
   bool _renewalTerms = false;
   bool _purchasing = false;
+  bool _othersOpen = false;
+  String? _openMembershipKey;
   bool _paymentDetails = false;
   bool _freezing = false;
   bool _freezeBusy = false;
@@ -292,9 +296,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         ? computeClientStatus(record, bookings: bookings)
         : ClientStatus.newClient;
     final meta = kStatusMeta[status]!;
-    final plan = ref
-        .watch(membershipPlansProvider.notifier)
-        .byId(info.membershipPlanId);
+    final slotPlan = ref.watch(membershipPlansProvider.notifier).byId(info.membershipPlanId);
+    final board = membershipBoard(info, ref.watch(membershipPlansProvider), bookings);
+    final plan = board.primary?.plan ?? slotPlan;
     _ensureStripePrice(info, plan);
     final agreed = plan == null
         ? null
@@ -313,6 +317,39 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     void update(ClientInfoUpdater updater) => ref
         .read(trainerRosterProvider.notifier)
         .update(widget.clientId, updater);
+
+    final openKey = _openMembershipKey;
+    if (openKey != null) {
+      final opened = board.all.where((membership) => membership.key == openKey).toList();
+      if (opened.isNotEmpty) {
+        final membership = opened.first;
+        final canEdit = ref.watch(coachCanProvider(CoachPermission.editPlans));
+        return LocalBackScope(
+          isOpen: true,
+          onBack: () => setState(() => _openMembershipKey = null),
+          child: MembershipDetailsView(
+            membership: membership,
+            busy: _cancelBusy,
+            onBack: () => setState(() => _openMembershipKey = null),
+            onMakePrimary: canEdit
+                ? () async {
+                    final catalog = ref.read(membershipPlansProvider);
+                    final next = withPrimaryMembership(info, catalog, bookings, membership.key);
+                    await SupabaseService.updateClientPlans(info.id, next);
+                    final marked = next.where((entry) => entry.primary).toList();
+                    final planId = marked.isEmpty ? info.membershipPlanId : marked.first.planId;
+                    if (planId != null && planId != info.membershipPlanId) {
+                      await SupabaseService.updateClientRow(info.id, membershipPlanId: planId);
+                    }
+                    update((c) => c.copyWith(plans: next, membershipPlanId: planId));
+                    if (mounted) setState(() => _openMembershipKey = null);
+                  }
+                : null,
+            onCancel: canEdit ? () => _confirmCancelMembership(info, membership.plan, update, entryKey: membership.key) : null,
+          ),
+        );
+      }
+    }
 
     if (_editing) {
       return LocalBackScope(
@@ -561,13 +598,21 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            plan == null ? "MEMBERSHIP" : ownerPlanEyebrow(plan.kind),
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppColors.mute,
-                              letterSpacing: 1,
-                            ),
+                          Row(
+                            children: [
+                              Text(
+                                plan == null ? "MEMBERSHIP" : ownerPlanEyebrow(plan.kind),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.mute,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                              if (board.primary != null) ...[
+                                const SizedBox(width: 8),
+                                const PrimaryTag(),
+                              ],
+                            ],
                           ),
                           if (plan != null && agreed != null)
                             MembershipPriceView(
@@ -651,6 +696,16 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               padding: const EdgeInsets.only(top: 8),
                               child: BankPaymentProcessingNote(text: label),
                             ),
+                          if (board.primary != null) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                membershipWhenLine(board.primary!.entry),
+                                style: TextStyle(fontSize: 12, color: AppColors.mute),
+                              ),
+                            ),
+                            SessionsLeftBlock(membership: board.primary!),
+                          ],
                         ],
                       ),
                     ),
@@ -795,7 +850,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   SizedBox(
                     width: double.infinity,
                     child: TextButton.icon(
-                      onPressed: _cancelBusy ? null : () => _confirmCancelMembership(info, plan, update),
+                      onPressed: _cancelBusy ? null : () => _confirmCancelMembership(info, plan, update, entryKey: board.primary?.key),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.errorText,
                         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -878,9 +933,15 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               ],
             ),
           ),
+          OtherMembershipsFolder(
+            memberships: board.others,
+            open: _othersOpen,
+            onToggle: () => setState(() => _othersOpen = !_othersOpen),
+            onOpen: (membership) => setState(() => _openMembershipKey = membership.key),
+          ),
           if (ref.watch(trainerAuthProvider) == "owner" &&
-              plan != null &&
-              plan.kind == PlanKind.membership) ...[
+              slotPlan != null &&
+              slotPlan.kind == PlanKind.membership) ...[
             AppCard(
               onTap: () => setState(() => _renewalTerms = true),
               child: Row(
@@ -1316,8 +1377,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   Future<void> _confirmCancelMembership(
     ClientInfo info,
     MembershipPlan plan,
-    void Function(ClientInfoUpdater) update,
-  ) async {
+    void Function(ClientInfoUpdater) update, {
+    String? entryKey,
+  }) async {
     setState(() {
       _cancelBusy = true;
       _freezeErr = null;
@@ -1387,7 +1449,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     setState(() => _cancelBusy = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final res = await SupabaseService.adminCancelMembership(clientId: info.id, mode: mode);
+      final res = await SupabaseService.adminCancelMembership(clientId: info.id, mode: mode, entryId: entryKey);
       if (!mounted) return;
       setState(() => _cancelBusy = false);
       final cancelsAt = res["cancelsAt"] as String?;
@@ -1398,7 +1460,25 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         duration: const Duration(seconds: 5),
       ));
       // Mirror what the server just did so the card updates now.
-      if (cancelsAt != null) {
+      // Only this membership ends. Another one the client still holds
+      // stays, and becomes the primary when this one was.
+      final catalog = ref.read(membershipPlansProvider);
+      final key = entryKey;
+      if (key != null) {
+        final result = cancelMembershipEntry(
+          info,
+          catalog,
+          key,
+          cancelsAt: cancelsAt,
+        );
+        update((c) => c.copyWith(
+              plans: result.plans,
+              membershipPlanId: result.nextPlanId,
+              clearMembershipPlanId: result.clearedSlot,
+              membershipCancelsAt: cancelsAt,
+              clearMembershipCancelsAt: cancelsAt == null && result.clearedSlot,
+            ));
+      } else if (cancelsAt != null) {
         update((c) => c.copyWith(membershipCancelsAt: cancelsAt));
       } else {
         update((c) => c.copyWith(

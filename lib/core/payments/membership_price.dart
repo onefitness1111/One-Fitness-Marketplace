@@ -41,12 +41,14 @@ ResolvedMembershipPrice resolveMembershipPrice({
 /// that one wins — a client can hold more than one plan.
 ClientPlanEnrollment? enrollmentForPlan(List<ClientPlanEnrollment> plans, String planId, {String? subscriptionId}) {
   ClientPlanEnrollment? fallback;
+  ClientPlanEnrollment? marked;
   for (final e in plans) {
     if (e.status != "active" || e.planId != planId) continue;
+    if (e.primary) marked ??= e;
     if (subscriptionId != null && e.subscriptionId == subscriptionId) return e;
     fallback ??= e;
   }
-  return fallback;
+  return marked ?? fallback;
 }
 
 ResolvedMembershipPrice priceForClientPlan({

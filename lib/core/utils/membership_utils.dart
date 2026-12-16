@@ -3,6 +3,7 @@ import "../../data/models/client_info.dart";
 import "../../data/models/membership_plan.dart";
 import "../payments/cash_purchase.dart";
 import "date_utils.dart";
+import "membership_entries.dart";
 import "membership_rollover.dart";
 
 /// Session-accounting helpers ported from src/lib/helpers.js and
@@ -116,6 +117,11 @@ String? planToChargeFor(
       .where((p) => sessionType == "large-group" || p.allowedTypes.contains(sessionType))
       .toList();
   if (covering.isEmpty) return null;
+  final board = membershipBoard(info, allPlans, bookings);
+  for (final membership in board.all) {
+    if (!covering.any((plan) => plan.id == membership.plan.id)) continue;
+    if (membership.leftToBook > 0) return membership.plan.id;
+  }
   for (final p in covering) {
     if (sessionsTowardBookingLimit(info, p, bookings) < effectiveMaxSessions(info, p)) return p.id;
   }

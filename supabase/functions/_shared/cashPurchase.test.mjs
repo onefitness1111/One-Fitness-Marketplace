@@ -116,7 +116,7 @@ test("the receipt reuses the paid-purchase wording", () => {
   assert.doesNotMatch(text, /\bAI\b|generated|automatic/i);
 });
 
-test("cash beside a processing bank payment adds sessions and keeps that entry", () => {
+test("cash beside a processing bank payment is its own membership", () => {
   const plans = [{
     planId: "pkg",
     status: "active",
@@ -124,6 +124,7 @@ test("cash beside a processing bank payment adds sessions and keeps that entry",
     paymentIntentId: "pi_bank",
     bankPaymentStatus: "processing",
     bankOwnerProcessing: true,
+    maxSessionsOverride: 8,
   }];
   const added = composeCashPlans({
     plans,
@@ -135,11 +136,12 @@ test("cash beside a processing bank payment adds sessions and keeps that entry",
   });
   assert.equal(added.preserveExisting, true);
   assert.equal(added.alreadyApplied, false);
-  assert.equal(added.plans.length, 1);
+  assert.equal(added.plans.length, 2);
   assert.equal(added.plans[0].paymentIntentId, "pi_bank");
   assert.equal(added.plans[0].bankPaymentStatus, "processing");
-  assert.equal(added.plans[0].maxSessionsOverride, 16);
-  assert.equal(added.plans[0].purchaseCredits[0].key, "cash:cashkey01");
+  assert.equal(added.plans[0].maxSessionsOverride, 8);
+  assert.equal(added.plans[1].cashReceiptKey, "cashkey01");
+  assert.equal(added.plans[1].maxSessionsOverride, 8);
   const again = composeCashPlans({
     plans: added.plans,
     planId: "pkg",
@@ -149,7 +151,7 @@ test("cash beside a processing bank payment adds sessions and keeps that entry",
     packageSessions: 8,
   });
   assert.equal(again.alreadyApplied, true);
-  assert.equal(again.plans[0].maxSessionsOverride, 16);
+  assert.equal(again.plans.length, 2);
 });
 
 test("the migration locks the new table and does not read private profile fields", () => {

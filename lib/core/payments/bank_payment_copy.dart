@@ -64,13 +64,13 @@ String renewalConfirmedSentence({required bool bankProcessing, required String a
 /// Staff purchase screen. Shown in the accent color. It does not block payment.
 String staffProcessingPurchaseNotice(String planName) {
   final name = planName.trim().isEmpty ? "this plan" : planName.trim();
-  return "Heads up: a bank payment for $name is still processing. You can still buy it again.";
+  return "Heads up: a bank payment for $name is still processing. You can still buy it again. That purchase is its own membership.";
 }
 
 /// Client purchase screen. Shown in the accent color. It does not block payment.
 String clientProcessingPurchaseNotice(String planName) {
   final name = planName.trim().isEmpty ? "this plan" : planName.trim();
-  return "You have a bank payment for $name still processing. Buying again adds another one.";
+  return "You have a bank payment for $name still processing. Buying again adds a separate membership.";
 }
 
 bool planBankPaymentProcessing(List<ClientPlanEnrollment> plans, String planId) {

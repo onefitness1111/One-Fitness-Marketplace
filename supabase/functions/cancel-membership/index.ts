@@ -15,6 +15,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { nextSlotHolder } from "../_shared/planEnrollments.ts";
+import { cancelOneMembership, membershipEntryKey } from "../_shared/membershipEntries.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -41,7 +42,7 @@ serve(async (req) => {
     // planId: which held plan to act on. Omitted (or the primary slot's own
     // plan) means the primary membership, as before; any other plan the
     // client holds alongside it is handled on its own below.
-    const { preview = false, resume = false, planId = null } = await req.json().catch(() => ({}));
+    const { preview = false, resume = false, planId = null, entryId = null } = await req.json().catch(() => ({}));
 
     const authedClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
@@ -65,7 +66,11 @@ serve(async (req) => {
     // does. A plan with no subscription (free / coach-assigned) ends now.
     if (planId && planId !== clientRow?.membership_plan_id) {
       const enrollments: any[] = Array.isArray(clientRow?.plans) ? clientRow!.plans : [];
-      const entry = enrollments.find((e) => e?.planId === planId && e?.status === "active");
+      const located = (typeof entryId === "string" && entryId)
+        ? enrollments.map((entry, index) => ({ entry, index })).find(({ entry, index }) => membershipEntryKey(entry, index) === entryId && entry?.status === "active")
+        : enrollments.map((entry, index) => ({ entry, index })).find(({ entry }) => entry?.planId === planId && entry?.status === "active");
+      const entry = located?.entry;
+      const entryIndex = located?.index ?? -1;
       if (!entry) throw new Error("You don't currently hold that plan.");
       const subId: string | null = entry.subscriptionId ?? null;
 
@@ -84,20 +89,20 @@ serve(async (req) => {
         return json({ feeCents: extraFee, renewsAt: endsAt, periodEndsAt: endsAt, immediate: !subId });
       }
 
-      let nextEntry: any;
+      let nextPlans: any[] = enrollments;
       if (resume) {
         if (!subId) throw new Error("There's no scheduled cancellation to undo.");
         await stripe.subscriptions.update(subId, { cancel_at_period_end: false });
         const { cancelsAt: _drop, ...rest } = entry;
-        nextEntry = rest;
+        nextPlans = enrollments.map((e) => (e === entry ? rest : e));
       } else if (subId) {
         await stripe.subscriptions.update(subId, { cancel_at_period_end: true });
-        nextEntry = { ...entry, cancelsAt: endsAt };
+        nextPlans = cancelOneMembership(enrollments, membershipEntryKey(entry, entryIndex), { cancelsAt: endsAt })?.plans ?? enrollments;
       } else {
-        nextEntry = { ...entry, status: "cancelled" };
+        nextPlans = cancelOneMembership(enrollments, membershipEntryKey(entry, entryIndex))?.plans ?? enrollments;
       }
       const { error: planErr } = await admin.from("clients")
-        .update({ plans: enrollments.map((e) => (e === entry ? nextEntry : e)) })
+        .update({ plans: nextPlans })
         .eq("profile_id", user.id);
       if (planErr) throw planErr;
 
@@ -192,9 +197,15 @@ serve(async (req) => {
     // "Current plan" and still bookable. Packages in the list are untouched.
     const enrollments = Array.isArray(clientRow?.plans) ? clientRow!.plans : [];
     const endedPlanId = clientRow?.membership_plan_id ?? null;
-    const nextEnrollments = enrollments.map((e: any) =>
-      e?.planId === endedPlanId && e?.status === "active" ? { ...e, status: "cancelled" } : e,
-    );
+    const indexed = enrollments.map((entry: any, index: number) => ({ entry, index }));
+    const requested = typeof entryId === "string" && entryId
+      ? indexed.find(({ entry, index }) => membershipEntryKey(entry, index) === entryId)
+      : null;
+    const slotActive = indexed.filter(({ entry }) => entry?.planId === endedPlanId && entry?.status === "active");
+    const slotChoice = slotActive.find(({ entry }) => entry?.primary === true) ?? slotActive[0];
+    const chosen = requested ?? slotChoice;
+    const cancelled = chosen ? cancelOneMembership(enrollments, membershipEntryKey(chosen.entry, chosen.index)) : null;
+    const nextEnrollments = cancelled?.plans ?? enrollments;
     // The slot is free again after an immediate cancel — the next plan the
     // client still holds (another membership first) takes it over, so their
     // other plans carry on exactly as before.
