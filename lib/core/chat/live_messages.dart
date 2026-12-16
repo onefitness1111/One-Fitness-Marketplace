@@ -21,6 +21,35 @@ List<CommMessage> mergeMessagesById(Iterable<CommMessage> prior, Iterable<CommMe
   return merged;
 }
 
+/// A saved client record can still carry an older `comms` blob. The copy
+/// already on screen came from the messages table, so it wins on the same
+/// id, and a row that only exists in the blob is kept.
+List<CommMessage> commsKeepingLive(Iterable<CommMessage> stored, Iterable<CommMessage> live) =>
+    mergeMessagesById(stored, live);
+
+/// Newest message id. [messages] do not have to be sorted.
+String? newestMessageId(Iterable<CommMessage> messages) {
+  CommMessage? latest;
+  for (final message in messages) {
+    if (latest == null || message.sentAt.isAfter(latest.sentAt)) latest = message;
+  }
+  return latest?.id;
+}
+
+/// The open thread is already on the newest message, so the next one should
+/// be brought into view. Someone who scrolled up to read earlier messages
+/// stays where they are. A thread that has not laid out yet counts as pinned:
+/// opening it lands on the newest message, not the oldest.
+bool threadIsPinnedToLatest({
+  required bool hasScroll,
+  required double pixels,
+  required double maxScrollExtent,
+  double slack = 72,
+}) {
+  if (!hasScroll) return true;
+  return maxScrollExtent - pixels <= slack;
+}
+
 /// The newest real `created_at` in [messages], for an incremental fetch.
 /// Messages with no stored time are ignored so a legacy id is not treated
 /// as "everything since the epoch".

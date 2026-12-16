@@ -200,15 +200,15 @@ void _subscribeRealtimeUpdates(Ref ref) {
             // Re-read rather than trusting the payload, so RLS decides what
             // this user may actually see.
             final record = await SupabaseService.loadClientRecord(profileId);
-            // Chat lives in its own table now; keep whatever the messages
-            // channel has already put in place rather than blanking it.
-            final existingComms =
-                ref.read(trainerClientRecordsProvider)[profileId]?.comms ?? const [];
-            final merged = record.copyWith(
-              comms: record.comms.isEmpty ? existingComms : record.comms,
-            );
+            // Chat lives in the messages table. The record's own comms blob
+            // is an older copy and must not hide a message that just arrived.
+            final onScreen = ref.read(trainerClientRecordsProvider)[profileId]?.comms ?? const <CommMessage>[];
+            final signedIn = ref.read(clientInfoProvider).id == profileId;
+            final live = signedIn ? commsKeepingLive(onScreen, ref.read(clientRecordProvider).comms) : onScreen;
+            final merged = record.copyWith(comms: commsKeepingLive(record.comms, live));
             ref.read(trainerClientRecordsProvider.notifier).update(profileId, (_) => merged);
-            if (ref.read(clientInfoProvider).id == profileId) {
+            ref.read(trainerClientRecordsProvider.notifier).mergeComms({profileId: merged.comms});
+            if (signedIn) {
               ref.read(clientRecordProvider.notifier).update((_) => merged);
             }
           } catch (e) {
@@ -564,11 +564,13 @@ Future<void> _onMessagesRealtime(Ref ref, PostgresChangePayload payload, int gen
       // Newest first, matching how every chat screen reads `comms`.
       final ordered = thread.reversed.toList();
       final before = _heldMessageIds(ref);
-      final applied = ref.read(trainerClientRecordsProvider.notifier).tryUpdate(
-            clientId,
-            (record) => record.copyWith(comms: mergeMessagesById(record.comms, ordered)),
-          );
-      if (!applied) throw StateError("no client record for $clientId");
+      final records = ref.read(trainerClientRecordsProvider.notifier);
+      // Remember the thread before touching the record, so a record refresh
+      // that arrives a moment later still has these messages.
+      records.mergeComms({clientId: ordered});
+      if (!ref.read(trainerClientRecordsProvider).containsKey(clientId)) {
+        throw StateError("no client record for $clientId");
+      }
       _mergeSignedInClient(ref, clientId, ordered);
       if (_messagesArmed) _announce(ref, before, {clientId: ordered});
       unawaited(_refreshUnread(ref));
@@ -579,11 +581,9 @@ Future<void> _onMessagesRealtime(Ref ref, PostgresChangePayload payload, int gen
 
 void _applyLiveThread(Ref ref, String clientId, List<CommMessage> ordered) {
   final before = _heldMessageIds(ref);
-  final applied = ref.read(trainerClientRecordsProvider.notifier).tryUpdate(
-        clientId,
-        (record) => record.copyWith(comms: mergeMessagesById(record.comms, ordered)),
-      );
-  if (!applied) {
+  final records = ref.read(trainerClientRecordsProvider.notifier);
+  records.mergeComms({clientId: ordered});
+  if (!ref.read(trainerClientRecordsProvider).containsKey(clientId)) {
     debugPrint("[realtime messages] no client record for $clientId; reloading");
     unawaited(_liveMessagesFor(ref).reload());
     return;
@@ -2326,12 +2326,16 @@ Future<void> _loadFullClientRecord(dynamic ref, String clientId) async {
     final record = await SupabaseService.loadClientRecord(clientId);
     final current = Map<String, ClientRecord>.from(ref.read(trainerClientRecordsProvider));
     final existing = current[clientId];
-    final merged = record.copyWith(
-      comms: record.comms.isEmpty ? (existing?.comms ?? const []) : record.comms,
-    );
+    final signedIn = ref.read(clientInfoProvider).id == clientId;
+    final live = signedIn
+        ? commsKeepingLive(existing?.comms ?? const <CommMessage>[], ref.read(clientRecordProvider).comms)
+        : (existing?.comms ?? const <CommMessage>[]);
+    final merged = record.copyWith(comms: commsKeepingLive(record.comms, live));
     current[clientId] = merged;
-    ref.read(trainerClientRecordsProvider.notifier).setAll(current);
-    if (ref.read(clientInfoProvider).id == clientId) {
+    final records = ref.read(trainerClientRecordsProvider.notifier);
+    records.setAll(current);
+    records.mergeComms({clientId: merged.comms});
+    if (signedIn) {
       ref.read(clientRecordProvider.notifier).update((_) => merged);
     }
   } catch (e) {

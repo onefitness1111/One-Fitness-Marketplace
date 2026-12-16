@@ -31,6 +31,27 @@ void main() {
   final older = DateTime.utc(2026, 12, 1, 12);
   final newer = older.add(const Duration(minutes: 5));
 
+  test("a saved record keeps a message that arrived while the chat was open", () {
+    final stored = [msg("old", "trainer", text: "yesterday", at: older, trainerId: "coach-1")];
+    final live = [
+      ...stored,
+      msg("new", "trainer", text: "I'll put you in at 5 PM today", at: newer, trainerId: "coach-1"),
+    ];
+    final kept = commsKeepingLive(stored, live);
+    expect(kept.map((m) => m.id), ["new", "old"]);
+    expect(kept.first.text, "I'll put you in at 5 PM today");
+  });
+
+  test("the open thread stays pinned only while it is on the newest message", () {
+    expect(threadIsPinnedToLatest(hasScroll: false, pixels: 0, maxScrollExtent: 900), isTrue);
+    expect(threadIsPinnedToLatest(hasScroll: true, pixels: 840, maxScrollExtent: 900), isTrue);
+    expect(threadIsPinnedToLatest(hasScroll: true, pixels: 0, maxScrollExtent: 900), isFalse);
+    expect(newestMessageId([
+      msg("a", "trainer", at: older),
+      msg("b", "trainer", at: newer),
+    ]), "b");
+  });
+
   test("merge keeps one copy of a message id and the later copy wins", () {
     final first = msg("1", "client", text: "first", at: older);
     final edited = msg("1", "client", text: "edited", at: older);

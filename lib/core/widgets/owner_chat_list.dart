@@ -18,6 +18,7 @@ class OwnerChatList extends StatelessWidget {
     required this.onNewChat,
     this.onQuery,
     this.query = "",
+    this.onRefresh,
     this.onNewBroadcast,
     this.emptyText = "No conversations yet.",
     this.now,
@@ -31,6 +32,9 @@ class OwnerChatList extends StatelessWidget {
   final VoidCallback onNewChat;
   final ValueChanged<String>? onQuery;
   final String query;
+
+  /// Drag down to reload the threads. Null leaves the list as it was.
+  final Future<void> Function()? onRefresh;
   final VoidCallback? onNewBroadcast;
   final String emptyText;
 
@@ -55,23 +59,37 @@ class OwnerChatList extends StatelessWidget {
           child: _ClientSearch(initial: query, onQuery: onQuery),
         ),
         Expanded(
-          child: rows.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      emptyText,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+          child: _pullToRefresh(
+            onRefresh: onRefresh,
+            child: rows.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: constraints.maxHeight,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                emptyText,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => Divider(height: 1, color: AppColors.line, indent: 70),
+                    itemBuilder: (context, i) => _Row(row: rows[i], onOpen: onOpen, now: now ?? DateTime.now()),
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => Divider(height: 1, color: AppColors.line, indent: 70),
-                  itemBuilder: (context, i) => _Row(row: rows[i], onOpen: onOpen, now: now ?? DateTime.now()),
-                ),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -305,6 +323,19 @@ class _Row extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _pullToRefresh({
+  required Future<void> Function()? onRefresh,
+  required Widget child,
+}) {
+  final refresh = onRefresh;
+  if (refresh == null) return child;
+  return RefreshIndicator(
+    color: AppColors.gold,
+    onRefresh: refresh,
+    child: child,
+  );
 }
 
 String _stamp(DateTime at, DateTime now) {
