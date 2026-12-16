@@ -9,6 +9,14 @@
 //   a session with nobody in it yet: 4 hours before start
 // Inside that window we do not book. Horizon is 30 days, same as the app.
 // An offer lasts 2 hours and never past the cutoff. It does not hold a seat.
+//
+// A waiting question, including "which coach?", also expires. It lasts 6
+// hours, or until the end of the Los Angeles day they asked about if that
+// is sooner. Six hours is long enough to finish a same-morning booking
+// and short enough that a question from an earlier day is not still open.
+// A yes, or any other follow-up, to a question whose day has already
+// passed is ignored. So is a client who is answering a coach or the owner
+// from the last 6 hours, unless that message itself clearly asks to book.
 
 import { businessText } from "./businessName.mjs";
 
@@ -16,6 +24,8 @@ export const TEXT_BOOKING_HORIZON_DAYS = 30;
 export const CUTOFF_OCCUPIED_HOURS = 2;
 export const CUTOFF_EMPTY_HOURS = 4;
 export const OFFER_HOURS = 2;
+export const CLARIFY_HOURS = 6;
+export const ANSWERING_STAFF_MS = 6 * 60 * 60 * 1000;
 export const TEXT_BOOKING_HOURLY_LIMIT = 6;
 export const LA_ZONE = "America/Los_Angeles";
 
@@ -1013,6 +1023,115 @@ function namedCoachMiss({ coach, now, slots, minutes, date, sessionType, discipl
   };
 }
 
+/**
+ * When a waiting question must close. Six hours from now, or the end of
+ * the Los Angeles day they named, whichever is sooner.
+ */
+export function waitingQuestionDeadline(now, dateIso) {
+  const at = now instanceof Date ? now : new Date(now);
+  let ms = at.getTime() + CLARIFY_HOURS * 3600000;
+  if (dateIso && /^\d{4}-\d{2}-\d{2}$/.test(String(dateIso))) {
+    const end = sessionStart(addDaysIso(String(dateIso), 1), 0);
+    if (end.getTime() < ms) ms = end.getTime();
+  }
+  return new Date(ms);
+}
+
+/** The previous message is a coach or the owner, and it is still recent. */
+export function answeringStaff(prior, now, windowMs = ANSWERING_STAFF_MS) {
+  if (!prior || prior.who === "auto") return false;
+  if (prior.role !== "coach" && prior.role !== "owner") return false;
+  const at = Date.parse(prior.createdAt || prior.created_at || "");
+  if (!Number.isFinite(at)) return false;
+  const t = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const age = t - at;
+  return age >= 0 && age <= windowMs;
+}
+
+/**
+ * A booking request, not a bare yes. "Yes please" is not one. "Can I get
+ * added for a 5pm session" and "book me Saturday" are.
+ */
+export function clearlyAsksToBook(text) {
+  const body = stripSenderPrefix(text);
+  if (BOOK_RE.test(body) || ASK_RE.test(body)) return true;
+  if (/\b(get added|added for|schedule me)\b/i.test(body)) return true;
+  if (/\bbook\b/i.test(body)) return true;
+  return false;
+}
+
+/** A coach or the owner wrote to this client. Automatic notes do not count. */
+export function staffTurnClosesWaitingQuestion(msg) {
+  if (!msg) return false;
+  const clientId = msg.clientId || msg.client_id || null;
+  const senderId = msg.senderId || msg.sender_id || null;
+  if (!clientId || !senderId) return false;
+  if (String(msg.who || "") === "auto") return false;
+  if (senderId === clientId) return false;
+  return msg.role === "coach" || msg.role === "owner";
+}
+
+/** A coach or the owner inserted this booking. A client booking themselves does not. */
+export function staffBookingClosesWaitingQuestion(booking) {
+  if (!booking) return false;
+  const clientId = booking.clientId || booking.client_id || null;
+  if (!clientId) return false;
+  if (booking.cancelled === true || booking.cancelledAt || booking.cancelled_at) return false;
+  const role = booking.actorRole || booking.role;
+  return role === "coach" || role === "owner";
+}
+
+/**
+ * An open row should be closed. A saved deadline, the day they asked
+ * about, or (for an old row that never got a deadline) six hours.
+ */
+export function openQuestionExpired(open, now) {
+  if (!open || open.status !== "open") return false;
+  const at = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  if (open.expiresAt && Date.parse(open.expiresAt) <= at) return true;
+  const today = upcomingDays(now, 0)[0]?.date || "";
+  const asked = open.request?.partial?.date || null;
+  if (asked && today && asked < today) return true;
+  if (!open.expiresAt && (open.createdAt || open.created_at)) {
+    const created = Date.parse(open.createdAt || open.created_at);
+    if (Number.isFinite(created) && at - created >= CLARIFY_HOURS * 3600000) return true;
+  }
+  return false;
+}
+
+/**
+ * Stay quiet before any slot lookup. Returns an ignore decision, or null
+ * when the message should be read as a booking. Uses the words in the
+ * message, so a later model read cannot turn "yes" into a new request.
+ */
+export function earlyBookingQuiet({ parse, now, openOffer, priorTurn }) {
+  const working = parse || { intent: "other" };
+  const at = now instanceof Date ? now : new Date(now);
+  const today = upcomingDays(at, 0)[0]?.date || "";
+  const wasOpen = Boolean(openOffer && openOffer.status === "open");
+  let offer = openOffer || null;
+  if (wasOpen && openQuestionExpired(offer, at)) offer = { ...offer, status: "expired" };
+  const text = String(working.text || "");
+  if (answeringStaff(priorTurn, at) && !clearlyAsksToBook(text)) {
+    return { action: "ignore", reason: "answering_coach", supersede: wasOpen };
+  }
+  const asked = offer?.request?.partial?.date || null;
+  const askedPassed = Boolean(asked && today && asked < today);
+  const fresh = (working.intent === "book" || working.intent === "ask_space") && (
+    clearlyAsksToBook(text) || Boolean(working.date && today && working.date >= today)
+  );
+  if (askedPassed && !fresh) {
+    return { action: "ignore", reason: "day_passed", supersede: wasOpen };
+  }
+  return null;
+}
+
+function stampClarify(result, now) {
+  if (!result || result.action !== "clarify" || result.expiresAt) return result;
+  const date = result.partial?.date || null;
+  return { ...result, expiresAt: waitingQuestionDeadline(now, date).toISOString() };
+}
+
 function continueClarify(parse, openOffer) {
   const prev = openOffer?.request?.partial || {};
   const carries = Boolean(parse.date || parse.daypart || parse.time || parse.coach || parse.minutes != null || parse.hour12 != null);
@@ -1042,12 +1161,18 @@ function continueClarify(parse, openOffer) {
   };
 }
 
-export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hourlyCount }) {
+export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hourlyCount, priorTurn }) {
   let working = parse || { intent: "other" };
   let followUp = false;
-  if (openOffer && openOffer.status === "open" && openOffer.expiresAt && new Date(openOffer.expiresAt).getTime() <= (now instanceof Date ? now.getTime() : new Date(now).getTime())) {
+  const at = now instanceof Date ? now : new Date(now);
+  const today = upcomingDays(at, 0)[0]?.date || "";
+  const quiet = earlyBookingQuiet({ parse: working, now: at, openOffer, priorTurn });
+  if (quiet) return quiet;
+  if (openOffer && openOffer.status === "open" && openQuestionExpired(openOffer, at)) {
     openOffer = { ...openOffer, status: "expired" };
   }
+  const asked = openOffer?.request?.partial?.date || null;
+  if (asked && today && asked < today) openOffer = null;
 
   const clarifying = openOffer && openOffer.status === "open" && openOffer.request?.phase === "clarify";
   if (clarifying && working.intent !== "decline") {
@@ -1071,10 +1196,14 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
     working = merged;
   }
 
+  if (followUp && working.date && today && working.date < today) {
+    return { action: "ignore", reason: "day_passed", supersede: true };
+  }
+
   const intent = working.intent || "other";
   const maybeClarify = (result) => {
     if (followUp) return { action: "ignore", reason: "still_unclear", supersede: true };
-    return { ...result, partial: working, handled: true };
+    return stampClarify({ ...result, partial: result.partial || working, handled: true }, at);
   };
 
   if (intent === "decline" && openOffer && openOffer.status === "open") {
@@ -1198,14 +1327,14 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
 
   if (named.kind === "ambiguous") {
     const names = [...new Set(atTime.map((s) => s.coachName).filter(Boolean))];
-    return {
+    return stampClarify({
       action: "clarify",
       reply: clarifyCoachReply(names),
       reason: "coach",
       phase: "clarify",
       partial: { ...working, coach: null, trainerId: null },
       handled: true,
-    };
+    }, at);
   }
 
   if (named.kind === "missing") {
@@ -1240,14 +1369,14 @@ export function decideTextBooking({ parse, now, slots, openOffer, planCheck, hou
   const coaches = [...new Set(atTime.map((s) => s.trainerId))];
   if (coaches.length > 1) {
     const names = coaches.map((id) => atTime.find((s) => s.trainerId === id)?.coachName).filter(Boolean);
-    return {
+    return stampClarify({
       action: "clarify",
       reply: clarifyCoachReply(names),
       reason: "coach",
       phase: "clarify",
       partial: working,
       handled: true,
-    };
+    }, at);
   }
 
   if (atTime.length === 0) return { action: "reply", reply: NOT_OFFERED_REPLY, reason: "not_offered", handled: true };

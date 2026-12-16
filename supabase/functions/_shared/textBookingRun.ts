@@ -26,8 +26,10 @@ import {
   coachForwardPush,
   coachForwardThread,
   decideTextBooking,
+  earlyBookingQuiet,
   formatWhen,
   normalizeModelParse,
+  openQuestionExpired,
   parseRegex,
   prefilter,
   reasonReply,
@@ -246,10 +248,48 @@ function optionRow(slot: {
   };
 }
 
+/** Closes the client's open booking question. Used when a coach or the owner writes. */
+export async function closeOpenTextBooking(admin: Admin, clientId: string, outcome: string): Promise<void> {
+  if (!clientId) return;
+  const { error } = await admin
+    .from("text_booking_offers")
+    .update({
+      status: "superseded",
+      resolved_at: new Date().toISOString(),
+      outcome,
+    })
+    .eq("client_id", clientId)
+    .eq("status", "open");
+  if (error) console.warn(`text booking close: ${error.message}`);
+}
+
+async function loadPriorTurn(admin: Admin, msg: { id: string; client_id: string; trainer_id?: string | null; created_at?: string | null }) {
+  let query = admin
+    .from("messages")
+    .select("id, sender_id, who, created_at, trainer_id")
+    .eq("client_id", msg.client_id)
+    .neq("id", msg.id)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (msg.created_at) query = query.lte("created_at", msg.created_at);
+  if (msg.trainer_id) query = query.eq("trainer_id", msg.trainer_id);
+  else query = query.is("trainer_id", null);
+  const { data } = await query;
+  const prior = data?.[0];
+  if (!prior) return null;
+  if (prior.who === "auto") return { role: "owner", who: "auto", createdAt: prior.created_at };
+  const party = prior.sender_id ? await loadParty(admin, prior.sender_id) : null;
+  return {
+    role: party?.role || "",
+    who: String(prior.who || ""),
+    createdAt: prior.created_at,
+  };
+}
+
 export async function runTextBooking(admin: Admin, messageId: string): Promise<{ handled: boolean; outcome: string }> {
   const { data: msg, error } = await admin
     .from("messages")
-    .select("id, client_id, trainer_id, sender_id, who, body, channel, origin_channel, routed_to")
+    .select("id, client_id, trainer_id, sender_id, who, body, channel, origin_channel, routed_to, created_at")
     .eq("id", messageId)
     .maybeSingle();
   if (error || !msg || msg.who === "auto" || !msg.client_id) return { handled: false, outcome: "" };
@@ -266,14 +306,19 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
 
   const { data: offerRows } = await admin
     .from("text_booking_offers")
-    .select("id, status, request, options, expires_at")
+    .select("id, status, request, options, expires_at, created_at")
     .eq("client_id", msg.client_id)
     .eq("status", "open")
     .order("created_at", { ascending: false })
     .limit(1);
   let open = offerRows?.[0] ?? null;
-  if (open?.expires_at && Date.parse(open.expires_at) <= now.getTime()) {
-    await admin.from("text_booking_offers").update({ status: "expired", resolved_at: now.toISOString() }).eq("id", open.id);
+  if (open && openQuestionExpired({
+    status: open.status,
+    expiresAt: open.expires_at,
+    createdAt: open.created_at,
+    request: open.request,
+  }, now)) {
+    await admin.from("text_booking_offers").update({ status: "expired", resolved_at: now.toISOString() }).eq("id", open.id).eq("status", "open");
     open = { ...open, status: "expired" };
   }
 
@@ -295,9 +340,26 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     .filter(Boolean);
 
   const pending = open
-    ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at }
+    ? { status: open.status, request: open.request || {}, options: open.options || [], expiresAt: open.expires_at, createdAt: open.created_at }
     : null;
-  const parsed = await readIntent(text, now, pending, recent);
+  const priorTurn = await loadPriorTurn(admin, msg);
+  const regexQuiet = earlyBookingQuiet({
+    parse: parseRegex(text, now),
+    now,
+    openOffer: pending,
+    priorTurn,
+  });
+  if (regexQuiet) {
+    if (regexQuiet.supersede && open?.id && open.status === "open") {
+      await admin.from("text_booking_offers").update({
+        status: "superseded",
+        resolved_at: now.toISOString(),
+        outcome: regexQuiet.reason,
+      }).eq("id", open.id).eq("status", "open");
+    }
+    return { handled: false, outcome: "" };
+  }
+  const parsed = await readIntent(text, now, pending && pending.status === "open" ? pending : null, recent);
   const parse = { ...parsed, text };
 
   if (gate.mode === "watch") {
@@ -422,6 +484,7 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
     now,
     slots,
     openOffer: pending,
+    priorTurn,
     hourlyCount: count || 0,
     planCheck: (slot: { sessionType: string; date: string; duplicate?: boolean }) => choosePlan({
       plans: held,
@@ -437,8 +500,10 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
   });
 
   if (decision.action === "ignore") {
-    if (decision.supersede && open?.id) {
-      await admin.from("text_booking_offers").update({ status: "superseded", resolved_at: now.toISOString() }).eq("id", open.id);
+    if (decision.supersede && open?.id && open.status === "open") {
+      const patch: Record<string, unknown> = { status: "superseded", resolved_at: now.toISOString() };
+      if (decision.reason) patch.outcome = decision.reason;
+      await admin.from("text_booking_offers").update(patch).eq("id", open.id).eq("status", "open");
     }
     return { handled: false, outcome: "" };
   }
@@ -485,6 +550,9 @@ export async function runTextBooking(admin: Admin, messageId: string): Promise<{
       options: [],
       outcome: decision.reason || decision.action,
       resolved_at: status === "open" ? null : now.toISOString(),
+      // Clarify rows used to be saved with no deadline, so a question could
+      // stay open for days. The same deadline the decision computed is stored.
+      expires_at: status === "open" ? (decision.expiresAt || null) : null,
     });
     await staffPush();
     return { handled: true, outcome: decision.reason || "replied" };

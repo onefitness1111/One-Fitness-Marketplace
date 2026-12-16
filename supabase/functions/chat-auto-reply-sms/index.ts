@@ -48,7 +48,8 @@ import { smsStatusMovesForward } from "../_shared/smsStatus.mjs";
 import { sendPush } from "../_shared/sendPush.ts";
 import { INVITE_SMS_BODY, smsInviteEnabledFlag } from "../_shared/smsInvite.mjs";
 import { pushStaffForClientMessage } from "../_shared/staffAlert.ts";
-import { runTextBooking, textBookingGate } from "../_shared/textBookingRun.ts";
+import { staffTurnClosesWaitingQuestion } from "../_shared/textBooking.mjs";
+import { closeOpenTextBooking, runTextBooking, textBookingGate } from "../_shared/textBookingRun.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,6 +148,22 @@ serve(async (req) => {
 
     const sender = await loadParty(admin, msg.sender_id as string);
     if (!sender) return await record("skipped: sender missing");
+
+    // A coach or the owner taking the thread ends a waiting booking
+    // question. In-app messages that never reach this function are closed
+    // by the database trigger in the same migration.
+    if (staffTurnClosesWaitingQuestion({
+      clientId: msg.client_id,
+      senderId: sender.id,
+      who: msg.who,
+      role: sender.role,
+    })) {
+      try {
+        await closeOpenTextBooking(admin, String(msg.client_id), "coach_replied");
+      } catch (err) {
+        console.warn(`chat-auto-reply-sms: booking question not closed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     const continueRelay = async () => {
     const otherId = smsRecipientId({
