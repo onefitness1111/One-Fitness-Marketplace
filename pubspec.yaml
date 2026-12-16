@@ -199,6 +199,7 @@ flutter:
 
   assets:
     - assets/images/logo.png
+    - assets/images/share/
     - assets/images/login_bg.jpg
     - assets/images/badges/
     - assets/images/full_house.png

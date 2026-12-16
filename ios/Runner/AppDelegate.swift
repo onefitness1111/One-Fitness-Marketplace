@@ -10,6 +10,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: self)
     if let registrar = self.registrar(forPlugin: "StoryVideoExporter") {
       StoryVideoExporter.register(messenger: registrar.messenger())
+      SocialShare.register(messenger: registrar.messenger())
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
