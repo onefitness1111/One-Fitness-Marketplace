@@ -243,7 +243,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked, isNull);
     expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
-    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    expect(find.text("Brightness"), findsNothing);
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.text("Pull - Strength"), findsOneWidget);
     expect(
@@ -325,7 +326,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key("story-play")), findsOneWidget);
     expect(find.byKey(const Key("story-mute")), findsOneWidget);
-    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    expect(find.text("Brightness"), findsNothing);
     expect(
       find.text("Pinch or drag the video to reposition it."),
       findsOneWidget,

@@ -495,7 +495,7 @@ class _SessionShareButtonState extends ConsumerState<SessionShareButton> {
   }
 }
 
-/// Preview of the story, with a brightness slider when a photo is set.
+/// Preview of the story. A photo can be pinched and dragged.
 class SessionSharePreviewScreen extends StatefulWidget {
   const SessionSharePreviewScreen({
     super.key,
@@ -517,7 +517,6 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
   final _boundary = GlobalKey();
   final _overlayBoundary = GlobalKey();
   final _photoTransform = TransformationController();
-  double _brightness = storyBrightnessDefault;
   bool _busy = false;
   bool _playing = false;
   bool _muted = false;
@@ -597,7 +596,7 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
           outputPath: output,
           start: video.start,
           duration: video.duration,
-          brightness: _brightness,
+          brightness: storyBrightnessDefault,
           mute: _muted,
           boomerang: video.boomerang,
           boomerangFrames: video.boomerangFrames,
@@ -695,7 +694,6 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
                   child: SessionStoryCard(
                     story: widget.story,
                     photo: _photo,
-                    brightness: _brightness,
                     photoTransform: hasPhoto ? _photoTransform : null,
                   ),
                 ),
@@ -729,46 +727,15 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
                 ),
               ],
             ),
-          if (hasPhoto) ...[
+          if (hasPhoto)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
-              child: Text(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+              child: _RepositionHint(
                 _isVideo
                     ? "Pinch or drag the video to reposition it."
                     : "Pinch or drag the photo to reposition it.",
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF8B8A85),
-                  fontSize: 12,
-                  height: 1.15,
-                ),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              "Brightness",
-              style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1),
-            ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 2,
-                overlayShape: SliderComponentShape.noOverlay,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                // A set padding sizes the slider to the thumb instead of the
-                // 48px overlay, so the card keeps the vertical space.
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              ),
-              child: Slider(
-                key: const Key("story-brightness"),
-                value: _brightness,
-                min: storyBrightnessMin,
-                max: storyBrightnessMax,
-                activeColor: Colors.white,
-                inactiveColor: const Color(0xFF3A3A3C),
-                onChanged: (v) => setState(() => _brightness = v),
-              ),
-            ),
-          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
             child: BtnGold(
@@ -778,6 +745,31 @@ class _SessionSharePreviewScreenState extends State<SessionSharePreviewScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One line under the card. Shrinks on a narrow phone instead of wrapping.
+class _RepositionHint extends StatelessWidget {
+  const _RepositionHint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Color(0xFF8B8A85),
+          fontSize: 12,
+          height: 1.15,
+        ),
       ),
     );
   }

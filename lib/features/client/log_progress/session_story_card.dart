@@ -68,8 +68,8 @@ class SessionStoryCard extends StatelessWidget {
   /// Overlay export. The video shows through; the fade and type stay.
   final bool transparentBackground;
 
-  /// Pinch and drag. Owned by the preview so a brightness change does not
-  /// reset the crop. Omitted on a still render.
+  /// Pinch and drag. Owned by the preview so a rebuild does not reset the
+  /// crop. Omitted on a still render.
   final TransformationController? photoTransform;
 
   @override
@@ -101,18 +101,18 @@ class SessionStoryCard extends StatelessWidget {
                   decoration: BoxDecoration(gradient: storyFade),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 32),
+                  padding: const EdgeInsets.only(bottom: 20),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       _StoryTitle(story.title),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 16),
                       _RingsRow(story: story),
                       if (story.hasPrs) ...[
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 16),
                         _PrBlock(story: story),
                       ],
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 12),
                       const _PoweredBy(),
                     ],
                   ),
@@ -291,7 +291,7 @@ class _RingStat extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
           Text(
             label,
             textAlign: TextAlign.center,
@@ -397,7 +397,7 @@ class _PrBlock extends StatelessWidget {
               const Expanded(child: _HeaderLine(fadeOutLeft: false)),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           for (var i = 0; i < shown.length; i++)
             _PrRow(
               pr: shown[i],
@@ -453,7 +453,7 @@ class _PrRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
       decoration: BoxDecoration(
         border: underline
             ? const Border(bottom: BorderSide(color: Color(0x2EFFFFFF)))

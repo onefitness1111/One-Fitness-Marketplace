@@ -147,7 +147,10 @@ void main() {
   );
 
   test("Take Photo is the camera and the other choices are not stills", () {
-    expect(imageSourceForSharePhoto(SharePhotoChoice.camera), ImageSource.camera);
+    expect(
+      imageSourceForSharePhoto(SharePhotoChoice.camera),
+      ImageSource.camera,
+    );
     expect(imageSourceForSharePhoto(SharePhotoChoice.record), isNull);
     expect(imageSourceForSharePhoto(SharePhotoChoice.boomerang), isNull);
     expect(imageSourceForSharePhoto(SharePhotoChoice.library), isNull);
@@ -162,7 +165,9 @@ void main() {
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container.read(clientInfoProvider.notifier).update(
+    container
+        .read(clientInfoProvider.notifier)
+        .update(
           (info) => ClientInfo(
             id: info.id,
             name: "Jordan Hale",
@@ -209,7 +214,8 @@ void main() {
 
     expect(picked, ImageSource.camera);
     expect(find.byKey(const Key("session-share-preview")), findsOneWidget);
-    expect(find.byKey(const Key("story-brightness")), findsOneWidget);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    expect(find.text("Brightness"), findsNothing);
     expect(find.text(_longTitle), findsOneWidget);
     expect(find.textContaining("Hale"), findsNothing);
     expect(find.textContaining("jordan@example.com"), findsNothing);

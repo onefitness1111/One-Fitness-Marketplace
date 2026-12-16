@@ -229,11 +229,13 @@ void main() {
     expect(find.text("330 lbs"), findsOneWidget);
     expect(find.text("65 lbs"), findsOneWidget);
     expect(find.text("Powered by"), findsOneWidget);
-    expect(find.text("Brightness"), findsOneWidget);
-    expect(
+    expect(find.text("Brightness"), findsNothing);
+    expect(find.byKey(const Key("story-brightness")), findsNothing);
+    final hint = tester.widget<Text>(
       find.text("Pinch or drag the photo to reposition it."),
-      findsOneWidget,
     );
+    expect(hint.maxLines, 1);
+    expect(hint.softWrap, isFalse);
     expect(find.text("Share"), findsOneWidget);
     final title = tester.widget<Text>(find.byKey(const Key("story-title")));
     expect(title.maxLines, 1);
@@ -244,10 +246,8 @@ void main() {
     final hintTop = tester
         .getTopLeft(find.text("Pinch or drag the photo to reposition it."))
         .dy;
-    final brightnessTop = tester.getTopLeft(find.text("Brightness")).dy;
     final shareTop = tester.getTopLeft(find.text("Share")).dy;
-    expect(hintTop, lessThan(brightnessTop));
-    expect(brightnessTop, lessThan(shareTop));
+    expect(hintTop, lessThan(shareTop));
     final cardTop = tester.getTopLeft(
       find.byKey(const Key("session-story-card")),
     );
@@ -256,8 +256,8 @@ void main() {
     );
     expect(
       cardBottom.dy - cardTop.dy,
-      greaterThan(560),
-      reason: "The card should use the height freed by the compact controls.",
+      greaterThan(640),
+      reason: "The card should use the height freed by dropping brightness.",
     );
     expect(tester.takeException(), isNull);
 
@@ -328,13 +328,21 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull, reason: "$logical");
+      expect(find.text("Brightness"), findsNothing, reason: "$logical");
+      final hint = tester.widget<Text>(
+        find.text("Pinch or drag the photo to reposition it."),
+      );
+      expect(hint.maxLines, 1, reason: "$logical");
+      expect(
+        tester.getSize(find.byWidget(hint)).height,
+        lessThan(20),
+        reason: "$logical",
+      );
       final hintTop = tester
           .getTopLeft(find.text("Pinch or drag the photo to reposition it."))
           .dy;
-      final brightnessTop = tester.getTopLeft(find.text("Brightness")).dy;
       final shareTop = tester.getTopLeft(find.text("Share")).dy;
-      expect(hintTop, lessThan(brightnessTop), reason: "$logical");
-      expect(brightnessTop, lessThan(shareTop), reason: "$logical");
+      expect(hintTop, lessThan(shareTop), reason: "$logical");
       final cardTop = tester.getTopLeft(
         find.byKey(const Key("session-story-card")),
       );
@@ -356,7 +364,8 @@ void main() {
     addTearDown(tester.view.resetPadding);
     addTearDown(tester.view.resetViewPadding);
 
-    // iPhone SE and iPhone 15 Pro Max.
+    // Narrow phone, iPhone SE, and iPhone 15 Pro Max.
+    await pumpPhone(const Size(320, 568), 20, 0);
     await pumpPhone(const Size(375, 667), 20, 0);
     await pumpPhone(const Size(430, 932), 59, 34);
   });
