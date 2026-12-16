@@ -233,17 +233,22 @@ serve(async (req) => {
         renewalDueOn,
         priceFields,
         receiptKey: idempotencyKey,
+        packageSessions: isMembership ? 0 : Math.max(0, Math.trunc(Number(plan.maxSessions) || 0)),
       });
       if (!composed.alreadyApplied) {
-        const subId = takesSlot && isMembership ? clientRow.stripe_subscription_id : null;
-        if (subId) await cancelCardRenewal(String(subId));
+        // A bank payment that is still open keeps its enrollment. Cash is
+        // added beside it and does not cancel that subscription.
+        if (!composed.preserveExisting) {
+          const subId = takesSlot && isMembership ? clientRow.stripe_subscription_id : null;
+          if (subId) await cancelCardRenewal(String(subId));
+        }
         // deno-lint-ignore no-explicit-any
         const patch: Record<string, any> = { plans: composed.plans };
-        if (composed.clearLegacy) {
+        if (!composed.preserveExisting && composed.clearLegacy) {
           patch.session_count_override = null;
           patch.session_count_override_month = null;
         }
-        if (takesSlot) {
+        if (!composed.preserveExisting && takesSlot) {
           patch.membership_plan_id = planId;
           if (isMembership) {
             patch.stripe_subscription_id = null;

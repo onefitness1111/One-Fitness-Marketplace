@@ -11,6 +11,7 @@ import { assertPlanContractSigned } from "../_shared/planContract.ts";
 import { assertPlanOnSale } from "../_shared/planSalesWindow.ts";
 import { assertPlanPurchasable } from "../_shared/planVisibility.mjs";
 import { nextPlanEnrollments } from "../_shared/membershipRollover.mjs";
+import { addPurchaseBesideProcessing } from "../_shared/bankPaymentGrant.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -74,21 +75,32 @@ serve(async (req) => {
       .eq("profile_id", targetId).maybeSingle();
     const enrollments = Array.isArray(existing?.plans) ? existing!.plans : [];
     const today = new Date().toISOString().slice(0, 10);
+    const packageSessions = plan.kind === "package" ? Math.max(0, Math.trunc(Number(plan.maxSessions) || 0)) : 0;
+    // A bank payment that is still open keeps its enrollment. A free assign
+    // adds beside it instead of replacing that entry.
+    const beside = addPurchaseBesideProcessing(enrollments, { planId, key: "free", sessions: packageSessions });
+    if (beside?.alreadyApplied) {
+      return new Response(JSON.stringify({ ok: true, isProgram: plan.kind === "program" || plan.kind === "nutritionProgram" }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
     // A new entry carries no session override and no rollover. A leftover
     // client-wide override stays on the plan that was already in the slot.
-    const next = nextPlanEnrollments({
-      plans: enrollments,
-      membershipPlanId: existing?.membership_plan_id ?? null,
-      sessionCountOverride: existing?.session_count_override ?? null,
-      sessionCountOverrideMonth: existing?.session_count_override_month ?? null,
-      planId,
-      today,
-      termMonths: plan.termMonths ?? null,
-      endsAt: accessExpiresAt ? String(accessExpiresAt) : null,
-    });
+    const next = beside
+      ? { plans: beside.plans, clearLegacy: false }
+      : nextPlanEnrollments({
+        plans: enrollments,
+        membershipPlanId: existing?.membership_plan_id ?? null,
+        sessionCountOverride: existing?.session_count_override ?? null,
+        sessionCountOverrideMonth: existing?.session_count_override_month ?? null,
+        planId,
+        today,
+        termMonths: plan.termMonths ?? null,
+        endsAt: accessExpiresAt ? String(accessExpiresAt) : null,
+      });
 
     const isProgram = plan.kind === "program" || plan.kind === "nutritionProgram";
-    const takesSlot = !isProgram && (plan.kind === "membership" || !existing?.membership_plan_id);
+    const takesSlot = !beside && !isProgram && (plan.kind === "membership" || !existing?.membership_plan_id);
 
     const { data: updated, error: updateErr } = await admin.from("clients").update({
       plans: next.plans,

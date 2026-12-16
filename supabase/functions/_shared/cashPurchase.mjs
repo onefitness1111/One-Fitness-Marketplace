@@ -10,6 +10,7 @@ import { discountCents, membershipFirstCharge } from "./billingAnchor.mjs";
 import { pacificCalendar } from "./membershipRollover.mjs";
 import { nextPlanEnrollments } from "./membershipRollover.mjs";
 import { customPriceMetadata, customPriceFields } from "./membershipPrice.mjs";
+import { addPurchaseBesideProcessing } from "./bankPaymentGrant.mjs";
 
 export function validIdempotencyKey(key) {
   return typeof key === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(key);
@@ -124,8 +125,23 @@ export function composeCashPlans({
   renewalDueOn,
   priceFields,
   receiptKey,
+  packageSessions,
 }) {
   const list = Array.isArray(plans) ? plans : [];
+  const beside = addPurchaseBesideProcessing(list, {
+    planId,
+    key: `cash:${receiptKey}`,
+    sessions: packageSessions ?? 0,
+  });
+  if (beside) {
+    return {
+      plans: beside.plans,
+      clearLegacy: false,
+      extended: false,
+      alreadyApplied: beside.alreadyApplied,
+      preserveExisting: true,
+    };
+  }
   const current = list.find((entry) => entry && entry.planId === planId && entry.status === "active") || null;
   if (current && current.cashReceiptKey === receiptKey) {
     return { plans: list, clearLegacy: false, extended: true, alreadyApplied: true };

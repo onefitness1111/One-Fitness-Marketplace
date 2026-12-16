@@ -1,3 +1,20 @@
+/// One extra purchase stacked onto a plan entry that another payment already
+/// holds. [key] is that payment. [sessions] is what it added. [processing]
+/// is true while that payment is a bank debit the bank has not finished.
+class PlanPurchaseCredit {
+  const PlanPurchaseCredit({required this.key, required this.sessions, this.processing = false});
+
+  final String key;
+  final int sessions;
+  final bool processing;
+
+  Map<String, dynamic> toJson() => {
+        "key": key,
+        "sessions": sessions,
+        if (processing) "processing": true,
+      };
+}
+
 /// Mirrors the web `ClientPlanEnrollment` shape — one entry in `clients.plans`.
 class ClientPlanEnrollment {
   const ClientPlanEnrollment({
@@ -21,6 +38,8 @@ class ClientPlanEnrollment {
     this.heldUntil,
     this.paymentIntentId,
     this.bankPaymentStatus,
+    this.bankOwnerProcessing,
+    this.purchaseCredits = const [],
     this.paymentMethod,
     this.renewalDueOn,
     this.cashReceiptKey,
@@ -93,6 +112,14 @@ class ClientPlanEnrollment {
   /// "processing" while a bank payment for this entry has not cleared.
   final String? bankPaymentStatus;
 
+  /// True when the payment that created this entry is still with the bank.
+  /// False when the flag above is only for an extra purchase stacked on top.
+  /// Null on rows written before that split existed.
+  final bool? bankOwnerProcessing;
+
+  /// Purchases added onto this entry instead of replacing it.
+  final List<PlanPurchaseCredit> purchaseCredits;
+
   /// "cash" when this period was paid at the desk. Absent for card and bank.
   final String? paymentMethod;
 
@@ -156,6 +183,8 @@ class ClientPlanEnrollment {
         heldUntil: heldUntil,
         paymentIntentId: paymentIntentId,
         bankPaymentStatus: bankPaymentStatus,
+        bankOwnerProcessing: bankOwnerProcessing,
+        purchaseCredits: purchaseCredits,
         paymentMethod: paymentMethod,
         renewalDueOn: renewalDueOn,
         cashReceiptKey: cashReceiptKey,
@@ -182,6 +211,9 @@ class ClientPlanEnrollment {
         if (heldUntil != null) "heldUntil": heldUntil,
         if (paymentIntentId != null) "paymentIntentId": paymentIntentId,
         if (bankPaymentStatus != null) "bankPaymentStatus": bankPaymentStatus,
+        if (bankOwnerProcessing != null) "bankOwnerProcessing": bankOwnerProcessing,
+        if (purchaseCredits.isNotEmpty)
+          "purchaseCredits": [for (final credit in purchaseCredits) credit.toJson()],
         if (paymentMethod != null) "paymentMethod": paymentMethod,
         if (renewalDueOn != null) "renewalDueOn": renewalDueOn,
         if (cashReceiptKey != null) "cashReceiptKey": cashReceiptKey,

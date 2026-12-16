@@ -6,8 +6,6 @@ import {
   bankProcessingNotice,
   bankProcessingSentence,
   composePlanGrant,
-  duplicateProcessingMessage,
-  processingPlanPayment,
   revokePlanGrant,
   slotCountsAsBankPaid,
   usBankAccountFromIntent,
@@ -42,19 +40,112 @@ test("processing copy never says the payment was received", () => {
   assert.match(bankProcessingNotice({ clientName: "Natalia", planName: "8 Semi-Private Package", kind: "package" }).text, /8 Semi-Private Package/);
 });
 
-test("a second purchase is blocked only while the same plan is processing", () => {
-  const intents = [
-    { id: "pi_card", status: "succeeded", metadata: { plan_id: "pkg", profile_id: "c1" } },
-    { id: "pi_open", status: "requires_payment_method", metadata: { plan_id: "pkg", profile_id: "c1" } },
-    { id: "pi_other", status: "processing", metadata: { plan_id: "other", profile_id: "c1" } },
-    { id: "pi_bank", status: "processing", metadata: { plan_id: "pkg", profile_id: "c1" } },
-  ];
-  assert.equal(processingPlanPayment(intents, { planId: "pkg", profileId: "c1" }).id, "pi_bank");
-  assert.equal(processingPlanPayment(intents, { planId: "other", profileId: "c1" }).id, "pi_other");
-  assert.equal(processingPlanPayment(intents, { planId: "pkg", profileId: "someone-else" }), null);
-  const message = duplicateProcessingMessage("8 Semi-Private Package");
-  assert.match(message, /still processing/);
-  assert.equal(/payment received/i.test(message), false);
+test("a card purchase while a bank payment is open adds sessions and does not replace the entry", () => {
+  const held = client([{
+    planId: "pkg",
+    status: "active",
+    startDate: TODAY,
+    paymentIntentId: "pi_bank",
+    bankPaymentStatus: "processing",
+    bankOwnerProcessing: true,
+    maxSessionsOverride: 3,
+  }], { membership_plan_id: "pkg" });
+  const card = composePlanGrant(held, {
+    planId: "pkg",
+    today: "2026-12-12",
+    paymentIntentId: "pi_card",
+    bankProcessing: false,
+    takesSlot: true,
+    isMembership: false,
+    customerId: "cus_1",
+    sessionCount: 8,
+  });
+  assert.equal(card.alreadyGranted, false);
+  assert.equal(card.snapshot.stacked, true);
+  assert.equal(card.patch.membership_plan_id, undefined);
+  assert.equal(card.patch.plans.length, 1);
+  const entry = card.patch.plans[0];
+  assert.equal(entry.paymentIntentId, "pi_bank");
+  assert.equal(entry.startDate, TODAY);
+  assert.equal(entry.maxSessionsOverride, 11);
+  assert.equal(entry.bankPaymentStatus, "processing");
+  assert.equal(entry.purchaseCredits.length, 1);
+  assert.equal(entry.purchaseCredits[0].key, "pi_card");
+  assert.equal(entry.purchaseCredits[0].sessions, 8);
+
+  const settled = composePlanGrant({ ...held, plans: card.patch.plans }, {
+    planId: "pkg",
+    today: "2026-12-16",
+    paymentIntentId: "pi_bank",
+    bankProcessing: false,
+    takesSlot: true,
+    sessionCount: 8,
+  });
+  assert.equal(settled.alreadyGranted, true);
+  assert.equal(settled.patch.plans[0].maxSessionsOverride, 11);
+  assert.equal(settled.patch.plans[0].paymentIntentId, "pi_bank");
+  assert.equal(settled.patch.plans[0].bankPaymentStatus, undefined);
+  assert.equal(settled.patch.plans[0].purchaseCredits[0].sessions, 8);
+
+  const failed = revokePlanGrant({ ...held, plans: card.patch.plans }, {
+    status: "processing",
+    plan_id: "pkg",
+    payment_intent_id: "pi_bank",
+    snapshot: { stacked: false, sessionsAdded: 8, tookSlot: true, replacedEnrollment: null },
+  });
+  assert.equal(failed.noop, false);
+  assert.equal(failed.patch.plans.length, 1);
+  assert.equal(failed.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(failed.patch.plans[0].paymentIntentId, undefined);
+  assert.equal(failed.patch.plans[0].bankPaymentStatus, undefined);
+  assert.equal(failed.patch.membership_plan_id, undefined);
+});
+
+test("a bank payment that settles after a card purchase adds its own sessions", () => {
+  const held = client([{
+    planId: "pkg",
+    status: "active",
+    startDate: "2026-12-01",
+    paymentIntentId: "pi_card",
+    maxSessionsOverride: 8,
+  }]);
+  const bank = composePlanGrant(held, {
+    planId: "pkg",
+    today: TODAY,
+    paymentIntentId: "pi_bank",
+    bankProcessing: true,
+    sessionCount: 8,
+  });
+  const entry = bank.patch.plans[0];
+  assert.equal(entry.paymentIntentId, "pi_card");
+  assert.equal(entry.maxSessionsOverride, 16);
+  assert.equal(entry.bankPaymentStatus, "processing");
+  assert.equal(entry.bankOwnerProcessing, false);
+  assert.equal(entry.purchaseCredits[0].processing, true);
+
+  const settled = composePlanGrant({ plans: bank.patch.plans }, {
+    planId: "pkg",
+    today: "2026-12-16",
+    paymentIntentId: "pi_bank",
+    bankProcessing: false,
+    sessionCount: 8,
+    existingGrantStatus: "processing",
+  });
+  assert.equal(settled.alreadyGranted, true);
+  assert.equal(settled.patch.plans[0].maxSessionsOverride, 16);
+  assert.equal(settled.patch.plans[0].paymentIntentId, "pi_card");
+  assert.equal(settled.patch.plans[0].bankPaymentStatus, undefined);
+  assert.equal(settled.patch.plans[0].purchaseCredits[0].processing, undefined);
+
+  const failed = revokePlanGrant({ plans: bank.patch.plans }, {
+    status: "processing",
+    plan_id: "pkg",
+    payment_intent_id: "pi_bank",
+    snapshot: { stacked: true, sessionsAdded: 8 },
+  });
+  assert.equal(failed.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(failed.patch.plans[0].paymentIntentId, "pi_card");
+  assert.equal(failed.patch.plans[0].purchaseCredits, undefined);
 });
 
 test("processing grant adds the plan and remembers what was there before", () => {
@@ -250,8 +341,11 @@ test("webhook and purchase use the bank grant helpers, and the migration locks t
   assert.match(webhook, /composePlanGrant/);
   assert.match(webhook, /revokePlanGrant/);
   assert.doesNotMatch(webhook, /primary_trainer_id/);
-  assert.match(purchase, /processingPlanPayment/);
-  assert.match(purchase, /duplicateProcessingMessage/);
+  assert.doesNotMatch(purchase, /processingPlanPayment/);
+  assert.doesNotMatch(purchase, /duplicateProcessingMessage/);
+  assert.doesNotMatch(purchase, /can't be bought again/);
+  assert.doesNotMatch(purchase, /assertNoProcessingPlanPayment/);
+  assert.match(webhook, /sessionCount/);
   assert.doesNotMatch(purchase, /primary_trainer_id/);
   assert.match(sql, /revoke all on table public\.plan_payment_grants from public, anon, authenticated/i);
   assert.doesNotMatch(sql, /primary_trainer_id/);
