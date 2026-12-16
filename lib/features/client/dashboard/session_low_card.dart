@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/payments/bank_payment_copy.dart";
 import "../../../core/payments/payment_sheet_service.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -137,6 +138,11 @@ class _SessionLowCardState extends ConsumerState<SessionLowCard> {
       });
       return;
     }
+    MetaEvents.logCardPurchase(
+      cardSettled: !result.noPaymentNeeded && !result.bankProcessing,
+      amountCents: result.amountCents,
+      chargeId: result.chargeId ?? paymentId,
+    );
     if (paymentId != null && paymentId.isNotEmpty) {
       try {
         await SupabaseService.confirmPackageRenewal(paymentId);

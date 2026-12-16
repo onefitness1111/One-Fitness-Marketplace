@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/analytics/meta_events.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/payments/payment_sheet_service.dart";
 import "../../../core/theme/app_colors.dart";
@@ -259,6 +260,11 @@ class _ProductDetailState extends ConsumerState<_ProductDetail> {
       setState(() => _error = result.error);
       return;
     }
+    MetaEvents.logCardPurchase(
+      cardSettled: !result.noPaymentNeeded && !result.bankProcessing,
+      amountCents: result.amountCents,
+      chargeId: result.chargeId,
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text("Payment received — your order is confirmed.")),
     );

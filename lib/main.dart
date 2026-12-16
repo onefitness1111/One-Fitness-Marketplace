@@ -3,6 +3,7 @@ import "package:app_links/app_links.dart";
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "core/analytics/meta_events.dart";
 import "core/auth/web_launch.dart";
 import "core/health/whoop_link.dart";
 import "core/startup/launch_timing.dart";
@@ -62,6 +63,9 @@ Future<void> main() async {
     // Push must not sit in front of the first frame. Permission is still
     // asked later, after sign-in, not here.
     unawaited(PushService.init());
+    // Measurement only. No-ops on web and while the Meta App ID is still
+    // the placeholder, and it does not block startup.
+    MetaEvents.start();
   });
 }
 
@@ -230,7 +234,11 @@ class _RootGateState extends ConsumerState<_RootGate> {
   }
 
   void _handleDeepLink(Uri uri) {
-    if (uri.scheme == "onefitness" && uri.host == "whoop") {
+    // fb<APP_ID> is registered for the Meta SDK. Checkout return, password
+    // reset, and WHOOP stay on the onefitness scheme and are the only
+    // links handled here.
+    if (uri.scheme != "onefitness") return;
+    if (uri.host == "whoop") {
       WhoopReturns.handle(uri);
       return;
     }

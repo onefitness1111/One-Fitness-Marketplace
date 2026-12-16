@@ -3,6 +3,7 @@ import "dart:async";
 import "package:firebase_core/firebase_core.dart";
 import "package:firebase_messaging/firebase_messaging.dart";
 import "package:flutter/foundation.dart";
+import "../analytics/meta_events.dart";
 import "../feature_flags.dart";
 import "../platform/host_platform.dart";
 import "../supabase/supabase_service.dart";
@@ -130,6 +131,9 @@ class PushService {
     try {
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission();
+      // The notification prompt has finished. Tracking is asked once, after
+      // it, and only on iOS when measurement is actually configured.
+      await MetaEvents.requestTrackingIfNeeded();
       if (settings.authorizationStatus == AuthorizationStatus.denied) return;
 
       // On iOS the APNs token can lag behind registration; without it FCM

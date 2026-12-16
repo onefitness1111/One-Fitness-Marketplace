@@ -1,6 +1,7 @@
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter_stripe/flutter_stripe.dart";
 import "../../data/models/billing_address.dart";
+import "../analytics/meta_events.dart";
 import "../platform/host_platform.dart";
 import "../platform/web_fallback.dart";
 import "../supabase/supabase_service.dart";
@@ -9,8 +10,12 @@ import "../supabase/supabase_service.dart";
 /// [error] on purpose: backing out of the sheet is a normal thing to do and
 /// must not be reported as a failure.
 class PaymentResult {
-  const PaymentResult.success({this.receipt, this.bankProcessing = false})
-      : cancelled = false,
+  const PaymentResult.success({
+    this.receipt,
+    this.bankProcessing = false,
+    this.amountCents,
+    this.chargeId,
+  })  : cancelled = false,
         error = null,
         noPaymentNeeded = false;
   const PaymentResult.cancelled()
@@ -18,17 +23,21 @@ class PaymentResult {
         error = null,
         noPaymentNeeded = false,
         receipt = null,
-        bankProcessing = false;
+        bankProcessing = false,
+        amountCents = null,
+        chargeId = null;
   const PaymentResult.failed(String message)
       : cancelled = false,
         error = message,
         noPaymentNeeded = false,
         receipt = null,
-        bankProcessing = false;
+        bankProcessing = false,
+        amountCents = null,
+        chargeId = null;
 
   /// The purchase went through with nothing to collect right now — a
   /// future-dated billing anchor can make the first invoice $0.
-  const PaymentResult.nothingDue({this.receipt})
+  const PaymentResult.nothingDue({this.receipt, this.amountCents, this.chargeId})
       : cancelled = false,
         error = null,
         noPaymentNeeded = true,
@@ -45,7 +54,31 @@ class PaymentResult {
   /// turned on, but the money has not cleared, so this is not "Payment received".
   final bool bankProcessing;
 
+  /// What create-payment-intent (or the product / single-session intent)
+  /// said to charge, in cents. Null when this attempt never got that far.
+  final int? amountCents;
+
+  /// PaymentIntent id, or the subscription id when that is all the server
+  /// returned. Lets one card charge be recorded once. Not shown to anyone
+  /// and not sent with the event.
+  final String? chargeId;
+
   bool get ok => error == null && !cancelled;
+}
+
+int? _intentAmountCents(Map<String, dynamic> intent) {
+  final raw = intent["amountCents"];
+  if (raw is int) return raw;
+  if (raw is num) return raw.round();
+  return null;
+}
+
+String? _intentChargeId(Map<String, dynamic> intent) {
+  for (final key in ["paymentIntentId", "subscriptionId"]) {
+    final value = intent[key];
+    if (value is String && value.isNotEmpty) return value;
+  }
+  return null;
 }
 
 /// Runs a purchase entirely inside the app using Stripe's native Payment
@@ -191,7 +224,25 @@ class PaymentSheetService {
     } catch (e) {
       return PaymentResult.failed(e.toString().replaceFirst("Exception: ", ""));
     }
-    return _present(intent, businessName, billing, useStoredBilling: useStoredBilling);
+    final result = await _present(
+      intent,
+      businessName,
+      billing,
+      useStoredBilling: useStoredBilling,
+      checkoutContentType: MetaEvents.contentProduct,
+    );
+    if (!result.ok || result.noPaymentNeeded) return result;
+    // A product can be paid by bank debit. The shop screen does not read
+    // this flag, so its confirmation text stays "Payment received". The
+    // flag is what keeps that debit out of a card Purchase event.
+    final bankProcessing = await _leftProcessing(intent);
+    if (!bankProcessing) return result;
+    return PaymentResult.success(
+      receipt: result.receipt,
+      bankProcessing: true,
+      amountCents: result.amountCents,
+      chargeId: result.chargeId,
+    );
   }
 
   /// Pay for ONE session. Returns the result and the PaymentIntent id, which
@@ -222,7 +273,12 @@ class PaymentSheetService {
     } catch (e) {
       return (PaymentResult.failed(e.toString().replaceFirst("Exception: ", "")), null);
     }
-    final result = await _present(intent, businessName, billing);
+    final result = await _present(
+      intent,
+      businessName,
+      billing,
+      checkoutContentType: MetaEvents.contentSingleSession,
+    );
     return (result, intent["paymentIntentId"] as String?);
   }
 
@@ -372,6 +428,9 @@ class PaymentSheetService {
     BillingAddress? billing,
     bool useStoredBilling = false,
     bool fullFirstCharge = false,
+    /// Set by a client's own checkout. Staff purchase-for-client leaves
+    /// this null so that sale is not reported.
+    String? checkoutContentType,
   }) async {
     // The native sheet is iOS/Android only. Web would need Stripe Elements,
     // which this app doesn't ship — failing loudly beats silently doing
@@ -395,15 +454,32 @@ class PaymentSheetService {
       return PaymentResult.failed(e.toString().replaceFirst("Exception: ", ""));
     }
 
-    final result = await _present(intent, businessName, billing, useStoredBilling: useStoredBilling);
+    final result = await _present(
+      intent,
+      businessName,
+      billing,
+      useStoredBilling: useStoredBilling,
+      checkoutContentType: checkoutContentType,
+    );
     if (!result.ok) return result;
     final bankProcessing = await _leftProcessing(intent, selectedAch: paymentMethod == "ach");
     final receipt = intent["receiptText"] as String?;
     if (result.noPaymentNeeded) {
-      return receipt == null || receipt.isEmpty ? result : PaymentResult.nothingDue(receipt: receipt);
+      return receipt == null || receipt.isEmpty
+          ? result
+          : PaymentResult.nothingDue(
+              receipt: receipt,
+              amountCents: result.amountCents,
+              chargeId: result.chargeId,
+            );
     }
     if ((receipt == null || receipt.isEmpty) && !bankProcessing) return result;
-    return PaymentResult.success(receipt: receipt, bankProcessing: bankProcessing);
+    return PaymentResult.success(
+      receipt: receipt,
+      bankProcessing: bankProcessing,
+      amountCents: result.amountCents,
+      chargeId: result.chargeId,
+    );
   }
 
   /// Package renewal. The caller has already asked the client to confirm.
@@ -431,11 +507,25 @@ class PaymentSheetService {
     if (intent["alreadyRenewed"] == true) {
       return (const PaymentResult.success(), intent["paymentIntentId"] as String?);
     }
-    final result = await _present(intent, businessName, billing, useStoredBilling: useStoredBilling);
+    final result = await _present(
+      intent,
+      businessName,
+      billing,
+      useStoredBilling: useStoredBilling,
+      checkoutContentType: MetaEvents.contentPackage,
+    );
     if (!result.ok || result.noPaymentNeeded) return (result, intent["paymentIntentId"] as String?);
     final bankProcessing = await _leftProcessing(intent);
     if (!bankProcessing) return (result, intent["paymentIntentId"] as String?);
-    return (PaymentResult.success(receipt: result.receipt, bankProcessing: true), intent["paymentIntentId"] as String?);
+    return (
+      PaymentResult.success(
+        receipt: result.receipt,
+        bankProcessing: true,
+        amountCents: result.amountCents,
+        chargeId: result.chargeId,
+      ),
+      intent["paymentIntentId"] as String?,
+    );
   }
 
   /// True when the PaymentIntent is still with the bank. A failed lookup
@@ -461,8 +551,13 @@ class PaymentSheetService {
     BillingAddress? billing, {
     bool collectFullBilling = false,
     bool useStoredBilling = false,
+    String? checkoutContentType,
   }) async {
-    if (intent["requiresPayment"] == false) return const PaymentResult.nothingDue();
+    final amountCents = _intentAmountCents(intent);
+    final chargeId = _intentChargeId(intent);
+    if (intent["requiresPayment"] == false) {
+      return PaymentResult.nothingDue(amountCents: amountCents, chargeId: chargeId);
+    }
 
     final clientSecret = intent["clientSecret"] as String?;
     final publishableKey = intent["publishableKey"] as String?;
@@ -508,8 +603,11 @@ class PaymentSheetService {
         ),
       );
       await _letIosSettle();
+      if (checkoutContentType != null) {
+        MetaEvents.logInitiateCheckout(amountCents: amountCents, contentType: checkoutContentType);
+      }
       await Stripe.instance.presentPaymentSheet();
-      return const PaymentResult.success();
+      return PaymentResult.success(amountCents: amountCents, chargeId: chargeId);
     } on StripeException catch (e) {
       if (e.error.code == FailureCode.Canceled) return const PaymentResult.cancelled();
       return PaymentResult.failed(e.error.localizedMessage ?? e.error.message ?? "Payment failed.");

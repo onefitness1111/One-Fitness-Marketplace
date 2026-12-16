@@ -2,6 +2,7 @@ import "dart:convert";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../core/analytics/meta_events.dart";
 import "../../core/legal/sms_consent.dart";
 import "../../core/legal/terms_screen.dart";
 import "../../core/legal/terms_text.dart";
@@ -189,6 +190,7 @@ class _ClientSignupScreenState extends ConsumerState<ClientSignupScreen> {
         version: kTermsVersion,
         confirmedOver18: true,
       );
+      MetaEvents.logCompletedRegistration();
       if (_photoDataUrl != null) {
         await SupabaseService.updateClientRow(userId, photo: _photoDataUrl);
       }
