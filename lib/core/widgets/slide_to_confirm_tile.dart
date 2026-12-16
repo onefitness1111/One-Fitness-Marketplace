@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter/physics.dart";
@@ -86,6 +88,11 @@ class SlideToConfirmTile extends StatefulWidget {
   final SlideConfirmAction? right;
   final SlideConfirmAction? left;
 
+  /// True while a finger is sliding any tile. Shell swipe-to-go-back reads
+  /// this so that drag is not also treated as back.
+  static bool get ownsHorizontalSwipe => _slideOwners > 0;
+  static int _slideOwners = 0;
+
   @override
   State<SlideToConfirmTile> createState() => _SlideToConfirmTileState();
 }
@@ -95,7 +102,26 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   double _offset = 0;
   double _width = 1;
   bool _crossed = false;
+  bool _slideClaimed = false;
   AnimationController? _spring;
+
+  void _claimSlide() {
+    if (_slideClaimed) return;
+    _slideClaimed = true;
+    SlideToConfirmTile._slideOwners++;
+  }
+
+  void _releaseSlide() {
+    if (!_slideClaimed) return;
+    _slideClaimed = false;
+    SlideToConfirmTile._slideOwners--;
+  }
+
+  /// The shell's pointer-up listener runs in this same event. Releasing
+  /// now would let that listener treat the slide as back.
+  void _releaseSlideAfterEvent() {
+    scheduleMicrotask(_releaseSlide);
+  }
 
   @override
   void initState() {
@@ -113,6 +139,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
 
   @override
   void dispose() {
+    _releaseSlide();
     final spring = _spring;
     _spring = null;
     if (spring != null) {
@@ -144,6 +171,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
 
   void _onStart(DragStartDetails details) {
     if (!mounted) return;
+    _claimSlide();
     _spring?.stop();
     _crossed = false;
     final box = context.findRenderObject();
@@ -189,6 +217,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
   }
 
   void _onEnd(DragEndDetails details) {
+    _releaseSlideAfterEvent();
     if (!mounted) return;
     final velocity = details.primaryVelocity ?? 0;
     var direction = slideConfirmDirection(
@@ -206,6 +235,11 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
       HapticFeedback.successNotification();
       widget.left!.onConfirmed();
     }
+    _springHome();
+  }
+
+  void _onCancel() {
+    _releaseSlideAfterEvent();
     _springHome();
   }
 
@@ -302,7 +336,7 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
                               ..onStart = _onStart
                               ..onUpdate = _onUpdate
                               ..onEnd = _onEnd
-                              ..onCancel = _springHome;
+                              ..onCancel = _onCancel;
                           }),
                     },
                     child: ColoredBox(color: AppColors.bg, child: widget.child),

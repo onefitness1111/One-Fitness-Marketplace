@@ -1,6 +1,5 @@
 import "dart:async";
 
-import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
@@ -8,6 +7,7 @@ import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/chat/unread_dot.dart";
 import "../../../core/live_log/live_log_store.dart";
+import "../../../core/navigation/back_swipe.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/notification_handoff.dart";
 import "../../../core/notifications/notification_navigation.dart";
@@ -177,7 +177,6 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
   // swallowed by the PopScope below, which intercepts pop attempts whenever
   // canPop is false to run its own back-history logic instead.
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  Offset? _dragStart;
 
   // The single source of truth for "what does back mean right now" —
   // used by the top-bar back button, the swipe gesture, and system back/
@@ -205,35 +204,6 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
     // Nothing left to retrace and not on Dashboard — back goes home rather
     // than doing nothing. On Dashboard the PopScope lets it exit the app.
     if (ref.read(trainerModeProvider) != "dashboard") nav.go("dashboard");
-  }
-
-  void _onPointerDown(PointerDownEvent e) {
-    // A touch drawing a signature is never a swipe-back.
-    if (SignaturePad.drawingPointers.contains(e.pointer)) {
-      _dragStart = null;
-      return;
-    }
-    if (e.buttons == kPrimaryButton || e.kind != PointerDeviceKind.mouse) {
-      _dragStart = e.position;
-    }
-  }
-
-  void _onPointerUp(PointerUpEvent e) {
-    final start = _dragStart;
-    _dragStart = null;
-    if (start == null) return;
-    // A client Progress page owns this drag when its tabs are showing.
-    if (SwipeableTabView.ownsHorizontalSwipe) return;
-    final delta = e.position - start;
-    // Ignore drags starting inside the Drawer's own left-edge-swipe-to-
-    // open hitbox (Scaffold's default drawerEdgeDragWidth) so the two
-    // gestures never fight over the same swipe; require a deliberate,
-    // mostly-horizontal, rightward motion.
-    if (start.dx > 24 &&
-        delta.dx > 80 &&
-        delta.dx.abs() > delta.dy.abs() * 1.5) {
-      _handleBack();
-    }
   }
 
   @override
@@ -386,10 +356,8 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
               },
             ),
           ),
-          child: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: _onPointerDown,
-          onPointerUp: _onPointerUp,
+          child: BackSwipeListener(
+          onBack: _handleBack,
           child: SafeArea(
             bottom: false,
             child: Column(
