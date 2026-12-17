@@ -1186,8 +1186,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             TapHighlight(
-                              onTap: clickable
-                                  ? () => openClient(rosterClient.id)
+                              onTapFrom: clickable
+                                  ? (card) => armMorph(
+                                        card,
+                                        () => openClient(rosterClient.id),
+                                        radius: AppCard.radius,
+                                      )
                                   : null,
                               child: Row(
                                 children: [
@@ -1392,7 +1396,11 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: TapHighlight(
-                onTap: () => goMode("collect"),
+                onTapFrom: (card) => armMorph(
+                  card,
+                  () => goMode("collect"),
+                  radius: BorderRadius.circular(10),
+                ),
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   padding: const EdgeInsets.all(12),
@@ -1471,7 +1479,7 @@ class _StatBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: TapHighlight(
-        onTap: onTap,
+        onTapFrom: (card) => armMorph(card, onTap, radius: BorderRadius.circular(10)),
         borderRadius: BorderRadius.circular(10),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),

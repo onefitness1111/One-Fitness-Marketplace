@@ -244,7 +244,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
           if (detailsReady && showHabitTile)
             stag(AppCard(
               borderColor: AppColors.goldDim,
-              onTap: widget.onGoHabits,
+              onTapFrom: (card) => armMorph(card, widget.onGoHabits, radius: AppCard.radius),
               child: Row(
                 children: [
                   const Text("\u{1F525}", style: TextStyle(fontSize: 22)),
@@ -361,7 +361,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
               clientFirstName: firstName.isEmpty ? null : firstName,
             )),
           stag(AppCard(
-            onTap: widget.onLogWorkout,
+            onTapFrom: (card) => armMorph(card, widget.onLogWorkout, radius: AppCard.radius),
             child: Row(
               children: [
                 Icon(LucideIcons.check, size: 20, color: _loggedToday ? AppColors.gold : AppColors.mute),
@@ -617,7 +617,7 @@ class _OnboardingStepCard extends StatelessWidget {
     return AppCard(
       margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      onTap: onTap,
+      onTapFrom: (card) => armMorph(card, onTap, radius: AppCard.radius),
       child: Row(
         children: [
           Icon(step.icon, size: 17, color: AppColors.mute),

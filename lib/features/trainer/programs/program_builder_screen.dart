@@ -1084,7 +1084,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        PopupMenuButton<String>(
+                        OriginPopupMenuButton<String>(
                           key: const Key("builder-program-menu"),
                           tooltip: "More",
                           icon: Icon(LucideIcons.ellipsis, size: 18, color: AppColors.gold),

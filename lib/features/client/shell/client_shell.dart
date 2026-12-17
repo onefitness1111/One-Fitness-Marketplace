@@ -149,6 +149,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   // — the shell's own screen history.
   void _handleBack() {
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      DrawerMotion.closing();
       _scaffoldKey.currentState!.closeDrawer();
       return;
     }
@@ -470,7 +471,10 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       // who already signed it couldn't reach their own list of signatures.
       if (key != "signatures") _waiverToOpen = null;
       ref.read(clientScreenProvider.notifier).go(kClientScreenAliases[key] ?? key);
-      _scaffoldKey.currentState?.closeDrawer();
+      if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+        DrawerMotion.closing();
+        _scaffoldKey.currentState?.closeDrawer();
+      }
     }
 
     if (LoginPrompts.armed && screen == "dashboard") {
@@ -604,6 +608,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                               builder: (context) => IconButton(
                                 onPressed: gateLoginTap(() {
                                   FocusManager.instance.primaryFocus?.unfocus();
+                                  DrawerMotion.opening();
                                   Scaffold.of(context).openDrawer();
                                 }),
                                 icon: Icon(
@@ -957,7 +962,8 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
     return Drawer(
       backgroundColor: AppColors.drawerBg,
       width: 270,
-      child: SafeArea(
+      child: DrawerFromButton(
+        child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -1000,7 +1006,10 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
                   // walks to Settings mid-workout to dim a screen.
                   const ThemeModeToggleButton(),
                   IconButton(
-                    onPressed: gateLoginTap(() => Scaffold.of(context).closeDrawer()),
+                    onPressed: gateLoginTap(() {
+                      DrawerMotion.closing();
+                      Scaffold.of(context).closeDrawer();
+                    }),
                     tooltip: "Close menu",
                     icon: Icon(
                       LucideIcons.x,
@@ -1097,6 +1106,7 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

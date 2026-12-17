@@ -645,7 +645,7 @@ class _ManageMembershipsScreenState
                       ],
                     ),
                     const SizedBox(width: 4),
-                    PopupMenuButton<PlanStatus>(
+                    OriginPopupMenuButton<PlanStatus>(
                       key: Key("plan-status-menu-${p.id}"),
                       tooltip: "Move plan",
                       padding: EdgeInsets.zero,

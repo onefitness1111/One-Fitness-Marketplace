@@ -27,6 +27,16 @@ class BadgeGalleryScreen extends ConsumerStatefulWidget {
 
 class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
   String? _openSubBadges; // null | "gym_citizen" | "progress_tracker"
+  MorphOrigin? _origin;
+
+  void _close() => setState(() => _openSubBadges = null);
+
+  void _open(BuildContext card, String which) {
+    setState(() {
+      _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+      _openSubBadges = which;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,10 +49,11 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
         b.badgeKey: b,
     };
 
+    Widget? detail;
     if (_openSubBadges == "gym_citizen") {
-      return LocalBackScope(
+      detail = LocalBackScope(
         isOpen: true,
-        onBack: () => setState(() => _openSubBadges = null),
+        onBack: _close,
         child: SubBadgeDetailScreen(
           clientId: clientId,
           earnedBadges: earnedBadges,
@@ -50,14 +61,13 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
           title: "Gym Citizen",
           blurb:
               "Your coach checks off each of these as they see you demonstrate it. Once all 10 are verified, the Gym Citizen Merit Badge is awarded automatically.",
-          onBack: () => setState(() => _openSubBadges = null),
+          onBack: _close,
         ),
       );
-    }
-    if (_openSubBadges == "progress_tracker") {
-      return LocalBackScope(
+    } else if (_openSubBadges == "progress_tracker") {
+      detail = LocalBackScope(
         isOpen: true,
-        onBack: () => setState(() => _openSubBadges = null),
+        onBack: _close,
         child: SubBadgeDetailScreen(
           clientId: clientId,
           earnedBadges: earnedBadges,
@@ -65,7 +75,7 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
           title: "Progress Tracker",
           blurb:
               "These are earned automatically the moment you log a progress photo, a measurement, or a workout — no coach action needed. Once all 3 are active, the Progress Tracker Merit Badge is awarded automatically.",
-          onBack: () => setState(() => _openSubBadges = null),
+          onBack: _close,
         ),
       );
     }
@@ -81,7 +91,7 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
         .where(kProgressTrackerSubBadgeKeys.contains)
         .length;
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,13 +150,13 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
                 (isGymCitizen || isProgressTracker) &&
                 earned == null &&
                 subCount > 0;
-            final onTap = isGymCitizen
-                ? () => setState(() => _openSubBadges = "gym_citizen")
+            final void Function(BuildContext card)? onTap = isGymCitizen
+                ? (card) => _open(card, "gym_citizen")
                 : isProgressTracker
-                ? () => setState(() => _openSubBadges = "progress_tracker")
+                ? (card) => _open(card, "progress_tracker")
                 : null;
             return AppCard(
-              onTap: onTap,
+              onTapFrom: onTap,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -284,6 +294,7 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
         ],
       ),
     );
+    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
   }
 
   /// Mirrors GymCitizenProgressRing.jsx `gymCitizenProgressMessage` — staged

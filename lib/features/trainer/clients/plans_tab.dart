@@ -1527,7 +1527,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                       const SizedBox(width: 4),
                     ],
                     if (named != null && named.status == "active")
-                      PopupMenuButton<String>(
+                      OriginPopupMenuButton<String>(
                         key: const Key("current-program-menu"),
                         tooltip: "More",
                         enabled: !_busy,
@@ -1676,7 +1676,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                       ],
                     ),
                   ),
-                  PopupMenuButton<String>(
+                  OriginPopupMenuButton<String>(
                     tooltip: "More",
                     enabled: !_busy,
                     icon: Icon(LucideIcons.ellipsis, size: 18, color: AppColors.gold),

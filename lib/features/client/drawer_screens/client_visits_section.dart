@@ -314,7 +314,7 @@ class _FutureVisitCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            PopupMenuButton<String>(
+            OriginPopupMenuButton<String>(
               color: AppColors.card,
               onSelected: (v) => v == "reschedule" ? onReschedule() : onCancel(),
               itemBuilder: (context) => [

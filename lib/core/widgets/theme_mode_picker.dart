@@ -4,6 +4,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
 import "../../data/providers/theme_mode_provider.dart";
+import "../motion/origin_menu.dart";
 import "../theme/app_colors.dart";
 import "section_label.dart";
 
@@ -85,7 +86,7 @@ class ThemeModeToggleButton extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
     final current = ThemeModePicker._options.firstWhere((o) => o.$1 == mode);
 
-    return PopupMenuButton<ThemeMode>(
+    return OriginPopupMenuButton<ThemeMode>(
       tooltip: "Appearance: ${themeModeLabel(mode)}",
       onSelected: (next) => ref.read(themeModeProvider.notifier).set(next),
       color: AppColors.card,

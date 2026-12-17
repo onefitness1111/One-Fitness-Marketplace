@@ -2196,8 +2196,8 @@ class _StepThreeState extends State<_StepThree> {
                                   Row(
                                   children: [
                                     TapHighlight(
-                                      onTap: () => CoachProfileScreen.open(
-                                        context,
+                                      onTapFrom: (avatar) => CoachProfileScreen.open(
+                                        avatar,
                                         a.trainer,
                                         onBook: (a.mine || isFull) ? null : () {
                                           Navigator.of(context).pop();
@@ -2236,8 +2236,8 @@ class _StepThreeState extends State<_StepThree> {
                                           Padding(
                                             padding: const EdgeInsets.only(top: 3),
                                             child: TapHighlight(
-                                              onTap: () => CoachProfileScreen.open(
-                                                context,
+                                              onTapFrom: (name) => CoachProfileScreen.open(
+                                                name,
                                                 a.trainer,
                                                 onBook: (a.mine || isFull) ? null : () {
                                                   Navigator.of(context).pop();

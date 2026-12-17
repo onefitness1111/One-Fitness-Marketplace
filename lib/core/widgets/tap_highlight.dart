@@ -17,6 +17,7 @@ class TapHighlight extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onTapFrom,
     this.onLongPress,
     this.borderRadius,
     this.shape = BoxShape.rectangle,
@@ -27,6 +28,10 @@ class TapHighlight extends StatefulWidget {
 
   final Widget child;
   final VoidCallback? onTap;
+
+  /// Same tap as [onTap], with this highlight's own context so a morph can
+  /// start from the control that was pressed.
+  final void Function(BuildContext context)? onTapFrom;
   final VoidCallback? onLongPress;
   final BorderRadius? borderRadius;
   final BoxShape shape;
@@ -38,7 +43,7 @@ class TapHighlight extends StatefulWidget {
   /// A light tap through the phone's haptic engine. Used for buttons.
   final bool haptic;
 
-  bool get _enabled => onTap != null || onLongPress != null;
+  bool get _enabled => onTap != null || onTapFrom != null || onLongPress != null;
 
   @override
   State<TapHighlight> createState() => _TapHighlightState();
@@ -62,12 +67,13 @@ class _TapHighlightState extends State<TapHighlight> {
       onPointerUp: enabled ? (_) => _setPressed(false) : null,
       onPointerCancel: enabled ? (_) => _setPressed(false) : null,
       child: GestureDetector(
-        onTap: widget.onTap == null
+        onTap: widget.onTap == null && widget.onTapFrom == null
             ? null
             : () {
                 if (LoginPrompts.claim()) return;
                 if (widget.haptic) HapticFeedback.lightImpact();
-                widget.onTap!();
+                widget.onTapFrom?.call(context);
+                widget.onTap?.call();
               },
         onLongPress: widget.onLongPress,
         behavior: widget.behavior,

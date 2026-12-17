@@ -22,21 +22,32 @@ class ChallengesScreen extends ConsumerStatefulWidget {
 
 class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
   String? _viewId;
+  MorphOrigin? _origin;
+
+  void _close() => setState(() => _viewId = null);
+
+  void _open(BuildContext card, String id) {
+    setState(() {
+      _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+      _viewId = id;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final challenges = ref.watch(challengesProvider);
     final info = ref.watch(clientInfoProvider);
 
+    Widget? detail;
     if (_viewId != null) {
       final matches = challenges.where((c) => c.id == _viewId);
       if (matches.isNotEmpty) {
-        return LocalBackScope(
+        detail = LocalBackScope(
           isOpen: true,
-          onBack: () => setState(() => _viewId = null),
+          onBack: _close,
           child: ChallengeDetailScreen(
             challenge: matches.first,
-            onBack: () => setState(() => _viewId = null),
+            onBack: _close,
           ),
         );
       }
@@ -55,7 +66,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
         )
         .toList();
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -78,7 +89,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
               (c) => _ChallengeCard(
                 challenge: c,
                 showJoin: false,
-                onTap: () => setState(() => _viewId = c.id),
+                onOpen: (card) => _open(card, c.id),
                 onJoin: null,
               ),
             ),
@@ -101,8 +112,8 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
               (c) => _ChallengeCard(
                 challenge: c,
                 showJoin: true,
-                onTap: () => setState(() => _viewId = c.id),
-                onJoin: () async {
+                onOpen: (card) => _open(card, c.id),
+                onJoin: (card) async {
                   try {
                     // join_challenge only adds the signed-in client, and it
                     // still works after clients can no longer edit the row.
@@ -120,7 +131,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                     return;
                   }
                   ref.read(challengesProvider.notifier).join(c.id, info.id);
-                  setState(() => _viewId = c.id);
+                  _open(card, c.id);
                 },
               ),
             ),
@@ -134,6 +145,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
         ],
       ),
     );
+    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
   }
 }
 
@@ -141,13 +153,13 @@ class _ChallengeCard extends ConsumerWidget {
   const _ChallengeCard({
     required this.challenge,
     required this.showJoin,
-    required this.onTap,
+    required this.onOpen,
     required this.onJoin,
   });
   final Challenge challenge;
   final bool showJoin;
-  final VoidCallback onTap;
-  final VoidCallback? onJoin;
+  final void Function(BuildContext context) onOpen;
+  final void Function(BuildContext context)? onJoin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -161,7 +173,7 @@ class _ChallengeCard extends ConsumerWidget {
     final canJoin = showJoin && canJoinChallenge(challenge, now);
 
     return AppCard(
-      onTap: onTap,
+      onTapFrom: onOpen,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -226,7 +238,7 @@ class _ChallengeCard extends ConsumerWidget {
                 ),
               ),
               OutlinedButton(
-                onPressed: onTap,
+                onPressed: () => onOpen(context),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.mute,
                   side: BorderSide(color: AppColors.line),
@@ -245,7 +257,7 @@ class _ChallengeCard extends ConsumerWidget {
               child: SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: onJoin,
+                  onPressed: onJoin == null ? null : () => onJoin!(context),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.gold,
                     backgroundColor: AppColors.gold.withValues(alpha: 0.1),
