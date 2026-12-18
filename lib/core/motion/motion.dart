@@ -5,4 +5,10 @@ const motionPress = Duration(milliseconds: 150);
 const motionEnter = Duration(milliseconds: 220);
 const motionExpand = Duration(milliseconds: 280);
 
+/// Card-to-page expansion and the matching shrink. Inside the 220–280ms band.
+const motionMorph = Duration(milliseconds: 260);
+
+/// Menus and popovers growing out of the control that opened them.
+const motionMenu = Duration(milliseconds: 240);
+
 bool reduceMotionOf(BuildContext context) => MediaQuery.disableAnimationsOf(context);

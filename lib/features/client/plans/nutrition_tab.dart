@@ -2062,7 +2062,7 @@ class _MealMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (onReplace == null && onRemove == null) return const SizedBox.shrink();
-    return PopupMenuButton<String>(
+    return OriginPopupMenuButton<String>(
       key: Key("meal-more-$mealId"),
       tooltip: "Meal actions",
       padding: EdgeInsets.zero,

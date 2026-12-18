@@ -109,6 +109,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   /// (like every messaging app), a thread is pushed on top of it, and the
   /// picker is only reached deliberately via "New message".
   _ChatView _view = _ChatView.list;
+  MorphOrigin? _chatOrigin;
+  String? _chatMorphSig;
   final Set<String> _pendingIds = {};
   String? _messageSyncKey;
   void Function()? _surfaceReload;
@@ -521,12 +523,10 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     }
   }
 
-  Future<void> _openChangeSheet(List<ClientInfo> roster) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+  Future<void> _openChangeSheet(List<ClientInfo> roster, BuildContext source) {
+    return showMorphSheet(
+      context: source,
+      background: AppColors.card,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: _RecipientSetup(
@@ -826,9 +826,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     final settings = ref.watch(platformSettingsProvider);
 
     final selectedMatches = roster.where((c) => c.id == _recipientId);
+    final morphSig = "${_view.name}|${_recipientId ?? ""}|${_openSquadId ?? ""}";
+    if (morphSig != _chatMorphSig) {
+      _chatMorphSig = morphSig;
+      final armed = MorphFlights.takeArmed();
+      if (armed != null) _chatOrigin = armed;
+    }
+    Widget? opened;
 
     if (_view == _ChatView.picker || (_view == _ChatView.thread && (!_isSetUp || selectedMatches.isEmpty))) {
-      return LocalBackScope(
+      opened = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() => _view = _ChatView.list),
         child: Padding(
@@ -847,18 +854,18 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
     }
 
-    if (_view == _ChatView.broadcast) {
-      return LocalBackScope(
+    if (opened == null && _view == _ChatView.broadcast) {
+      opened = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() => _view = _ChatView.list),
         child: const BroadcastScreen(),
       );
     }
 
-    if (_view == _ChatView.squad && isOwner) {
+    if (opened == null && _view == _ChatView.squad && isOwner) {
       final squads = ref.watch(squadsProvider);
       final matches = squads.where((s) => s.id == _openSquadId);
-      return LocalBackScope(
+      opened = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() {
           _view = _ChatView.list;
@@ -899,7 +906,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
     }
 
-    if (_view == _ChatView.list && isOwner) {
+    Widget ownerInbox() {
       final trainers = ref.watch(trainersProvider);
       final squads = ref.watch(squadsProvider);
       final threads = ownerClientThreads(
@@ -972,7 +979,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
     }
 
-    if (_view == _ChatView.list) {
+    Widget coachInbox() {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1031,6 +1038,16 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       );
     }
 
+    final inbox = isOwner ? ownerInbox() : coachInbox();
+    if (opened != null || _view == _ChatView.list) {
+      return MorphDetailSwitch(
+        origin: _chatOrigin,
+        token: morphSig,
+        detail: opened,
+        child: inbox,
+      );
+    }
+
     final client = selectedMatches.first;
     final comms = records[client.id]?.comms ?? const <CommMessage>[];
     final ownerKey = _ownerCoachKey ?? kOwnerBusinessKey;
@@ -1039,7 +1056,10 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         : (comms.where((m) => staffSeesMessage(m, isOwner: false, trainerAuth: trainerAuth)).toList()
           ..sort((a, b) => a.sentAt.compareTo(b.sentAt)));
 
-    return LocalBackScope(
+    return MorphDetailSwitch(
+      origin: _chatOrigin,
+      token: morphSig,
+      detail: LocalBackScope(
       isOpen: true,
       onBack: () => setState(() => _view = _ChatView.list),
       child: Column(
@@ -1048,7 +1068,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
           client: client,
           channelLabel: chatChannelsLabel(_allowedChannels(_channels)),
           withLabel: isOwner ? "with ${_coachLabel(ownerKey)}" : null,
-          onChange: () => _openChangeSheet(roster),
+          onChange: (button) => _openChangeSheet(roster, button),
         ),
         Expanded(
           child: RefreshIndicator(
@@ -1091,6 +1111,8 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         ),
       ],
       ),
+      ),
+      child: inbox,
     );
   }
 
@@ -1469,7 +1491,7 @@ class _ContextBar extends StatelessWidget {
   });
   final ClientInfo client;
   final String channelLabel;
-  final VoidCallback onChange;
+  final void Function(BuildContext button) onChange;
   final String? withLabel;
 
   @override
@@ -1503,10 +1525,12 @@ class _ContextBar extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(
-            onPressed: onChange,
-            style: TextButton.styleFrom(foregroundColor: AppColors.gold, padding: EdgeInsets.zero, minimumSize: Size.zero),
-            child: const Text("Change", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Builder(
+            builder: (button) => TextButton(
+              onPressed: () => onChange(button),
+              style: TextButton.styleFrom(foregroundColor: AppColors.gold, padding: EdgeInsets.zero, minimumSize: Size.zero),
+              child: const Text("Change", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ),
           ),
         ],
       ),

@@ -95,10 +95,12 @@ class DayView extends ConsumerWidget {
             children: [
               Text(dayLabel(date), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               if (!isPast && !isOwner)
-                TextButton.icon(
-                  onPressed: () => showBlockTimeSheet(context, ref, date: date, trainerId: trainerAuth ?? ""),
+                Builder(
+                  builder: (button) => TextButton.icon(
+                  onPressed: () => showBlockTimeSheet(button, ref, date: date, trainerId: trainerAuth ?? ""),
                   icon: Icon(LucideIcons.lock, size: 13, color: AppColors.mute),
                   label: Text("Block time", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                  ),
                 ),
             ],
           ),
@@ -143,10 +145,12 @@ class DayView extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(child: Text(trainer.displayTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
                     if (!isPast)
-                      TextButton.icon(
-                        onPressed: () => showBlockTimeSheet(context, ref, date: date, trainerId: trainer.id),
+                      Builder(
+                        builder: (button) => TextButton.icon(
+                        onPressed: () => showBlockTimeSheet(button, ref, date: date, trainerId: trainer.id),
                         icon: Icon(LucideIcons.lock, size: 12, color: AppColors.mute),
                         label: Text("Block", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+                        ),
                       ),
                   ],
                 ),
@@ -438,8 +442,8 @@ class _SessionCard extends ConsumerWidget {
         final hot = candidate.isNotEmpty;
         return AppCard(
           borderColor: hot ? AppColors.gold : null,
-          onTap: () => showSessionDetailSheet(
-            context,
+          onTapFrom: (card) => showSessionDetailSheet(
+            card,
             ref,
             trainerId: trainerId,
             date: date,
@@ -568,8 +572,8 @@ class _OpenSessionCard extends ConsumerWidget {
         final hot = candidate.isNotEmpty;
         return AppCard(
           borderColor: hot ? AppColors.gold : AppColors.goldDim,
-          onTap: () => showAddManualBookingSheet(
-            context,
+          onTapFrom: (card) => showAddManualBookingSheet(
+            card,
             ref,
             initialDate: date,
             initialTrainerId: trainerId,

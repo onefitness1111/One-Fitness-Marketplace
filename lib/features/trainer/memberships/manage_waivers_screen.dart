@@ -503,7 +503,7 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
                 ),
               ),
               const SizedBox(width: 4),
-              PopupMenuButton<String>(
+              OriginPopupMenuButton<String>(
                 tooltip: "Insert a client variable",
                 onSelected: (t) => _insertToken("{{$t}}"),
                 itemBuilder: (context) => const [
@@ -527,7 +527,7 @@ class _WaiverEditFormState extends State<_WaiverEditForm> {
                 ),
               ),
               const SizedBox(width: 10),
-              PopupMenuButton<String>(
+              OriginPopupMenuButton<String>(
                 tooltip: "Insert a signing capture point",
                 onSelected: (t) => _insertToken("{{$t}}"),
                 itemBuilder: (context) => const [

@@ -32,6 +32,14 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
   /// U11: My Orders opens from the top of the Shop as well as Profile
   /// Settings.
   bool _ordersOpen = false;
+  MorphOrigin? _origin;
+
+  void _openFrom(BuildContext source, VoidCallback open) {
+    setState(() {
+      _origin = MorphOrigin.capture(source, radius: BorderRadius.circular(12));
+      open();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,36 +51,35 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
         .where((p) => !p.archived && p.priceCents > 0 && p.sizes.isNotEmpty)
         .toList();
 
-    if (_ordersOpen) {
-      return LocalBackScope(
-        isOpen: true,
-        onBack: () => setState(() => _ordersOpen = false),
-        child: MyOrdersSection(
-          backTitle: "Shop",
-          onBack: () => setState(() => _ordersOpen = false),
-        ),
-      );
-    }
-
     final open = products.where((p) => p.id == _openProductId).firstOrNull;
-    if (open != null) {
-      return LocalBackScope(
-        isOpen: true,
-        onBack: () => setState(() => _openProductId = null),
-        child: _ProductDetail(
-          product: open,
-          onBack: () => setState(() => _openProductId = null),
-        ),
-      );
-    }
+    final Widget? detail = _ordersOpen
+        ? LocalBackScope(
+            isOpen: true,
+            onBack: () => setState(() => _ordersOpen = false),
+            child: MyOrdersSection(
+              backTitle: "Shop",
+              onBack: () => setState(() => _ordersOpen = false),
+            ),
+          )
+        : open == null
+            ? null
+            : LocalBackScope(
+                isOpen: true,
+                onBack: () => setState(() => _openProductId = null),
+                child: _ProductDetail(
+                  product: open,
+                  onBack: () => setState(() => _openProductId = null),
+                ),
+              );
 
     final ordersButton = Padding(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: Align(
         alignment: Alignment.centerRight,
-        child: BtnGhost(
+        child: Builder(
+          builder: (button) => BtnGhost(
           key: const Key("shop-my-orders"),
-          onPressed: () => setState(() => _ordersOpen = true),
+          onPressed: () => _openFrom(button, () => _ordersOpen = true),
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -82,29 +89,29 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
             ],
           ),
         ),
+        ),
       ),
     );
 
-    if (products.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ordersButton,
-          const Padding(
-            padding: EdgeInsets.all(18),
-            child: HintBox(text: "Nothing in the shop just yet — check back soon."),
-          ),
-        ],
-      );
-    }
-
-    return Column(
+    final Widget catalog = products.isEmpty
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ordersButton,
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: HintBox(text: "Nothing in the shop just yet — check back soon."),
+              ),
+            ],
+          )
+        : Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ordersButton,
         Expanded(child: _grid(products)),
       ],
     );
+    return MorphDetailSwitch(origin: _origin, detail: detail, child: catalog);
   }
 
   Widget _grid(List<Product> products) {
@@ -130,7 +137,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
           itemCount: products.length,
           itemBuilder: (context, i) => _ProductCard(
             product: products[i],
-            onTap: () => setState(() => _openProductId = products[i].id),
+            onTap: (card) => _openFrom(card, () => _openProductId = products[i].id),
           ),
         );
       },
@@ -142,13 +149,13 @@ class _ProductCard extends StatelessWidget {
   const _ProductCard({required this.product, required this.onTap});
 
   final Product product;
-  final VoidCallback onTap;
+  final void Function(BuildContext card) onTap;
 
   @override
   Widget build(BuildContext context) {
     final soldOut = !product.inStock;
     return TapHighlight(
-      onTap: onTap,
+      onTapFrom: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         decoration: BoxDecoration(

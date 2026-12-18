@@ -96,9 +96,10 @@ class OwnerChatList extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              BtnGold(
+              Builder(
+                builder: (button) => BtnGold(
                 full: true,
-                onPressed: onNewChat,
+                onPressed: () => armMorph(button, onNewChat),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
@@ -108,13 +109,16 @@ class OwnerChatList extends StatelessWidget {
                     Text("New message"),
                   ],
                 ),
+                ),
               ),
               if (onNewBroadcast != null) ...[
                 const SizedBox(height: 8),
-                BtnGhost(
+                Builder(
+                  builder: (button) => BtnGhost(
                   full: true,
-                  onPressed: onNewBroadcast,
+                  onPressed: () => armMorph(button, onNewBroadcast!),
                   child: const Text("New broadcast"),
+                  ),
                 ),
               ],
             ],
@@ -251,7 +255,7 @@ class _Row extends StatelessWidget {
     final unread = row.unread && !row.squad;
     final preview = row.outgoing && !row.squad ? "You: ${row.preview}" : row.preview;
     return TapHighlight(
-      onTap: () => onOpen(row.id),
+      onTapFrom: (rowContext) => armMorph(rowContext, () => onOpen(row.id)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(

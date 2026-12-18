@@ -76,8 +76,8 @@ class _RosterBarState extends ConsumerState<RosterBar> {
               scrollDirection: Axis.horizontal,
               children: [
                 TapHighlight(
-                  onTap: () async {
-                    final added = await showAddClientSheet(context);
+                  onTapFrom: (button) async {
+                    final added = await showAddClientSheet(button);
                     if (added == true && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text("Client added.")),
@@ -112,8 +112,13 @@ class _RosterBarState extends ConsumerState<RosterBar> {
                     padding: const EdgeInsets.only(left: 8),
                     child: TapHighlight(
                       // Through the shell's history, so back returns to the
-                      // client that was open before this one.
-                      onTap: () => ref.read(trainerModeProvider.notifier).openClient(c.id),
+                      // client that was open before this one. From another
+                      // tab the profile grows out of this card.
+                      onTapFrom: (card) => armMorph(
+                        card,
+                        () => ref.read(trainerModeProvider.notifier).openClient(c.id),
+                        radius: BorderRadius.circular(14),
+                      ),
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 180,

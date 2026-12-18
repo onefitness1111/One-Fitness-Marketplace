@@ -7,6 +7,8 @@ import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/chat/unread_dot.dart";
 import "../../../core/live_log/live_log_store.dart";
+import "../../../core/motion/morph_clip.dart";
+import "../../../core/motion/motion.dart";
 import "../../../core/navigation/back_swipe.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/notification_handoff.dart";
@@ -186,6 +188,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
   // applies — the shell's own mode history.
   void _handleBack() {
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      DrawerMotion.closing();
       _scaffoldKey.currentState!.closeDrawer();
       return;
     }
@@ -291,7 +294,10 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
 
     void go(String key) {
       ref.read(trainerModeProvider.notifier).go(kTrainerModeAliases[key] ?? key);
-      _scaffoldKey.currentState?.closeDrawer();
+      if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+        DrawerMotion.closing();
+        _scaffoldKey.currentState?.closeDrawer();
+      }
       unawaited(ensureStaffSections(ref, key));
     }
 
@@ -391,6 +397,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                           builder: (context) => IconButton(
                             onPressed: gateLoginTap(() {
                               FocusManager.instance.primaryFocus?.unfocus();
+                              DrawerMotion.opening();
                               Scaffold.of(context).openDrawer();
                             }),
                             icon: Icon(
@@ -534,13 +541,85 @@ class _KeptTabs extends StatefulWidget {
   State<_KeptTabs> createState() => _KeptTabsState();
 }
 
-class _KeptTabsState extends State<_KeptTabs> {
+class _KeptTabsState extends State<_KeptTabs> with SingleTickerProviderStateMixin {
+  final Map<String, GlobalKey> _tabKeys = {};
+  late final AnimationController _morph = AnimationController(vsync: this, duration: motionMorph, value: 1);
+  String? _fromMode;
+  String? _toMode;
+  MorphOrigin? _origin;
+  bool _shrinking = false;
+  int _generation = 0;
+
+  GlobalKey _tabKey(String id) => _tabKeys.putIfAbsent(id, GlobalKey.new);
+
+  @override
+  void dispose() {
+    _morph.dispose();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(covariant _KeptTabs old) {
     super.didUpdateWidget(old);
-    if (old.mode != widget.mode) {
-      LiveLogStore.instance.flush();
+    if (old.mode == widget.mode) return;
+    LiveLogStore.instance.flush();
+    final kept = _keptIds(old.isOwner);
+    final bothKept = kept.contains(old.mode) && kept.contains(widget.mode);
+    if (!bothKept) {
+      MorphFlights.handoff(old.mode);
+      _endMorph();
+      return;
     }
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final armed = reduce ? null : MorphFlights.takeArmed();
+    final back = reduce ? null : MorphFlights.matchReturn(from: old.mode, to: widget.mode);
+    if (armed != null) {
+      MorphFlights.forget(old.mode);
+      MorphFlights.remember(widget.mode, armed, from: old.mode);
+      _play(from: old.mode, to: widget.mode, origin: armed, shrinking: false);
+      return;
+    }
+    if (back != null) {
+      MorphFlights.forget(old.mode);
+      _play(from: old.mode, to: widget.mode, origin: back, shrinking: true);
+      return;
+    }
+    MorphFlights.forget(old.mode);
+    _endMorph();
+  }
+
+  Set<String> _keptIds(bool isOwner) => {
+        "dashboard",
+        "clients",
+        "chat",
+        "schedule",
+        if (isOwner) "staff",
+      };
+
+  void _play({
+    required String from,
+    required String to,
+    required MorphOrigin origin,
+    required bool shrinking,
+  }) {
+    final generation = ++_generation;
+    setState(() {
+      _fromMode = from;
+      _toMode = to;
+      _origin = origin;
+      _shrinking = shrinking;
+    });
+    _morph.forward(from: 0).whenComplete(() {
+      if (!mounted || generation != _generation) return;
+      setState(_endMorph);
+    });
+  }
+
+  void _endMorph() {
+    _fromMode = null;
+    _toMode = null;
+    _origin = null;
+    _shrinking = false;
   }
 
   @override
@@ -553,25 +632,54 @@ class _KeptTabsState extends State<_KeptTabs> {
       if (widget.isOwner) "staff": const StaffScreen(),
     };
     final keys = tabs.keys.toList();
-    final index = keys.indexOf(widget.mode);
-    final onTab = index >= 0;
+    final moving = _origin == null ? null : (_shrinking ? _fromMode : _toMode);
+    final underneath = _origin == null ? null : (_shrinking ? _toMode : _fromMode);
+    final shown = underneath ?? widget.mode;
+    final index = keys.indexOf(shown);
+    final onTab = keys.contains(widget.mode);
     // Hidden tabs are Offstage, which reports a size of zero. A loose
     // stack shrinks to that, so the drawer page (Positioned.fill) becomes
     // a zero-width strip: the title stays up and the page under it is
     // just the black background. Expand so menu pages fill the body.
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Offstage(
-          offstage: !onTab,
-          child: IndexedStack(
-            index: onTab ? index : 0,
-            sizing: StackFit.expand,
-            children: [for (final k in keys) tabs[k]!],
-          ),
-        ),
-        if (!onTab) Positioned.fill(child: widget.other),
-      ],
+    //
+    // A card that opens another kept tab lifts that tab out of the stack
+    // for one expansion, then drops it back on the same global key so its
+    // state is not rebuilt. A bottom-bar tap never arms a flight, so those
+    // switches stay an instant index change.
+    return AnimatedBuilder(
+      animation: _morph,
+      builder: (context, _) {
+        final curved = Curves.easeOutCubic.transform(_morph.value);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: !onTab && moving == null,
+              child: IndexedStack(
+                index: index < 0 ? 0 : index,
+                sizing: StackFit.expand,
+                children: [
+                  for (final k in keys)
+                    if (k == moving)
+                      const SizedBox.expand()
+                    else
+                      KeyedSubtree(key: _tabKey(k), child: tabs[k]!),
+                ],
+              ),
+            ),
+            if (!onTab && moving == null) Positioned.fill(child: widget.other),
+            if (moving != null && _origin != null && tabs.containsKey(moving))
+              Positioned.fill(
+                child: MorphingClip(
+                  t: _shrinking ? 1 - curved : curved,
+                  origin: _origin!,
+                  background: AppColors.bg,
+                  child: KeyedSubtree(key: _tabKey(moving), child: tabs[moving]!),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -672,7 +780,8 @@ class _TrainerDrawer extends ConsumerWidget {
     return Drawer(
       backgroundColor: AppColors.card,
       width: 288,
-      child: SafeArea(
+      child: DrawerFromButton(
+        child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -706,7 +815,10 @@ class _TrainerDrawer extends ConsumerWidget {
                       // walks to Profile mid-session to dim a screen.
                       const ThemeModeToggleButton(),
                       IconButton(
-                        onPressed: gateLoginTap(() => Scaffold.of(context).closeDrawer()),
+                        onPressed: gateLoginTap(() {
+                          DrawerMotion.closing();
+                          Scaffold.of(context).closeDrawer();
+                        }),
                         tooltip: "Close menu",
                         icon: Icon(
                           LucideIcons.x,
@@ -793,6 +905,7 @@ class _TrainerDrawer extends ConsumerWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

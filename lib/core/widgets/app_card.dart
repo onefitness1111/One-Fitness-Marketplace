@@ -13,6 +13,7 @@ class AppCard extends StatelessWidget {
     this.margin = defaultMargin,
     this.padding = const EdgeInsets.all(14),
     this.onTap,
+    this.onTapFrom,
   });
 
   /// Outer corner. A swipe action behind this card clips to the same radius.
@@ -28,6 +29,10 @@ class AppCard extends StatelessWidget {
   final EdgeInsets padding;
   final VoidCallback? onTap;
 
+  /// Card tap that receives this card's context, for a morph that has to
+  /// start from the card's rectangle.
+  final void Function(BuildContext context)? onTapFrom;
+
   @override
   Widget build(BuildContext context) {
     final content = Container(
@@ -40,10 +45,11 @@ class AppCard extends StatelessWidget {
       ),
       child: child,
     );
-    if (onTap == null) return content;
+    if (onTap == null && onTapFrom == null) return content;
     return PressableScale(
       child: TapHighlight(
         onTap: onTap,
+        onTapFrom: onTapFrom,
         behavior: HitTestBehavior.opaque,
         borderRadius: radius,
         child: content,

@@ -24,7 +24,17 @@ class CoachChallengesScreen extends ConsumerStatefulWidget {
 
 class _CoachChallengesScreenState extends ConsumerState<CoachChallengesScreen> {
   String? _viewId;
+  MorphOrigin? _origin;
   bool _creating = false;
+
+  void _close() => setState(() => _viewId = null);
+
+  void _open(BuildContext card, String id) {
+    setState(() {
+      _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+      _viewId = id;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,15 +67,16 @@ class _CoachChallengesScreenState extends ConsumerState<CoachChallengesScreen> {
       );
     }
 
+    Widget? detail;
     if (_viewId != null) {
       final matches = challenges.where((c) => c.id == _viewId);
       if (matches.isNotEmpty) {
-        return LocalBackScope(
+        detail = LocalBackScope(
           isOpen: true,
-          onBack: () => setState(() => _viewId = null),
+          onBack: _close,
           child: _CoachChallengeDetail(
             challengeId: _viewId!,
-            onBack: () => setState(() => _viewId = null),
+            onBack: _close,
           ),
         );
       }
@@ -77,7 +88,7 @@ class _CoachChallengesScreenState extends ConsumerState<CoachChallengesScreen> {
     final upcoming = sorted.where((c) => c.startDate.compareTo(now) > 0).toList();
     final ended = sorted.where((c) => c.endDate.compareTo(now) < 0).toList();
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,12 +110,13 @@ class _CoachChallengesScreenState extends ConsumerState<CoachChallengesScreen> {
           const SizedBox(height: 12),
           if (challenges.isEmpty)
             const HintBox(text: "No challenges yet. Create one to engage your clients."),
-          _ChallengeSection(title: "Active", items: active, onTap: (id) => setState(() => _viewId = id)),
-          _ChallengeSection(title: "Upcoming", items: upcoming, onTap: (id) => setState(() => _viewId = id)),
-          _ChallengeSection(title: "Ended", items: ended, onTap: (id) => setState(() => _viewId = id)),
+          _ChallengeSection(title: "Active", items: active, onTap: _open),
+          _ChallengeSection(title: "Upcoming", items: upcoming, onTap: _open),
+          _ChallengeSection(title: "Ended", items: ended, onTap: _open),
         ],
       ),
     );
+    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
   }
 }
 
@@ -112,7 +124,7 @@ class _ChallengeSection extends StatelessWidget {
   const _ChallengeSection({required this.title, required this.items, required this.onTap});
   final String title;
   final List<Challenge> items;
-  final ValueChanged<String> onTap;
+  final void Function(BuildContext card, String id) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +139,7 @@ class _ChallengeSection extends StatelessWidget {
           ...items.map(
             (c) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _ChallengeRow(challenge: c, onTap: () => onTap(c.id)),
+              child: _ChallengeRow(challenge: c, onTap: (card) => onTap(card, c.id)),
             ),
           ),
         ],
@@ -139,7 +151,7 @@ class _ChallengeSection extends StatelessWidget {
 class _ChallengeRow extends ConsumerWidget {
   const _ChallengeRow({required this.challenge, required this.onTap});
   final Challenge challenge;
-  final VoidCallback onTap;
+  final void Function(BuildContext card) onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -147,7 +159,7 @@ class _ChallengeRow extends ConsumerWidget {
     final end = DateTime.parse("${challenge.endDate}T00:00:00");
     final daysLeft = (end.difference(DateTime.now()).inMilliseconds / 86400000).ceil();
     return AppCard(
-      onTap: onTap,
+      onTapFrom: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

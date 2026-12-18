@@ -343,7 +343,7 @@ class _TemplateEditorState extends State<_TemplateEditor> {
           Row(
             children: [
               const Expanded(child: SectionLabel("Subject")),
-              PopupMenuButton<String>(
+              OriginPopupMenuButton<String>(
                 tooltip: "Insert a variable into the subject",
                 onSelected: (k) => _insert("{{$k}}", subjectOnly: true),
                 itemBuilder: (_) => [
@@ -364,7 +364,7 @@ class _TemplateEditorState extends State<_TemplateEditor> {
           Row(
             children: [
               const Expanded(child: SectionLabel("Body")),
-              PopupMenuButton<String>(
+              OriginPopupMenuButton<String>(
                 tooltip: "Insert a variable into the body",
                 onSelected: (k) {
                   if (k == "#block") {

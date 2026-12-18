@@ -55,7 +55,9 @@ List<CommMessage> _history() {
 
 void _expectInsideList(WidgetTester tester, String text) {
   final message = tester.getRect(find.text(text));
-  final list = tester.getRect(find.byType(ListView));
+  final list = tester.getRect(
+    find.ancestor(of: find.text(text), matching: find.byType(ListView)),
+  );
   expect(
     message.top,
     greaterThanOrEqualTo(list.top - 1),
@@ -326,7 +328,7 @@ void main() {
 
     await tester.tap(find.text("Alex Morgan"));
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     _expectInsideList(tester, "Note 17");
 

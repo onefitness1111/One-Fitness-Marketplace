@@ -228,6 +228,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
   ReportRange? _range;
   String _query = "";
   Set<String> _favorites = {};
+  MorphOrigin? _origin;
 
   @override
   void initState() {
@@ -260,9 +261,10 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Widget? detail;
     if (_open != null) {
       final range = _range ?? presetRange(_open!.defaultPreset);
-      return LocalBackScope(
+      detail = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() => _open = null),
         child: SingleChildScrollView(
@@ -321,7 +323,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         ...cat.reports.where((r) => _favorites.contains(r.key)),
     ];
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,7 +349,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                 report: r,
                 isFavorite: true,
                 onToggleFavorite: () => _toggleFavorite(r.key),
-                onOpen: () => setState(() {
+                onOpen: (card) => setState(() {
+                  _origin = MorphOrigin.capture(card, radius: AppCard.radius);
                   _open = r;
                   _range = null;
                 }),
@@ -362,7 +365,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                 report: r,
                 isFavorite: _favorites.contains(r.key),
                 onToggleFavorite: () => _toggleFavorite(r.key),
-                onOpen: () => setState(() {
+                onOpen: (card) => setState(() {
+                  _origin = MorphOrigin.capture(card, radius: AppCard.radius);
                   _open = r;
                   _range = null;
                 }),
@@ -374,6 +378,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         ],
       ),
     );
+    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
   }
 }
 
@@ -387,12 +392,12 @@ class _ReportCard extends StatelessWidget {
   final _ReportDef report;
   final bool isFavorite;
   final VoidCallback onToggleFavorite;
-  final VoidCallback onOpen;
+  final void Function(BuildContext card) onOpen;
 
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      onTap: onOpen,
+      onTapFrom: onOpen,
       child: Row(
         children: [
           Icon(report.icon, size: 18, color: AppColors.gold),

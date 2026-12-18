@@ -25,8 +25,10 @@ import "../../../core/utils/phone_guard.dart";
 /// shows the credentials once so they can be passed on.
 ///
 /// Returns true if an account was created.
-Future<bool?> showAddClientSheet(BuildContext context) => Navigator.of(context).push<bool>(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _AddClientPage()),
+Future<bool?> showAddClientSheet(BuildContext context) => pushMorph<bool>(
+      context,
+      (_) => const _AddClientPage(),
+      radius: BorderRadius.circular(14),
     );
 
 class _AddClientPage extends ConsumerStatefulWidget {

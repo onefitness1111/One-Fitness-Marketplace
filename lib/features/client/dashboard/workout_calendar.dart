@@ -124,7 +124,11 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
                 final dateStr = _iso(day);
                 final isToday = dateStr == todayStr;
                 return TapHighlight(
-                  onTap: () => widget.onPickDate(dateStr),
+                  onTapFrom: (cell) => armMorph(
+                    cell,
+                    () => widget.onPickDate(dateStr),
+                    radius: BorderRadius.circular(7),
+                  ),
                   child: Container(
                     margin: const EdgeInsets.all(1),
                     decoration: BoxDecoration(
