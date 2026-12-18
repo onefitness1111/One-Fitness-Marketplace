@@ -3,6 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/motion/morph_detail.dart";
 import "package:onefitness/core/motion/morph_origin.dart";
 import "package:onefitness/core/motion/morph_page_route.dart";
+import "package:onefitness/core/motion/morph_sheet.dart";
 import "package:onefitness/core/motion/origin_menu.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/widgets/animated_screen_switcher.dart";
@@ -222,6 +223,87 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets("switching clients replays the morph from the tapped chip", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: _ClientSwitch())),
+    );
+    await tester.tap(find.text("Alex"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text("Alex workout"), findsOneWidget);
+
+    await tester.tap(find.text("Jordan"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text("Jordan workout"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text("Back"));
+    await tester.pumpAndSettle();
+    expect(find.text("Alex"), findsOneWidget);
+    expect(find.text("Jordan workout"), findsNothing);
+  });
+
+  testWidgets("a session chip reveals the next client without resetting the log", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: _SessionFlip())),
+    );
+    await tester.tap(find.text("Log set"));
+    await tester.pump();
+    expect(find.text("Sets 1"), findsOneWidget);
+
+    await tester.tap(find.text("Jordan"));
+    await tester.pump();
+    expect(find.text("Showing Jordan"), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Log set"));
+    await tester.pump();
+    expect(find.text("Sets 2"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("reduced motion flips clients without an animation", (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(builder: _reduceMotion, home: Scaffold(body: _SessionFlip())),
+    );
+    await tester.tap(find.text("Jordan"));
+    await tester.pump();
+    expect(find.text("Showing Jordan"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a schedule card opens a sheet and dismisses back into it", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: _SheetOpener())),
+    );
+    await tester.tap(find.text("10:00 session"));
+    await tester.pumpAndSettle();
+    expect(find.text("Session detail"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text("Close sheet"));
+    await tester.pumpAndSettle();
+    expect(find.text("10:00 session"), findsOneWidget);
+    expect(find.text("Session detail"), findsNothing);
+  });
+
+  testWidgets("reduced motion still opens a schedule sheet", (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(builder: _reduceMotion, home: Scaffold(body: _SheetOpener())),
+    );
+    await tester.tap(find.text("10:00 session"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text("Session detail"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets("a tab-style switch with no armed card does not throw", (
     tester,
   ) async {
@@ -431,6 +513,165 @@ class _ShellState extends State<_Shell> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// Clients-tab stand-in: a row of cards, and the chosen profile on top.
+class _ClientSwitch extends StatefulWidget {
+  const _ClientSwitch();
+
+  @override
+  State<_ClientSwitch> createState() => _ClientSwitchState();
+}
+
+class _ClientSwitchState extends State<_ClientSwitch> {
+  String? _id;
+  MorphOrigin? _origin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final name in const ["Alex", "Jordan"])
+              Builder(
+                builder: (card) => TextButton(
+                  onPressed: () => setState(() {
+                    _origin = MorphOrigin.capture(card);
+                    _id = name;
+                  }),
+                  child: SizedBox(width: 90, height: 44, child: Center(child: Text(name))),
+                ),
+              ),
+          ],
+        ),
+        Expanded(
+          child: MorphDetailSwitch(
+            origin: _origin,
+            token: _id,
+            detail: _id == null
+                ? null
+                : Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text("$_id workout"),
+                        TextButton(
+                          onPressed: () => setState(() => _id = null),
+                          child: const Text("Back"),
+                        ),
+                      ],
+                    ),
+                  ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Live-session stand-in. The logger state has to survive a client flip.
+class _SessionFlip extends StatefulWidget {
+  const _SessionFlip();
+
+  @override
+  State<_SessionFlip> createState() => _SessionFlipState();
+}
+
+class _SessionFlipState extends State<_SessionFlip> {
+  String _who = "Alex";
+  MorphOrigin? _origin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final name in const ["Alex", "Jordan"])
+              Builder(
+                builder: (chip) => TextButton(
+                  onPressed: () => setState(() {
+                    _origin = MorphOrigin.capture(chip);
+                    _who = name;
+                  }),
+                  child: Text(name),
+                ),
+              ),
+          ],
+        ),
+        Expanded(
+          child: MorphFrom(
+            token: _who,
+            origin: _origin,
+            child: _Logger(who: _who),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Logger extends StatefulWidget {
+  const _Logger({required this.who});
+
+  final String who;
+
+  @override
+  State<_Logger> createState() => _LoggerState();
+}
+
+class _LoggerState extends State<_Logger> {
+  int _sets = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text("Showing ${widget.who}"),
+        Text("Sets $_sets"),
+        TextButton(
+          onPressed: () => setState(() => _sets++),
+          child: const Text("Log set"),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetOpener extends StatelessWidget {
+  const _SheetOpener();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Builder(
+        builder: (card) => TextButton(
+          onPressed: () => showMorphSheet(
+            context: card,
+            builder: (ctx) => Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text("Session detail"),
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text("Close sheet"),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          child: const SizedBox(
+            width: 160,
+            height: 48,
+            child: Center(child: Text("10:00 session")),
+          ),
+        ),
       ),
     );
   }

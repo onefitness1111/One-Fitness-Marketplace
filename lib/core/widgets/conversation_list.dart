@@ -95,7 +95,7 @@ class ConversationList extends StatelessWidget {
                   itemBuilder: (context, i) {
                     final c = conversations[i];
                     return TapHighlight(
-                      onTap: () => onOpen(c.id),
+                      onTapFrom: (row) => armMorph(row, () => onOpen(c.id)),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                         child: Row(
@@ -168,9 +168,10 @@ class ConversationList extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              BtnGold(
+              Builder(
+                builder: (button) => BtnGold(
                 full: true,
-                onPressed: onNewChat,
+                onPressed: () => armMorph(button, onNewChat),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
@@ -180,13 +181,16 @@ class ConversationList extends StatelessWidget {
                     Text(newChatLabel),
                   ],
                 ),
+                ),
               ),
               if (onNewBroadcast != null) ...[
                 const SizedBox(height: 8),
-                BtnGhost(
+                Builder(
+                  builder: (button) => BtnGhost(
                   full: true,
-                  onPressed: onNewBroadcast,
+                  onPressed: () => armMorph(button, onNewBroadcast!),
                   child: const Text("New broadcast"),
+                  ),
                 ),
               ],
             ],

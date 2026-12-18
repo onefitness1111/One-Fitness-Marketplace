@@ -40,11 +40,9 @@ Future<void> showCreateSessionSheet(
   /// schedule's Advanced settings for a specific location.
   String? initialLocationName,
 }) {
-  return showModalBottomSheet(
+  return showMorphSheet(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: _CreateSessionBody(initialDate: initialDate, initialLocationName: initialLocationName),

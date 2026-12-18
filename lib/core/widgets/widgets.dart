@@ -10,6 +10,7 @@ export "animated_screen_switcher.dart";
 export "../motion/morph_detail.dart";
 export "../motion/morph_origin.dart";
 export "../motion/morph_page_route.dart";
+export "../motion/morph_sheet.dart";
 export "../motion/origin_drawer.dart";
 export "../motion/origin_menu.dart";
 export "animated_tab_icon.dart";

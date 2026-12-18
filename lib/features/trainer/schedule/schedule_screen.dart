@@ -113,26 +113,30 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               // yet). Book = put a specific client into a session.
               if (isOwner) ...[
                 Expanded(
-                  child: BtnGhost(
+                  child: Builder(
+                    builder: (button) => BtnGhost(
                     full: true,
-                    onPressed: () => showCreateSessionSheet(context, ref, initialDate: _selectedDate ?? isoToday()),
+                    onPressed: () => showCreateSessionSheet(button, ref, initialDate: _selectedDate ?? isoToday()),
                     child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [Icon(LucideIcons.plus, size: 15), SizedBox(width: 6), Text("Create session")],
+                    ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
               ],
               Expanded(
-                child: BtnGold(
+                child: Builder(
+                  builder: (button) => BtnGold(
                   full: true,
-                  onPressed: () => showAddManualBookingSheet(context, ref, initialDate: _selectedDate ?? isoToday()),
+                  onPressed: () => showAddManualBookingSheet(button, ref, initialDate: _selectedDate ?? isoToday()),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [Icon(LucideIcons.plus, size: 15, color: AppColors.onGold), SizedBox(width: 6), Text("Book session")],
+                  ),
                   ),
                 ),
               ),
@@ -161,8 +165,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                         if (isOwner) ...[
                           const SizedBox(height: 14),
                           _AdvancedSettings(
-                            onCreateAtLocation: (location) => showCreateSessionSheet(
-                              context,
+                            onCreateAtLocation: (button, location) => showCreateSessionSheet(
+                              button,
                               ref,
                               initialDate: _selectedDate ?? isoToday(),
                               initialLocationName: location,
@@ -257,7 +261,7 @@ class _AdvancedSettings extends ConsumerStatefulWidget {
   const _AdvancedSettings({required this.onCreateAtLocation});
 
   /// Opens Create session with this location pre-picked.
-  final ValueChanged<String?> onCreateAtLocation;
+  final void Function(BuildContext button, String? location) onCreateAtLocation;
 
   @override
   ConsumerState<_AdvancedSettings> createState() => _AdvancedSettingsState();
@@ -332,10 +336,12 @@ class _AdvancedSettingsState extends ConsumerState<_AdvancedSettings> {
                   child: Text(current!.hint, style: TextStyle(fontSize: 11, color: AppColors.mute)),
                 ),
               const SizedBox(height: 10),
-              BtnGhost(
+              Builder(
+                builder: (button) => BtnGhost(
                 full: true,
-                onPressed: () => widget.onCreateAtLocation(selected),
+                onPressed: () => widget.onCreateAtLocation(button, selected),
                 child: Text("Create session at ${selected ?? "this location"}", style: const TextStyle(fontSize: 12)),
+                ),
               ),
               const SizedBox(height: 12),
               Text("CLASS SIZE", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),

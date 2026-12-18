@@ -27,50 +27,52 @@ class MorphingClip extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = background ?? AppColors.bg;
     final progress = t.clamp(0.0, 1.0);
-    if (progress >= 0.999) {
-      return ColoredBox(color: bg, child: child);
-    }
-    final size = MediaQuery.sizeOf(context);
-    final full = Offset.zero & size;
-    final from = origin.toLocal(context);
-    final rect = Rect.lerp(from, full, progress)!;
-    final radius = BorderRadius.lerp(
-      origin.radius,
-      BorderRadius.zero,
-      progress,
-    )!;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned.fill(
-          child: AbsorbPointer(
-            absorbing: progress < 0.999,
-            child: ColoredBox(
-              color: Colors.black.withValues(alpha: 0.28 * progress),
-            ),
-          ),
-        ),
-        Positioned(
-          left: rect.left,
-          top: rect.top,
-          width: rect.width.clamp(0.0, size.width),
-          height: rect.height.clamp(0.0, size.height),
-          child: ClipRRect(
-            borderRadius: radius,
-            child: ColoredBox(
-              color: bg,
-              child: OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: size.width,
-                maxWidth: size.width,
-                minHeight: size.height,
-                maxHeight: size.height,
-                child: child,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.hasBoundedWidth && constraints.hasBoundedHeight
+            ? Size(constraints.maxWidth, constraints.maxHeight)
+            : MediaQuery.sizeOf(context);
+        final full = Offset.zero & size;
+        final from = origin.toLocal(context);
+        final rect = Rect.lerp(from, full, progress)!;
+        final radius = BorderRadius.lerp(origin.radius, BorderRadius.zero, progress)!;
+        // The child stays in this same slot at every t, including when the
+        // morph finishes. Swapping wrappers would rebuild a workout logger
+        // and drop the sets just entered.
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: AbsorbPointer(
+                absorbing: progress < 0.999,
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.28 * progress),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+            Positioned(
+              left: rect.left,
+              top: rect.top,
+              width: rect.width.clamp(0.0, size.width),
+              height: rect.height.clamp(0.0, size.height),
+              child: ClipRRect(
+                borderRadius: radius,
+                child: ColoredBox(
+                  color: bg,
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: size.width,
+                    maxWidth: size.width,
+                    minHeight: size.height,
+                    maxHeight: size.height,
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

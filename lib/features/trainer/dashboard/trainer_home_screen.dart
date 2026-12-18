@@ -124,6 +124,13 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
   /// Which held session is on screen. Null means the dashboard itself.
   int? _activeHeld;
 
+  /// Rectangle of the Start Session button or session card that opened the
+  /// live screen, so leaving shrinks back into it.
+  MorphOrigin? _sessionOrigin;
+
+  /// Rectangle of the client chip that the workout view should grow from.
+  MorphOrigin? _focusOrigin;
+
   Future<void> _loadFeeNotes() async {
     // Widget tests mount this screen with no Supabase client. The real shell
     // only appears after startup has initialized it.
@@ -472,6 +479,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     }
     final slots = byTime.keys.toList()..sort();
 
+    Widget? liveSession;
     if (_activeHeld != null && _held.isNotEmpty) {
       final activeIndex = _activeHeld!.clamp(0, _held.length - 1);
       final authorName = isOwner ? kMarketplaceName : (me.isNotEmpty ? me.first.displayTitle : "Coach");
@@ -602,7 +610,8 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
               ...loggable.map((b) {
                 final attendee = resolveAttendee(b.clientId, roster, trainers);
                 return AppCard(
-                  onTap: () {
+                  onTapFrom: (card) {
+                    _focusOrigin = MorphOrigin.capture(card);
                     LiveLogStore.instance.rememberPlace(clientId: b.clientId, slot: slot);
                     setState(() => held.clientId = b.clientId);
                   },
@@ -687,9 +696,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                       final person = resolveAttendee(b.clientId, roster, trainers);
                       final active = b.clientId == activeClientId;
                       return TapHighlight(
-                        onTap: active
+                        onTapFrom: active
                             ? null
-                            : () {
+                            : (chip) {
+                                _focusOrigin = MorphOrigin.capture(chip, radius: BorderRadius.circular(10));
                                 LiveLogStore.instance.rememberPlace(clientId: b.clientId, slot: slot);
                                 setState(() => held.clientId = b.clientId);
                               },
@@ -726,7 +736,10 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 ),
               ),
             Expanded(
-              child: record == null
+              child: MorphFrom(
+                token: activeClientId,
+                origin: _focusOrigin,
+                child: record == null
                   ? const Padding(
                       padding: EdgeInsets.all(18),
                       child: HintBox(
@@ -788,6 +801,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                         ],
                       );
                     }(),
+                ),
             ),
           ],
         );
@@ -826,11 +840,17 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 child: _LiveSessionSwitcher(
                   runs: activeLive,
                   activeId: activeHeld.run?.id ?? (activeMatch.isEmpty ? null : activeMatch.first.id),
-                  onSelect: openLive,
+                  onSelect: (run, origin) {
+                    _focusOrigin = origin;
+                    openLive(run);
+                  },
                 ),
               ),
             Expanded(
-              child: IndexedStack(
+              child: MorphFrom(
+                token: activeHeld.logSessionId,
+                origin: _focusOrigin,
+                child: IndexedStack(
                 index: activeIndex,
                 sizing: StackFit.expand,
                 children: [
@@ -841,15 +861,17 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                     ),
                 ],
               ),
+                ),
             ),
           ],
         ),
       );
-      if (!kBeepYourCoachEnabled) return sessionStack;
-      return CoachBeepAlerts(
-        trainerId: trainerAuth ?? "",
-        child: sessionStack,
-      );
+      liveSession = !kBeepYourCoachEnabled
+          ? sessionStack
+          : CoachBeepAlerts(
+              trainerId: trainerAuth ?? "",
+              child: sessionStack,
+            );
     }
 
     void goMode(String mode) => ref.read(trainerModeProvider.notifier).go(mode);
@@ -860,7 +882,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
     Widget stag(Widget child) => child;
 
     final wide = portalIsWide(context);
-    return SingleChildScrollView(
+    final dashboard = SingleChildScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.all(wide ? 28 : 18),
       child: Column(
@@ -1119,8 +1141,15 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                             ),
                           ),
                         ),
-                        ElevatedButton(
-                          onPressed: mayStart ? gateLoginTap(() => _beginRun(slot, group)) : null,
+                        Builder(
+                          builder: (button) => ElevatedButton(
+                          onPressed: mayStart
+                              ? gateLoginTap(() {
+                                  _sessionOrigin = MorphOrigin.capture(button, radius: BorderRadius.circular(7));
+                                  _focusOrigin = null;
+                                  _beginRun(slot, group);
+                                })
+                              : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.gold,
                             disabledBackgroundColor: AppColors.gold.withValues(alpha: 0.35),
@@ -1142,6 +1171,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                               fontWeight: FontWeight.w800,
                             ),
                           ),
+                        ),
                         ),
                       ],
                     ),
@@ -1182,6 +1212,13 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                       );
                       final afterStart = coachAfterStartLocked(isOwner: isOwner, booking: b);
                       return AppCard(
+                        onTapFrom: mayStart
+                            ? (card) {
+                                _sessionOrigin = MorphOrigin.capture(card, radius: AppCard.radius);
+                                _focusOrigin = null;
+                                _beginRun(slot, group);
+                              }
+                            : null,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1439,6 +1476,12 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
         ],
       ),
     );
+    if (liveSession == null) return dashboard;
+    return MorphDetailSwitch(
+      origin: _sessionOrigin,
+      detail: liveSession,
+      child: dashboard,
+    );
   }
 }
 
@@ -1523,7 +1566,7 @@ class _LiveSessionSwitcher extends StatelessWidget {
 
   final List<LiveSession> runs;
   final String? activeId;
-  final ValueChanged<LiveSession> onSelect;
+  final void Function(LiveSession run, MorphOrigin? origin) onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -1553,7 +1596,9 @@ class _LiveSessionSwitcher extends StatelessWidget {
                 final run = runs[index];
                 final on = run.id == activeId;
                 return TapHighlight(
-                  onTap: on ? null : () => onSelect(run),
+                  onTapFrom: on
+                      ? null
+                      : (chip) => onSelect(run, MorphOrigin.capture(chip, radius: BorderRadius.circular(8))),
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     alignment: Alignment.center,

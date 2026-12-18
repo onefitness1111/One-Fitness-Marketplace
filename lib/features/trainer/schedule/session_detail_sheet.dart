@@ -37,11 +37,9 @@ Future<void> showSessionDetailSheet(
   required int slot,
   required void Function(String clientId) onOpenClient,
 }) {
-  return showModalBottomSheet(
+  return showMorphSheet(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: _SessionDetailBody(trainerId: trainerId, date: date, slot: slot, onOpenClient: onOpenClient),
@@ -415,8 +413,8 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
     final isPast = widget.date.compareTo(isoToday()) < 0;
 
     if (_adding) {
-      // This whole sheet is a real showModalBottomSheet — a genuine
-      // Navigator route the shell's own back handling (LocalBackScope)
+      // This whole sheet is a real modal route the shell's own back
+      // handling (LocalBackScope)
       // can't see. Without this PopScope, hardware back / an OS edge-swipe
       // while "Add a client" is open would dismiss the ENTIRE sheet
       // instead of just backing out of this one sub-view.
@@ -496,11 +494,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: TapHighlight(
-                          onTap: client != null
-                              ? () {
-                                  Navigator.of(context).pop();
-                                  widget.onOpenClient(client.id);
-                                }
+                          onTapFrom: client != null
+                              ? (row) => armMorph(row, () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenClient(client.id);
+                                  })
                               : null,
                           child: Text(client?.name ?? "Removed client", style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                         ),
