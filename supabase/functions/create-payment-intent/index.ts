@@ -30,6 +30,7 @@ import { discountCents as couponDiscountCents, firstChargePlanCents, firstCharge
 import { customPriceMetadata } from "../_shared/membershipPrice.mjs";
 import { stripeCouponDuration } from "../_shared/couponDuration.mjs";
 import { purchaseCredit } from "../_shared/accountCredit.mjs";
+import { isMonthlyPlan, planRenewalDay } from "../_shared/planPaymentType.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -125,7 +126,10 @@ serve(async (req) => {
     });
 
     const kind = plan.kind || "membership";
-    const isSubscription = (plan.paymentType || (kind === "package" ? "one-time" : "subscription")) === "subscription";
+    // Monthly programs use the same subscription path as memberships:
+    // billed on the 21st, prorated first charge, subscription id stored on
+    // the program enrollment rather than the membership slot.
+    const isSubscription = isMonthlyPlan(plan);
     const isPackage = kind === "package";
     const stripeMethodTypes = ["card", "us_bank_account"];
     const allowedMethods = { card: true, ach: true, applePay: isPackage };
@@ -339,8 +343,7 @@ serve(async (req) => {
     let amountCents = 0;
 
     if (isSubscription) {
-      const planRenewalDay = Number(plan.renewalDay) >= 1 && Number(plan.renewalDay) <= 28 ? Number(plan.renewalDay) : null;
-      const anchorDay = clientRow?.billing_anchor_day || planRenewalDay || paymentSettings.defaultBillingAnchorDay || null;
+      const anchorDay = clientRow?.billing_anchor_day || planRenewalDay(plan) || paymentSettings.defaultBillingAnchorDay || null;
       const monthly = (plan.billingIntervalMonths || 1) === 1;
       const schedule = anchorDay ? membershipFirstCharge(new Date(), priceCents, anchorDay) : null;
       const prorate = !!(schedule && monthly);

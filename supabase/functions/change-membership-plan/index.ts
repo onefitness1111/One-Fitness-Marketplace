@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { swapMembershipEnrollment } from "../_shared/planEnrollments.ts";
 import { ensureProduct } from "../_shared/stripeProduct.ts";
 import { assertPlanPurchasable } from "../_shared/planVisibility.mjs";
+import { isProgramKind, planPaymentType } from "../_shared/planPaymentType.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -44,7 +45,10 @@ serve(async (req) => {
     assertPlanPurchasable(newPlan);
     const newPriceCents = newPlan.priceCents || 0;
     if (newPriceCents <= 0) throw new Error("Switching to a free plan isn't a plan change — cancel your current plan from Membership Hub instead, then select the free plan.");
-    const isNewSub = (newPlan.paymentType || (newPlan.kind === "package" ? "one-time" : "subscription")) === "subscription";
+    if (isProgramKind(newPlan.kind)) {
+      throw new Error("A program is bought alongside your membership, not as a switch. Add it from Access Hub.");
+    }
+    const isNewSub = planPaymentType(newPlan) === "subscription";
     if (!isNewSub) throw new Error("Switching to a one-time package isn't a plan change — cancel your current plan first, then purchase the package separately.");
 
     const { data: clientRow, error: clientErr } = await admin.from("clients")

@@ -27,6 +27,21 @@ test("cancelling the other membership leaves the primary", () => {
   assert.equal(cancelled.plans[1].status, "cancelled");
 });
 
+test("cancelling a monthly program leaves the training membership", () => {
+  const plans = [
+    { planId: "train", status: "active", startDate: "2026-06-01", entryId: "train-1", primary: true, subscriptionId: "sub_training" },
+    { planId: "plan-1792211634051203", status: "active", startDate: "2026-12-10", entryId: "nutri-1", subscriptionId: "sub_nutrition" },
+  ];
+  const cancelled = cancelOneMembership(plans, "nutri-1", { cancelsAt: "2026-12-21" });
+  assert.equal(cancelled.plans[0].status, "active");
+  assert.equal(cancelled.plans[0].primary, true);
+  assert.equal(cancelled.plans[0].subscriptionId, "sub_training");
+  assert.equal(cancelled.plans[1].status, "active");
+  assert.equal(cancelled.plans[1].cancelsAt, "2026-12-21");
+  assert.equal(cancelled.plans[1].subscriptionId, "sub_nutrition");
+  assert.equal(cancelled.cleared, false);
+});
+
 test("an older entry without an id can still be cancelled on its own", () => {
   const plans = [
     { planId: "pkg", status: "active", startDate: "2026-12-10" },

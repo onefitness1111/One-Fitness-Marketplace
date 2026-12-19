@@ -124,8 +124,8 @@ class MembershipPlan {
   final int? termMonths;
   final List<String> allowedTypes;
 
-  /// Cents — "/mo" for membership plans, a flat one-time price for
-  /// package/program plans. Drives Reports' revenue/payroll math.
+  /// Cents — "/mo" for monthly memberships and monthly programs, a flat
+  /// one-time price for packages. Drives Reports' revenue/payroll math.
   final int priceCents;
 
   /// Active, ghost, or archived. The archived flag below follows this.
@@ -289,12 +289,33 @@ class MembershipPlan {
 
 /// Mirrors membershipPlans.js `planPaymentType`, extended for programs.
 ///
-/// Programs are always one-time, even if a plan row says otherwise: the
-/// subscription slot on a client (`stripe_subscription_id`) belongs to their
-/// membership, and cancel/change/freeze all operate on it. A recurring
-/// program would either have to steal that slot — taking the membership's
-/// billing controls with it — or bill forever with nothing in the app able to
-/// stop it. Kept in sync with create-checkout-session, which enforces the
-/// same rule server-side where the real charge is made.
-String effectivePaymentType(MembershipPlan p) =>
-    isProgramKind(p.kind) ? "one-time" : (p.paymentType ?? (p.kind == PlanKind.package ? "one-time" : "subscription"));
+/// A program keeps `kind: "program"` so buying it never overwrites the
+/// client's training membership slot. Monthly programs still bill as
+/// subscriptions: each one stores its own Stripe subscription on that
+/// program's enrollment, and cancel operates on that enrollment alone.
+/// An explicit `paymentType` of `"one-time"` keeps a program one-time.
+/// Packages stay one-time unless the row says otherwise.
+String effectivePaymentType(MembershipPlan p) {
+  final explicit = p.paymentType;
+  if (explicit == "subscription" || explicit == "one-time") return explicit!;
+  if (p.kind == PlanKind.package) return "one-time";
+  return "subscription";
+}
+
+/// True when this plan renews monthly rather than charging once.
+bool isMonthlyPlan(MembershipPlan p) => effectivePaymentType(p) == "subscription";
+
+/// Catalogue price, with `/mo` on monthly memberships and monthly programs.
+String planPriceLabel(MembershipPlan plan, int cents) =>
+    cents > 0 ? "\$${(cents / 100).toStringAsFixed(2)}${isMonthlyPlan(plan) ? "/mo" : ""}" : "Free";
+
+/// Billing day shown for a monthly plan. The plan's own day wins; otherwise
+/// the gym's default (the 21st) so a program row that has not been updated
+/// yet still reads as renewing with the rest of the monthly plans.
+int monthlyRenewalDay(MembershipPlan plan, {int? platformDay}) {
+  final planDay = plan.renewalDay;
+  if (planDay != null && planDay >= 1 && planDay <= 28) return planDay;
+  final fallback = platformDay;
+  if (fallback != null && fallback >= 1 && fallback <= 28) return fallback;
+  return 21;
+}

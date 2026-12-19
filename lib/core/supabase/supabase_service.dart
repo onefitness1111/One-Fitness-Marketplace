@@ -6609,6 +6609,7 @@ class SupabaseService {
     "priceCents": p.priceCents,
     "status": p.status.name,
     "archived": p.archived,
+    "paymentType": p.paymentType,
     "feeItemProductId": p.feeItemProductId,
     "category": p.category,
     "sortOrder": p.sortOrder,

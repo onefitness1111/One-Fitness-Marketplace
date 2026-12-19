@@ -728,6 +728,8 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
     // package bought alongside it. `plan` above is just the slot.
     final held = heldAccessPlans(info, plans);
     final heldIds = held.map((p) => p.id).toSet();
+    final programs = heldPrograms(info, plans);
+    final platformBillingDay = ref.watch(platformSettingsProvider).defaultBillingAnchorDay;
     // "Change Access" is about swapping the plan that grants gym access, so
     // it lists memberships and packages only. Programs are bought alongside
     // access rather than instead of it — they live in the Membership Hub
@@ -898,8 +900,9 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     _CatalogCard(
                       plan: p,
                       displayCents: _agreed(info, p).cents,
+                      billingDay: monthlyRenewalDay(p, platformDay: platformBillingDay),
                       isCurrent: current != null && p.id == current.id,
-                      held: heldIds.contains(p.id) || info.plans.any((e) => e.planId == p.id && e.status == "active"),
+                      held: heldIds.contains(p.id) || programs.any((heldProgram) => heldProgram.plan.id == p.id) || info.plans.any((e) => e.planId == p.id && e.status == "active"),
                       bankNotice: planBankPaymentProcessing(info.plans, p.id) ? clientProcessingPurchaseNotice(p.name) : null,
                       busy: _busyPlanId != null,
                       // A client can hold several plans at once, so anything
@@ -1132,7 +1135,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                   PlanDetailRow(label: "Plan", value: plan.name),
                   ClientMembershipPriceRows(
                     price: _agreed(info, plan),
-                    perMonth: plan.kind == PlanKind.membership,
+                    perMonth: isMonthlyPlan(plan),
                     nextChargeOn: cancelPending
                         ? null
                         : (cashDue != null && cashDue.isNotEmpty
@@ -1145,9 +1148,9 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     PlanDetailRow(label: "Category", value: plan.category!),
                   if ((plan.startDate ?? "").isNotEmpty)
                     PlanDetailRow(label: "Starts", value: plan.startDate!),
-                  if (plan.renewalDay != null)
-                    PlanDetailRow(label: "Renews", value: "${_ordinalDay(plan.renewalDay!)} of every month"),
-                  PlanDetailRow(label: "Type", value: plan.kind == PlanKind.membership ? "Membership" : (plan.kind == PlanKind.package ? "Package" : "Program")),
+                  if (isMonthlyPlan(plan))
+                    PlanDetailRow(label: "Renews", value: "${_ordinalDay(monthlyRenewalDay(plan, platformDay: platformBillingDay))} of every month"),
+                  PlanDetailRow(label: "Type", value: plan.kind == PlanKind.membership ? "Membership" : (plan.kind == PlanKind.package ? "Package" : planKindLabel(plan.kind))),
                   if (plan.maxSessions != null && plan.maxSessions! > 0)
                     PlanDetailRow(
                       label: "Sessions",
@@ -1155,7 +1158,15 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     ),
                   if (plan.allowedTypes.isNotEmpty)
                     PlanDetailRow(label: "Covers", value: coversLabel(plan)),
-                  if (plan.termMonths != null && cashEntry == null) PlanDetailRow(label: "Term", value: "${plan.termMonths} months, auto-renews"),
+                  if (plan.termMonths != null && cashEntry == null && !isMonthlyPlan(plan)) PlanDetailRow(label: "Term", value: "${plan.termMonths} months, auto-renews"),
+                  if (isMonthlyPlan(plan) && plan.priceCents > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        "Renews on the ${_ordinalDay(monthlyRenewalDay(plan, platformDay: platformBillingDay))} of each month. The first charge is prorated to that day, then the full monthly price.",
+                        style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.45),
+                      ),
+                    ),
                   if ((plan.description ?? "").isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -1217,6 +1228,13 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               onToggle: () => setState(() => _othersOpen = !_othersOpen),
               onOpen: (membership) => setState(() => _openEntryKey = membership.key),
             ),
+            _HeldProgramsSection(
+              programs: programs,
+              busyPlanId: _heldBusyPlanId,
+              billingDay: platformBillingDay,
+              onCancel: (held) => _cancelHeld(held.plan, entryKey: held.key),
+              onKeep: (held) => _keepHeld(held.plan, entryKey: held.key),
+            ),
             if (!cancelPending) ...[
               SizedBox(
                 width: double.infinity,
@@ -1273,7 +1291,9 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               ),
               const HintBox(text: "No recurring membership right now — your packages above still work. Add a membership below whenever you like."),
             ] else if (plan == null)
-              const HintBox(text: "You don't have a membership yet. Choose a plan below to get started.")
+              HintBox(text: programs.isEmpty
+                  ? "You don't have a membership yet. Choose a plan below to get started."
+                  : "You don't have a training membership yet. Your programs are listed below.")
             else
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1285,6 +1305,14 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     child: const Text("Back", style: TextStyle(fontSize: 12, decoration: TextDecoration.underline)),
                   ),
                 ],
+              ),
+            if (plan == null)
+              _HeldProgramsSection(
+                programs: programs,
+                busyPlanId: _heldBusyPlanId,
+                billingDay: platformBillingDay,
+                onCancel: (held) => _cancelHeld(held.plan, entryKey: held.key),
+                onKeep: (held) => _keepHeld(held.plan, entryKey: held.key),
               ),
             if (buyable.isNotEmpty) ...[
               if (plan == null) ...[
@@ -1386,7 +1414,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                             children: [
                               Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
                               Text(
-                                _priceLabel(p, _agreed(info, p).cents),
+                                planPriceLabel(p, _agreed(info, p).cents),
                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
                               ),
                             ],
@@ -1694,9 +1722,105 @@ class _CategoryTiles extends StatelessWidget {
   }
 }
 
-/// One row of the "All Access Options" catalogue. A program has no
-/// self-serve purchase path, so it's shown for information with a pointer to
-/// the coach rather than a button that would go nowhere.
+/// Programs the client currently holds, each with its own Cancel action.
+class _HeldProgramsSection extends StatelessWidget {
+  const _HeldProgramsSection({
+    required this.programs,
+    required this.onCancel,
+    required this.onKeep,
+    this.busyPlanId,
+    this.billingDay,
+  });
+
+  final List<HeldProgram> programs;
+  final String? busyPlanId;
+  final int? billingDay;
+  final ValueChanged<HeldProgram> onCancel;
+  final ValueChanged<HeldProgram> onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    if (programs.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionLabel("Your programs"),
+          const SizedBox(height: 8),
+          for (final held in programs) ...[
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(held.plan.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                      Text(
+                        planPriceLabel(held.plan, held.entry.priceCents ?? held.plan.priceCents),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      planKindLabel(held.plan.kind),
+                      heldProgramStatusLine(held),
+                      if (isMonthlyPlan(held.plan))
+                        "Renews ${_ordinalDay(monthlyRenewalDay(held.plan, platformDay: billingDay))} monthly",
+                    ].join(" · "),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: held.entry.cancelsAt != null ? AppColors.gold : AppColors.mute,
+                      fontWeight: held.entry.cancelsAt != null ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  if (held.entry.cancelsAt != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      "You keep this program through ${membershipDateLabel(held.entry.cancelsAt!)}. It won't renew after that.",
+                      style: TextStyle(fontSize: 12, color: AppColors.gold, height: 1.4),
+                    ),
+                    TextButton(
+                      onPressed: busyPlanId != null ? null : () => onKeep(held),
+                      style: TextButton.styleFrom(foregroundColor: AppColors.gold, padding: EdgeInsets.zero),
+                      child: Text(
+                        busyPlanId == held.plan.id ? "Working…" : "Changed your mind? Keep this program",
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: busyPlanId != null ? null : () => onCancel(held),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: AppColors.goldDim),
+                          foregroundColor: AppColors.gold,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        child: Text(
+                          busyPlanId == held.plan.id ? "Working…" : "Cancel",
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One row of the "All Access Options" catalogue. Programs stay in this
+/// list and can be bought alongside a training membership.
 class _CatalogCard extends StatelessWidget {
   const _CatalogCard({
     required this.plan,
@@ -1705,6 +1829,7 @@ class _CatalogCard extends StatelessWidget {
     required this.busy,
     required this.onSelect,
     this.displayCents,
+    this.billingDay,
     this.addsToExisting = false,
     this.bankNotice,
   });
@@ -1713,6 +1838,9 @@ class _CatalogCard extends StatelessWidget {
 
   /// What this client pays, when they already hold the plan.
   final int? displayCents;
+
+  /// Billing day shown on a monthly program or membership.
+  final int? billingDay;
 
   /// The client already holds a plan — this one would be added alongside.
   final bool addsToExisting;
@@ -1744,7 +1872,7 @@ class _CatalogCard extends StatelessWidget {
               Expanded(child: Text(plan.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
               const SizedBox(width: 8),
               Text(
-                _priceLabel(plan, displayCents ?? plan.priceCents),
+                planPriceLabel(plan, displayCents ?? plan.priceCents),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
               ),
             ],
@@ -1757,7 +1885,7 @@ class _CatalogCard extends StatelessWidget {
                 "${plan.maxSessions} sessions ${plan.kind == PlanKind.membership ? "per month" : "total"}",
               if (plan.allowedTypes.isNotEmpty) "Covers ${coversLabel(plan)}",
               if ((plan.startDate ?? "").isNotEmpty) "Starts ${plan.startDate}",
-              if (plan.renewalDay != null) "Renews ${_ordinalDay(plan.renewalDay!)} monthly",
+              if (isMonthlyPlan(plan)) "Renews ${_ordinalDay(billingDay ?? monthlyRenewalDay(plan))} monthly",
             ].join(" · "),
             style: TextStyle(fontSize: 11, color: AppColors.mute),
           ),
@@ -1766,6 +1894,14 @@ class _CatalogCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 plan.description!,
+                style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
+              ),
+            ),
+          if (isMonthlyPlan(plan) && plan.priceCents > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                "Billed monthly. The first charge is prorated to the ${_ordinalDay(billingDay ?? monthlyRenewalDay(plan))}, then the full price renews that day.",
                 style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
               ),
             ),
@@ -1809,9 +1945,6 @@ class _CatalogCard extends StatelessWidget {
     );
   }
 }
-
-String _priceLabel(MembershipPlan plan, int cents) =>
-    cents > 0 ? "\$${(cents / 100).toStringAsFixed(2)}${plan.kind == PlanKind.membership ? '/mo' : ''}" : "Free";
 
 /// Price and next charge on the client's own membership screen.
 /// No "custom price" note here — that is only for the owner.

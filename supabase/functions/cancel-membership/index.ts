@@ -64,6 +64,8 @@ serve(async (req) => {
     // cancelling schedules that subscription to end at its paid-through date
     // (enrollment.cancelsAt), and stripe-webhook marks it cancelled when it
     // does. A plan with no subscription (free / coach-assigned) ends now.
+    // Monthly programs live here: they never occupy membership_plan_id, so
+    // cancelling one leaves the training membership and any other programs.
     if (planId && planId !== clientRow?.membership_plan_id) {
       const enrollments: any[] = Array.isArray(clientRow?.plans) ? clientRow!.plans : [];
       const located = (typeof entryId === "string" && entryId)

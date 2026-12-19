@@ -614,7 +614,7 @@ class _ManageMembershipsScreenState
                             ],
                           ),
                           Text(
-                            "${_kindLabel(p.kind)} · \$${(p.priceCents / 100).toStringAsFixed(2)}${p.kind == PlanKind.membership ? '/mo' : ''} · ${p.maxSessions ?? 0} sessions · $inUse member${inUse != 1 ? "s" : ""}${p.category != null && p.category!.isNotEmpty ? ' · ${p.category}' : ''}",
+                            "${_kindLabel(p.kind)} · ${planPriceLabel(p, p.priceCents)} · ${p.maxSessions ?? 0} sessions · $inUse member${inUse != 1 ? "s" : ""}${p.category != null && p.category!.isNotEmpty ? ' · ${p.category}' : ''}",
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.mute,
@@ -722,9 +722,6 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
   );
   late final _maxSessions = TextEditingController(
     text: "${widget.initial?.maxSessions ?? 0}",
-  );
-  late final _termMonths = TextEditingController(
-    text: "${widget.initial?.termMonths ?? 1}",
   );
   late final Set<String> _allowedTypes = {
     ...(widget.initial?.allowedTypes ?? []),
@@ -917,7 +914,6 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
     _endDate.dispose();
     _price.dispose();
     _maxSessions.dispose();
-    _termMonths.dispose();
     _newCategory.dispose();
     _guestFee.dispose();
     _rolloverMax.dispose();
@@ -1052,7 +1048,8 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
     _loadContract();
     final categories = ref.watch(packageCategoriesProvider);
     final isSub = _kind == PlanKind.membership;
-    final isProgram = _kind == PlanKind.program;
+    final isProgram = isProgramKind(_kind);
+    final isMonthly = isSub || isProgram;
     final activeProducts = widget.products.where((p) => !p.archived).toList();
 
     return SingleChildScrollView(
@@ -1085,7 +1082,7 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
           const SizedBox(height: 10),
           // A membership renews on a fixed day of the month for everyone on
           // it; a package or program instead has an optional start date.
-          if (isSub) ...[
+          if (isMonthly) ...[
             FieldLabeled(
               label: "Renewal day (optional)",
               child: Container(
@@ -1214,16 +1211,6 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
               ),
             ],
           ),
-          if (isProgram) ...[
-            const SizedBox(height: 10),
-            FieldLabeled(
-              label: "Term (months)",
-              child: AppField(
-                controller: _termMonths,
-                keyboardType: TextInputType.number,
-              ),
-            ),
-          ],
           if (!isProgram) ...[
             const SizedBox(height: 10),
             Text(
@@ -1585,12 +1572,10 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
                       description: _description.text.trim().isEmpty ? null : _description.text.trim(),
                       startDate: _startDate.text.trim().isEmpty ? null : _startDate.text.trim(),
                       endDate: _endDate.text.trim().isEmpty ? null : _endDate.text.trim(),
-                      renewalDay: isSub ? _renewalDay : null,
+                      renewalDay: isMonthly ? (_renewalDay ?? (isProgram ? 21 : null)) : null,
                       kind: _kind,
                       maxSessions: int.tryParse(_maxSessions.text.trim()) ?? 0,
-                      termMonths: isProgram
-                          ? (int.tryParse(_termMonths.text.trim()) ?? 1)
-                          : null,
+                      termMonths: null,
                       allowedTypes: _allowedTypes.toList(),
                       priceCents:
                           ((double.tryParse(_price.text.trim()) ?? 0) * 100)
@@ -1598,9 +1583,7 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
                       status: _status,
                       paymentType:
                           widget.initial?.paymentType ??
-                          (isProgram
-                              ? null
-                              : (isSub ? "subscription" : "one-time")),
+                          (isMonthly ? "subscription" : "one-time"),
                       feeItemProductId: isSub ? null : _feeItemProductId,
                       // A program has no category picker, but one the owner
                       // filed it under from the category list is kept.
