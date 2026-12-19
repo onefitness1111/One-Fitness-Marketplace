@@ -19,6 +19,7 @@ class TapHighlight extends StatefulWidget {
     this.onTap,
     this.onTapFrom,
     this.onLongPress,
+    this.onLongPressStart,
     this.borderRadius,
     this.shape = BoxShape.rectangle,
     this.behavior = HitTestBehavior.opaque,
@@ -33,6 +34,10 @@ class TapHighlight extends StatefulWidget {
   /// start from the control that was pressed.
   final void Function(BuildContext context)? onTapFrom;
   final VoidCallback? onLongPress;
+
+  /// Same hold as [onLongPress], with the press position so a menu can
+  /// open next to the finger.
+  final GestureLongPressStartCallback? onLongPressStart;
   final BorderRadius? borderRadius;
   final BoxShape shape;
   final HitTestBehavior behavior;
@@ -43,7 +48,11 @@ class TapHighlight extends StatefulWidget {
   /// A light tap through the phone's haptic engine. Used for buttons.
   final bool haptic;
 
-  bool get _enabled => onTap != null || onTapFrom != null || onLongPress != null;
+  bool get _enabled =>
+      onTap != null ||
+      onTapFrom != null ||
+      onLongPress != null ||
+      onLongPressStart != null;
 
   @override
   State<TapHighlight> createState() => _TapHighlightState();
@@ -76,6 +85,7 @@ class _TapHighlightState extends State<TapHighlight> {
                 widget.onTap?.call();
               },
         onLongPress: widget.onLongPress,
+        onLongPressStart: widget.onLongPressStart,
         behavior: widget.behavior,
         child: AnimatedScale(
           scale: enabled && _pressed && !reduceMotionOf(context) ? 0.97 : 1,

@@ -3,7 +3,6 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/chat_channels.dart";
 import "../../../core/widgets/message_reactions.dart";
-import "../../../core/widgets/tap_highlight.dart";
 import "../../../data/models/comm_message.dart";
 
 String _timeOnly(DateTime d) {
@@ -39,13 +38,14 @@ class CoachMessageBubble extends StatelessWidget {
         children: [
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-            child: TapHighlight(
+            child: ChatMessageHoldTarget(
+              copyText: message.text,
               onTap: onReact == null ? null : () => onReact!("heart"),
-              onLongPress: () async {
-                final action = await showMessageActions(context, canReport: false);
-                if (!context.mounted || action == null) return;
+              canReact: onReact != null,
+              onAction: (action) {
                 if (action == "heart" || action == "thumb") onReact?.call(action);
               },
+              borderRadius: radius,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
                 decoration: BoxDecoration(

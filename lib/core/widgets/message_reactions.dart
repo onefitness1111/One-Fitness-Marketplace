@@ -1,37 +1,25 @@
 import "package:flutter/material.dart";
 
 import "../../data/models/comm_message.dart";
-import "../theme/app_colors.dart";
+import "chat_message_menu.dart";
 
-/// Tap picks a heart. Long-press opens heart, thumbs-up, and report.
+export "chat_message_menu.dart";
+
+/// Tap picks a heart. Long-press opens a compact menu with Copy, and with
+/// heart, thumbs-up, and report when those actions apply.
 Future<String?> showMessageActions(
   BuildContext context, {
   required bool canReport,
+  bool canReact = true,
+  String? copyText,
+  Offset? pressPosition,
 }) {
-  return showModalBottomSheet<String>(
-    context: context,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-    builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            title: const Text("❤️  Heart"),
-            onTap: () => Navigator.of(ctx).pop("heart"),
-          ),
-          ListTile(
-            title: const Text("👍  Thumbs up"),
-            onTap: () => Navigator.of(ctx).pop("thumb"),
-          ),
-          if (canReport)
-            ListTile(
-              title: const Text("Report"),
-              onTap: () => Navigator.of(ctx).pop("report"),
-            ),
-        ],
-      ),
-    ),
+  return openChatMessageMenu(
+    context,
+    copyText: copyText,
+    canReact: canReact,
+    canReport: canReport,
+    pressPosition: pressPosition,
   );
 }
 

@@ -306,14 +306,17 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                   for (final m in msgs)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: AppCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_staffName(m["sender_id"] as String?), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gold)),
-                            const SizedBox(height: 3),
-                            Text(m["body"] as String? ?? "", style: const TextStyle(fontSize: 14)),
-                          ],
+                      child: ChatMessageHoldTarget(
+                        copyText: m["body"] as String? ?? "",
+                        child: AppCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_staffName(m["sender_id"] as String?), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gold)),
+                              const SizedBox(height: 3),
+                              Text(m["body"] as String? ?? "", style: const TextStyle(fontSize: 14)),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -1,3 +1,4 @@
+import "../../../core/widgets/chat_message_menu.dart";
 import "../../../core/widgets/tap_highlight.dart";
 
 import "dart:async";
@@ -515,27 +516,36 @@ class _SquadBubble extends StatelessWidget {
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width * 0.78,
               ),
-              child: Container(
-                padding: EdgeInsets.all(isShare ? 10 : 0).add(
-                  isShare
-                      ? EdgeInsets.zero
-                      : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+              child: ChatMessageHoldTarget(
+                copyText: squadChatCopyText(
+                  type: message.type,
+                  text: message.text,
+                  shareKind: message.shareKind,
+                  payload: message.payload,
                 ),
-                decoration: BoxDecoration(
-                  color: isMine ? AppColors.gold : AppColors.card,
-                  border: isMine ? null : Border.all(color: AppColors.line),
-                  borderRadius: radius,
-                ),
-                child: isShare
-                    ? _SharedProgressCard(message: message, isMine: isMine)
-                    : Text(
-                        message.text ?? "",
-                        style: TextStyle(
-                          color: isMine ? AppColors.onGold : AppColors.txt,
-                          fontSize: 14,
-                          height: 1.35,
+                borderRadius: radius,
+                child: Container(
+                  padding: EdgeInsets.all(isShare ? 10 : 0).add(
+                    isShare
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                  ),
+                  decoration: BoxDecoration(
+                    color: isMine ? AppColors.gold : AppColors.card,
+                    border: isMine ? null : Border.all(color: AppColors.line),
+                    borderRadius: radius,
+                  ),
+                  child: isShare
+                      ? _SharedProgressCard(message: message, isMine: isMine)
+                      : Text(
+                          message.text ?? "",
+                          style: TextStyle(
+                            color: isMine ? AppColors.onGold : AppColors.txt,
+                            fontSize: 14,
+                            height: 1.35,
+                          ),
                         ),
-                      ),
+                ),
               ),
             ),
           ),
