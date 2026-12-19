@@ -172,8 +172,10 @@ class TrainerShell extends ConsumerStatefulWidget {
 
 class _TrainerShellState extends ConsumerState<TrainerShell> {
   OverlayEntry? _homeTourEntry;
+  OverlayEntry? _wideMenuTourEntry;
   bool _homeTourArmed = true;
   bool _homeTourChecking = false;
+  bool _wideMenuTourChecking = false;
 
   // Closes the drawer directly (bypassing Navigator.pop) so it doesn't get
   // swallowed by the PopScope below, which intercepts pop attempts whenever
@@ -228,6 +230,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
     final armed = NotificationHandoff.role;
     if (armed == "coach" || armed == "owner") NotificationHandoff.unarm();
     _homeTourEntry?.remove();
+    _wideMenuTourEntry?.remove();
     super.dispose();
   }
 
@@ -244,12 +247,21 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
 
   void _syncHomeTour(String mode, bool isOwner, String? staffId) {
     if (LoginPrompts.armed || LoginPrompts.holding) return;
-    if (staffId == null || !_homeTourArmed || _homeTourChecking || mode != "dashboard" || _homeTourEntry != null) {
+    if (staffId == null || mode != "dashboard") {
       if (mode != "dashboard" && _homeTourEntry != null) {
         _homeTourArmed = false;
         _homeTourEntry!.remove();
         _homeTourEntry = null;
       }
+      if (mode != "dashboard" && _wideMenuTourEntry != null) {
+        _wideMenuTourEntry!.remove();
+        _wideMenuTourEntry = null;
+      }
+      return;
+    }
+    if (_homeTourEntry != null || _homeTourChecking) return;
+    if (!_homeTourArmed) {
+      if (portalIsWide(context)) unawaited(_syncWideMenuTour(isOwner, staffId));
       return;
     }
     _homeTourChecking = true;
@@ -259,6 +271,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
       if (!mounted || !_homeTourArmed || _homeTourEntry != null) return;
       if (already) {
         _homeTourArmed = false;
+        if (portalIsWide(context)) unawaited(_syncWideMenuTour(isOwner, staffId));
         return;
       }
       if (ref.read(trainerModeProvider) != "dashboard") return;
@@ -278,7 +291,39 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
     _homeTourArmed = false;
     _homeTourEntry?.remove();
     _homeTourEntry = null;
-    StaffTour.markSeen(staffId, which);
+    unawaited(StaffTour.markSeen(staffId, which));
+    if (mounted && portalIsWide(context)) {
+      _syncWideMenuTour(ref.read(trainerAuthProvider) == "owner", staffId);
+    }
+  }
+
+  Future<void> _syncWideMenuTour(bool isOwner, String staffId) async {
+    if (!mounted || _homeTourEntry != null || _wideMenuTourEntry != null || _wideMenuTourChecking) return;
+    if (ref.read(trainerModeProvider) != "dashboard") return;
+    _wideMenuTourChecking = true;
+    final which = isOwner ? "owner-menu" : "coach-menu";
+    final already = await StaffTour.seen(staffId, which);
+    _wideMenuTourChecking = false;
+    if (already) return;
+    if (!mounted || _wideMenuTourEntry != null || _homeTourEntry != null) return;
+    if (isOwner) ownerMenuTourOpenMore.value = true;
+    final entry = OverlayEntry(
+      builder: (ctx) => CoachmarkOverlay(
+        steps: isOwner ? kOwnerMenuTourSteps : kCoachMenuTourSteps,
+        keys: kStaffTourKeys,
+        initialKey: TourMemory.staffDrawerKey,
+        onPause: (key) => TourMemory.staffDrawerKey = key,
+        onDone: () {
+          TourMemory.staffDrawerKey = null;
+          ownerMenuTourOpenMore.value = false;
+          _wideMenuTourEntry?.remove();
+          _wideMenuTourEntry = null;
+          unawaited(StaffTour.markSeen(staffId, which));
+        },
+      ),
+    );
+    _wideMenuTourEntry = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
   }
 
   @override
@@ -344,6 +389,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
         body: PortalBody(
           wide: wide,
           sidebar: PortalSidebar(
+            itemKey: (id) => kStaffTourKeys["staff-nav-$id"] ?? kStaffTourKeys["staff-drawer-$id"],
             entries: [
               for (final entry in _trainerWideNav(isOwner: isOwner, canSeePay: canSeePay, bottom: bottomItems, newCoachCount: newCoachCount))
                 PortalNavEntry(
@@ -989,6 +1035,24 @@ class _OwnerMoreGroupState extends State<_OwnerMoreGroup> {
   bool _open = false;
 
   @override
+  void initState() {
+    super.initState();
+    _open = ownerMenuTourOpenMore.value;
+    ownerMenuTourOpenMore.addListener(_onTourMore);
+  }
+
+  void _onTourMore() {
+    if (!mounted) return;
+    if (ownerMenuTourOpenMore.value && !_open) setState(() => _open = true);
+  }
+
+  @override
+  void dispose() {
+    ownerMenuTourOpenMore.removeListener(_onTourMore);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1046,7 +1110,12 @@ class _MenuTourHostState extends ConsumerState<_MenuTourHost> {
     if (!mounted || id == null) return;
     final which = widget.isOwner ? "owner-menu" : "coach-menu";
     if (await StaffTour.seen(id, which)) return;
-    if (!mounted) return;
+    if (!mounted || _entry != null) return;
+    if (widget.isOwner) {
+      ownerMenuTourOpenMore.value = true;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     final entry = OverlayEntry(
       builder: (ctx) => CoachmarkOverlay(
         steps: widget.isOwner ? kOwnerMenuTourSteps : kCoachMenuTourSteps,
@@ -1055,9 +1124,10 @@ class _MenuTourHostState extends ConsumerState<_MenuTourHost> {
         onPause: (key) => TourMemory.staffDrawerKey = key,
         onDone: () {
           TourMemory.staffDrawerKey = null;
+          ownerMenuTourOpenMore.value = false;
           _entry?.remove();
           _entry = null;
-          StaffTour.markSeen(id, which);
+          unawaited(StaffTour.markSeen(id, which));
         },
       ),
     );
@@ -1068,6 +1138,7 @@ class _MenuTourHostState extends ConsumerState<_MenuTourHost> {
   @override
   void dispose() {
     _entry?.remove();
+    if (widget.isOwner) ownerMenuTourOpenMore.value = false;
     super.dispose();
   }
 

@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "tap_highlight.dart";
 import "package:flutter/material.dart";
 import "../theme/app_colors.dart";
@@ -7,6 +9,27 @@ import "app_buttons.dart";
 /// The ring around a highlighted button. It always sits on the dark shade,
 /// in light mode and in dark mode, so the brand gray stays visible in both.
 const kCoachmarkRing = Color(0xFFD9D9D9);
+
+/// Visible rect of [key]'s widget in [ancestor] coordinates, including
+/// transforms such as the drawer scale and slide. Null when the target is
+/// missing, unmounted, or has no size.
+Rect? measureCoachmarkTarget(GlobalKey? key, {RenderBox? ancestor}) {
+  final ctx = key?.currentContext;
+  if (ctx == null) return null;
+  final box = ctx.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+  if (box.size.width < 1 || box.size.height < 1) return null;
+  final topLeft = box.localToGlobal(Offset.zero, ancestor: ancestor);
+  final bottomRight = box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: ancestor);
+  final rect = Rect.fromPoints(topLeft, bottomRight);
+  if (rect.width < 1 || rect.height < 1) return null;
+  return rect;
+}
+
+bool coachmarkTargetOnScreen(Rect rect, Size overlay) {
+  final bounds = Offset.zero & overlay;
+  return rect.overlaps(bounds.inflate(1));
+}
 
 /// A full-screen walkthrough that spotlights one real on-screen widget at a
 /// time and explains it. Tapping the shade moves ahead. Tapping the card
@@ -37,16 +60,19 @@ class CoachmarkOverlay extends StatefulWidget {
   State<CoachmarkOverlay> createState() => _CoachmarkOverlayState();
 }
 
-class _CoachmarkOverlayState extends State<CoachmarkOverlay> {
+class _CoachmarkOverlayState extends State<CoachmarkOverlay> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _i = 0;
   Rect? _rect;
   List<TourStep> _steps = const [];
   bool _ready = false;
   bool _finished = false;
+  late final AnimationController _track = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _track.addListener(_measure);
     // The callback is for the next frame. Ask for that frame here. Without
     // it, a screen that is not already animating never runs the walkthrough,
     // and the first tap lands on nothing.
@@ -56,20 +82,66 @@ class _CoachmarkOverlayState extends State<CoachmarkOverlay> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _track.dispose();
     if (!_finished && _steps.isNotEmpty && _i < _steps.length) {
       widget.onPause?.call(_steps[_i].key);
     }
     super.dispose();
   }
 
-  /// Build the list from the real steps, not from whichever rows happened
-  /// to be on screen in the first frame. Rows below the fold are scrolled
-  /// into view in [_focus] before they are highlighted. A step whose button
-  /// is not in the tree at all is left out, so the counter has no gaps.
+  @override
+  void didChangeMetrics() {
+    _measure();
+  }
+
+  RenderBox? _overlayBox() {
+    final box = context.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize ? box : null;
+  }
+
+  bool _mountedTarget(TourStep step) {
+    return measureCoachmarkTarget(widget.keys[step.key]) != null;
+  }
+
+  Future<void> _nextFrame() {
+    final done = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!done.isCompleted) done.complete();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+    return done.future;
+  }
+
+  /// Wait until the real buttons are in the tree and have stopped moving.
+  /// The menu slides in and scales from the hamburger, so a measurement
+  /// taken on the first frames lands beside the button rather than on it.
+  /// Rows below the fold stay in the list and are scrolled into view in
+  /// [_focus]. A step whose button is not in the tree at all is left out,
+  /// so the counter has no gaps.
   Future<void> _settle() async {
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    Rect? last;
+    var stable = 0;
+    var ready = <TourStep>[];
+    for (var attempt = 0; attempt < 36; attempt++) {
+      await _nextFrame();
+      if (!mounted) return;
+      ready = widget.steps.where(_mountedTarget).toList();
+      if (ready.isEmpty) {
+        last = null;
+        stable = 0;
+        continue;
+      }
+      final rect = measureCoachmarkTarget(widget.keys[ready.first.key], ancestor: _overlayBox());
+      if (rect != null && last != null && _rectsClose(rect, last)) {
+        stable++;
+        if (stable >= 3) break;
+      } else {
+        stable = 0;
+      }
+      last = rect;
+    }
     if (!mounted) return;
-    final ready = widget.steps.where((s) => widget.keys[s.key]?.currentContext != null).toList();
     if (ready.isEmpty) {
       _finished = true;
       widget.onDone();
@@ -79,7 +151,15 @@ class _CoachmarkOverlayState extends State<CoachmarkOverlay> {
     final resume = widget.initialKey;
     if (resume != null) {
       final at = ready.indexWhere((s) => s.key == resume);
-      if (at >= 0) start = at;
+      if (at >= 0) {
+        start = at;
+      } else {
+        final original = widget.steps.indexWhere((s) => s.key == resume);
+        if (original >= 0) {
+          final next = ready.indexWhere((s) => widget.steps.indexWhere((o) => o.key == s.key) > original);
+          if (next >= 0) start = next;
+        }
+      }
     }
     setState(() {
       _steps = ready;
@@ -89,27 +169,57 @@ class _CoachmarkOverlayState extends State<CoachmarkOverlay> {
     await _focus();
   }
 
+  bool _rectsClose(Rect a, Rect b) {
+    return (a.center - b.center).distance < 0.8 && (a.width - b.width).abs() < 0.8 && (a.height - b.height).abs() < 0.8;
+  }
+
   Future<void> _focus() async {
     if (!mounted || _steps.isEmpty || _i >= _steps.length) return;
     final key = widget.keys[_steps[_i].key];
     final target = key?.currentContext;
     _measure();
     if (target != null) {
-      await Scrollable.ensureVisible(
-        target,
-        alignment: 0.4,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-      if (mounted) _measure();
+      try {
+        await Scrollable.ensureVisible(
+          target,
+          alignment: 0.4,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } catch (_) {
+        // A target that is not inside a scroll view is already in place.
+      }
+      if (!mounted) return;
+      _measure();
     }
+    _track.forward(from: 0);
+    final overlay = _overlayBox();
+    final measured = measureCoachmarkTarget(key, ancestor: overlay);
+    if (measured == null) {
+      _skipMissing();
+      return;
+    }
+    if (overlay != null && !coachmarkTargetOnScreen(measured, overlay.size)) {
+      _skipMissing();
+    }
+  }
+
+  void _skipMissing() {
+    if (!mounted || _finished || _steps.isEmpty) return;
+    if (_i >= _steps.length - 1) {
+      _complete();
+      return;
+    }
+    setState(() {
+      _i++;
+      _rect = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus());
   }
 
   void _measure() {
     if (!mounted || _steps.isEmpty || _i >= _steps.length) return;
-    final key = widget.keys[_steps[_i].key];
-    final box = key?.currentContext?.findRenderObject() as RenderBox?;
-    final next = box != null && box.attached ? (box.localToGlobal(Offset.zero) & box.size) : null;
+    final next = measureCoachmarkTarget(widget.keys[_steps[_i].key], ancestor: _overlayBox());
     if (next != _rect) setState(() => _rect = next);
   }
 
@@ -229,7 +339,9 @@ class _CoachmarkCardState extends State<_CoachmarkCard> {
     if (!mounted) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
-    final top = box.localToGlobal(Offset.zero).dy;
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
+    final ancestor = overlay is RenderBox ? overlay : null;
+    final top = box.localToGlobal(Offset.zero, ancestor: ancestor).dy;
     final up = top >= widget.target.bottom - 2;
     if (up != _pointUp) setState(() => _pointUp = up);
   }
@@ -374,7 +486,8 @@ class _BubbleLayout extends SingleChildLayoutDelegate {
     final fitsBelow = below + child.height <= size.height - safe.bottom - _margin;
     var top = fitsBelow ? below : above;
     top = top.clamp(minTop, maxTop < minTop ? minTop : maxTop);
-    final left = target.left.clamp(_margin, size.width - width - _margin);
+    final maxLeft = size.width - width - _margin;
+    final left = target.left.clamp(_margin, maxLeft < _margin ? _margin : maxLeft);
     return Offset(left, top);
   }
 

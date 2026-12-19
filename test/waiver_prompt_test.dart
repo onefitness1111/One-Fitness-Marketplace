@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
 import "package:onefitness/data/providers/client_providers.dart";
 import "package:onefitness/features/client/shell/client_shell.dart";
@@ -22,6 +23,7 @@ void main() {
       original?.call(details);
     };
     addTearDown(() => FlutterError.onError = original);
+    SharedPreferences.setMockInitialValues({});
     container = ProviderContainer();
     addTearDown(container.dispose);
     tester.view.physicalSize = const Size(1200, 2400);
