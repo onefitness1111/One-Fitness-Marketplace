@@ -1238,14 +1238,16 @@ class _Bubble extends StatelessWidget {
             ),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-            child: TapHighlight(
+            child: ChatMessageHoldTarget(
+              copyText: displayText ?? message.text,
               onTap: onReact == null ? null : () => onReact!("heart"),
-              onLongPress: () async {
-                final action = await showMessageActions(context, canReport: onReport != null);
-                if (!context.mounted || action == null) return;
+              canReact: onReact != null,
+              canReport: onReport != null,
+              onAction: (action) {
                 if (action == "heart" || action == "thumb") onReact?.call(action);
                 if (action == "report") onReport?.call();
               },
+              borderRadius: radius,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
                 decoration: BoxDecoration(

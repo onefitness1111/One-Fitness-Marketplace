@@ -16,6 +16,7 @@ export "../motion/origin_menu.dart";
 export "animated_tab_icon.dart";
 export "centered_title_bar.dart";
 export "chat_saved_notice.dart";
+export "chat_message_menu.dart";
 export "keyboard_sheet.dart";
 export "app_buttons.dart";
 export "app_card.dart";

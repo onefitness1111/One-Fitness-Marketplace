@@ -390,23 +390,10 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
                     final senderName = staffLabel(_person(m["sender_id"] as String));
                     return Align(
                       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(vertical: 3),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-                        decoration: BoxDecoration(
-                          color: mine ? AppColors.gold : AppColors.card,
-                          borderRadius: BorderRadius.circular(12),
-                          border: mine ? null : Border.all(color: AppColors.line),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (!mine && toMarket)
-                              Text(senderName, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.mute)),
-                            Text(m["body"] as String? ?? "", style: TextStyle(fontSize: 14, color: mine ? AppColors.onGold : AppColors.txt)),
-                          ],
-                        ),
+                      child: StaffChatBubble(
+                        text: m["body"] as String? ?? "",
+                        mine: mine,
+                        senderName: !mine && toMarket ? senderName : null,
                       ),
                     );
                   },
@@ -464,6 +451,47 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// One staff-chat bubble. Press and hold opens Copy.
+class StaffChatBubble extends StatelessWidget {
+  const StaffChatBubble({
+    super.key,
+    required this.text,
+    required this.mine,
+    this.senderName,
+  });
+
+  final String text;
+  final bool mine;
+  final String? senderName;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(12);
+    return ChatMessageHoldTarget(
+      copyText: text,
+      borderRadius: radius,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        decoration: BoxDecoration(
+          color: mine ? AppColors.gold : AppColors.card,
+          borderRadius: radius,
+          border: mine ? null : Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (senderName != null)
+              Text(senderName!, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.mute)),
+            Text(text, style: TextStyle(fontSize: 14, color: mine ? AppColors.onGold : AppColors.txt)),
+          ],
+        ),
+      ),
     );
   }
 }
