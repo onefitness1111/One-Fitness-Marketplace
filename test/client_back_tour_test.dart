@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
 import "package:onefitness/data/providers/trainer_providers.dart" show waiversProvider;
 import "package:onefitness/features/client/shell/client_shell.dart";
@@ -23,6 +24,7 @@ void main() {
 
   Future<void> boot(WidgetTester tester) async {
     ignoreOverflow();
+    SharedPreferences.setMockInitialValues({});
     container = ProviderContainer();
     addTearDown(container.dispose);
     // No unsigned waiver, so the "Sign your waiver" pop-up stays out of

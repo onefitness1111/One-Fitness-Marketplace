@@ -184,6 +184,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       if (!mounted) return;
       ref.read(clientScreenProvider.notifier).reset();
       if (SmsOptInPromptBus.takePending()) _openSmsPromptFromPush();
+      unawaited(_restoreLocalTourSeen());
       // After the dashboard reset, and after this frame, so a cold-start
       // tap has a navigator to land on.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -194,6 +195,21 @@ class _ClientShellState extends ConsumerState<ClientShell> {
         );
       });
     });
+  }
+
+  Future<void> _restoreLocalTourSeen() async {
+    final id = ref.read(clientInfoProvider).id;
+    final flags = await ClientTour.read(id);
+    if (!mounted) return;
+    if (flags.dashboard || flags.drawer) {
+      ref.read(clientRecordProvider.notifier).update(
+            (r) => r.copyWith(
+              tourSeenDashboard: r.tourSeenDashboard || flags.dashboard,
+              tourSeenDrawer: r.tourSeenDrawer || flags.drawer,
+            ),
+          );
+    }
+    setState(() => _localTourChecked = true);
   }
 
   void _onPromptDataReady() {
@@ -244,6 +260,11 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   /// from "the buttons stopped working". It now gets one chance per app
   /// session, on top of the stored tourSeen flag.
   bool _dashboardTourArmed = true;
+
+  /// Local how-to flags load asynchronously. The record flags still decide
+  /// the first frame; a finished local flag then takes the tour down.
+  bool _localTourChecked = true;
+  OverlayEntry? _wideDrawerTourEntry;
 
   /// Set when "Sign now" leaves the dashboard for the waiver. Signing used
   /// to drop the client on Booking, and the button tour waited until they
@@ -341,10 +362,22 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     }
   }
 
+  bool _dashboardTourAlreadySeen(bool tourSeenDashboard) {
+    final id = ref.read(clientInfoProvider).id;
+    return tourSeenDashboard || ClientTour.cached(id).dashboard;
+  }
+
+  bool _drawerTourAlreadySeen() {
+    final record = ref.read(clientRecordProvider);
+    final id = ref.read(clientInfoProvider).id;
+    return record.tourSeenDrawer || ClientTour.cached(id).drawer;
+  }
+
   void _syncDashboardTour(String screen, bool tourSeenDashboard) {
     final shouldShow = screen == "dashboard" &&
         PromptData.ready.value &&
-        !tourSeenDashboard &&
+        _localTourChecked &&
+        !_dashboardTourAlreadySeen(tourSeenDashboard) &&
         _dashboardTourArmed &&
         !_waiverPromptOpen &&
         !_waiverPromptPending;
@@ -365,6 +398,35 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       _dashboardTourEntry!.remove();
       _dashboardTourEntry = null;
     }
+    _syncWideDrawerTour(screen);
+  }
+
+  void _syncWideDrawerTour(String screen) {
+    if (!portalIsWide(context)) return;
+    if (screen != "dashboard" || !_localTourChecked || !PromptData.ready.value) return;
+    if (_dashboardTourEntry != null || !_dashboardTourAlreadySeen(ref.read(clientRecordProvider).tourSeenDashboard)) return;
+    if (_drawerTourAlreadySeen() || _wideDrawerTourEntry != null) return;
+    final entry = OverlayEntry(
+      builder: (ctx) => CoachmarkOverlay(
+        steps: kDrawerTourSteps,
+        keys: kDrawerTourKeys,
+        initialKey: TourMemory.clientDrawerKey,
+        onPause: (key) => TourMemory.clientDrawerKey = key,
+        onDone: _finishWideDrawerTour,
+      ),
+    );
+    _wideDrawerTourEntry = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
+
+  void _finishWideDrawerTour() {
+    TourMemory.clientDrawerKey = null;
+    _wideDrawerTourEntry?.remove();
+    _wideDrawerTourEntry = null;
+    final id = ref.read(clientInfoProvider).id;
+    ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(tourSeenDrawer: true));
+    unawaited(ClientTour.markSeen(id, drawer: true));
+    SupabaseService.updateClientTourSeen(id, drawer: true).catchError((Object _) {});
   }
 
   Future<void> _runFirstTap(void Function(String) go) async {
@@ -402,6 +464,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     ref
         .read(clientRecordProvider.notifier)
         .update((r) => r.copyWith(tourSeenDashboard: true));
+    unawaited(ClientTour.markSeen(id, dashboard: true));
     SupabaseService.updateClientTourSeen(
       id,
       dashboard: true,
@@ -414,6 +477,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     PromptData.ready.removeListener(_onPromptDataReady);
     _smsPromptOpens?.cancel();
     _dashboardTourEntry?.remove();
+    _wideDrawerTourEntry?.remove();
     super.dispose();
   }
 
@@ -550,6 +614,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
         body: PortalBody(
           wide: wide,
           sidebar: PortalSidebar(
+            itemKey: (id) => kDashboardTourKeys["dash-nav-$id"] ?? kDrawerTourKeys["drawer-$id"],
             entries: [
               for (final item in _bottomItems)
                 PortalNavEntry(
@@ -915,11 +980,20 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!PromptData.ready.value) return;
-      if (!ref.read(clientRecordProvider).tourSeenDrawer) _showTour();
+      unawaited(_maybeShowTour());
     });
   }
 
+  Future<void> _maybeShowTour() async {
+    final id = widget.info.id;
+    await ClientTour.read(id);
+    if (!mounted) return;
+    if (ref.read(clientRecordProvider).tourSeenDrawer || ClientTour.cached(id).drawer) return;
+    _showTour();
+  }
+
   void _showTour() {
+    if (_tourEntry != null) return;
     final entry = OverlayEntry(
       builder: (ctx) => CoachmarkOverlay(
         steps: kDrawerTourSteps,
@@ -942,6 +1016,7 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
     ref
         .read(clientRecordProvider.notifier)
         .update((r) => r.copyWith(tourSeenDrawer: true));
+    unawaited(ClientTour.markSeen(widget.info.id, drawer: true));
     SupabaseService.updateClientTourSeen(
       widget.info.id,
       drawer: true,

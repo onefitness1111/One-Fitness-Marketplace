@@ -1,6 +1,8 @@
 import "package:flutter/widgets.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
+import "../../core/utils/tour_seen.dart";
+
 /// One step of a walkthrough. [key] looks up the GlobalKey of the button
 /// to spotlight.
 class TourStep {
@@ -54,9 +56,11 @@ const kCoachMenuTourSteps = [
   TourStep("staff-drawer-requests", "Requests", "Time-off and schedule requests waiting on you."),
   TourStep("staff-drawer-waitlist", "Waitlist", "People waiting for a spot that opened up."),
   TourStep("staff-drawer-exercises", "Exercises", "The movement library you build programs from."),
+  TourStep("staff-drawer-planTemplates", "Workout templates", "Reusable workout structures you can start a program from."),
   TourStep("staff-drawer-equipment", "Equipment Library", "What the gym has, so programs stay realistic."),
   TourStep("staff-drawer-challenges", "Challenges", "Gym-wide challenges you can run."),
   TourStep("staff-drawer-myprofile", "My Profile", "Your photo, bio, the name clients see, and your Merit Badge progress."),
+  TourStep("staff-drawer-reports", "Reports", "Your sessions, attendance, and how the work is going."),
   TourStep("staff-drawer-mypay", "My Pay", "What you've earned."),
   TourStep("staff-drawer-calendarsync", "Calendar Sync", "Put the sessions you run on the calendar you already use."),
   TourStep("staff-drawer-support", "Support", "How to reach the gym."),
@@ -79,6 +83,7 @@ const kOwnerMenuTourSteps = [
   TourStep("staff-drawer-dashboard", "Dashboard", "Back to the gym overview."),
   TourStep("staff-drawer-requests", "Requests", "Time-off and schedule requests from the team."),
   TourStep("staff-drawer-builderWorkout", "Build Workout Program", "Create a workout plan you can assign."),
+  TourStep("staff-drawer-planTemplates", "Workout templates", "Reusable workout structures you can start a program from."),
   TourStep("staff-drawer-builderNutrition", "Build Nutrition Program", "Create a nutrition plan, including calorie budgets."),
   TourStep("staff-drawer-exercises", "Exercises", "The movement library programs are built from."),
   TourStep("staff-drawer-equipment", "Equipment Library", "What the gym has on the floor."),
@@ -91,6 +96,7 @@ const kOwnerMenuTourSteps = [
   TourStep("staff-drawer-staff", "Staff", "Every coach in one place: approval code, profiles, pay, and new coaches waiting on you."),
   TourStep("staff-drawer-reports", "Reports", "Money, attendance, and how the business is doing. Just the reports."),
   TourStep("staff-drawer-platformSettings", "Customize Platform", "The gym's name, hours, and the options clients see."),
+  TourStep("staff-drawer-emailTemplates", "Email templates", "The mail the gym sends, and the wording clients read."),
   TourStep("staff-drawer-waivers", "Waivers & Contracts", "What a client signs before they train."),
   TourStep("staff-drawer-support", "Support", "The phone number clients call."),
 ];
@@ -118,26 +124,79 @@ class TourMemory {
   static String? staffDrawerKey;
 }
 
+/// Owner menu rows under More are built only while More is open. The menu
+/// tour flips this on so those buttons exist before the overlay measures.
+final ValueNotifier<bool> ownerMenuTourOpenMore = ValueNotifier(false);
+
+/// Local one-time flags for a client's dashboard and menu how-to tours.
+/// The server record is still the source of truth across phones; this
+/// keeps a finished tour from coming back when a home refresh lands with
+/// a stale `tourSeen` blob.
+class ClientTour {
+  static final Map<String, TourSeenFlags> _mem = {};
+
+  static String _dash(String id) => "ofm.clientTour.$id.dashboard";
+  static String _drawer(String id) => "ofm.clientTour.$id.drawer";
+
+  static TourSeenFlags cached(String id) => _mem[id] ?? emptyTourSeen;
+
+  static Future<TourSeenFlags> read(String id) async {
+    if (id.isEmpty) return cached(id);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final flags = (
+        dashboard: prefs.getBool(_dash(id)) ?? false,
+        drawer: prefs.getBool(_drawer(id)) ?? false,
+      );
+      _mem[id] = mergeTourSeen(cached(id), flags);
+      return _mem[id]!;
+    } catch (_) {
+      return cached(id);
+    }
+  }
+
+  static Future<void> markSeen(String id, {bool dashboard = false, bool drawer = false}) async {
+    if (id.isEmpty) return;
+    _mem[id] = (
+      dashboard: cached(id).dashboard || dashboard,
+      drawer: cached(id).drawer || drawer,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (dashboard) await prefs.setBool(_dash(id), true);
+      if (drawer) await prefs.setBool(_drawer(id), true);
+    } catch (_) {}
+  }
+}
+
 /// Whether a coach or the owner has already finished a tour. Stored on the
 /// phone, so it does not need a database change. If the phone can't store
 /// it (a widget test, for example), the tour stays down rather than covering
 /// the screen with no way to remember Skip.
 class StaffTour {
+  static final Set<String> _mem = {};
+
   static String _key(String id, String which) => "ofm.staffTour.$id.$which";
 
   static Future<bool> seen(String id, String which) async {
+    final key = _key(id, which);
+    if (_mem.contains(key)) return true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_key(id, which)) ?? false;
+      final already = prefs.getBool(key) ?? false;
+      if (already) _mem.add(key);
+      return already;
     } catch (_) {
       return true;
     }
   }
 
   static Future<void> markSeen(String id, String which) async {
+    final key = _key(id, which);
+    _mem.add(key);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_key(id, which), true);
+      await prefs.setBool(key, true);
     } catch (_) {}
   }
 }
