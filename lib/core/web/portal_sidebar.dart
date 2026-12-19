@@ -23,6 +23,7 @@ class PortalSidebar extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.footer,
+    this.itemKey,
   });
 
   static const width = 248.0;
@@ -31,6 +32,9 @@ class PortalSidebar extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
   final Widget? footer;
+
+  /// Optional spotlight key for a first-run how-to, looked up by entry id.
+  final Key? Function(String id)? itemKey;
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +71,7 @@ class PortalSidebar extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 2),
                         child: TapHighlight(
+                          key: itemKey?.call(entry.id),
                           onTap: () => onSelect(entry.id),
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
