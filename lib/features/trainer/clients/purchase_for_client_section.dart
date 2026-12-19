@@ -246,7 +246,7 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
                       ),
                     ),
                     Text(
-                      p.priceCents > 0 ? "\$${(p.priceCents / 100).toStringAsFixed(2)}${p.kind == PlanKind.membership ? '/mo' : ''}" : "Free",
+                      planPriceLabel(p, p.priceCents),
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.gold),
                     ),
                     const SizedBox(width: 8),

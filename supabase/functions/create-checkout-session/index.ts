@@ -13,6 +13,7 @@ import { replayLedger, planRedemption, pointsToDiscountCents, REWARD_MAX_REDEEM_
 import { assertPlanContractSigned } from "../_shared/planContract.ts";
 import { assertPlanOnSale } from "../_shared/planSalesWindow.ts";
 import { assertPlanPurchasable } from "../_shared/planVisibility.mjs";
+import { isMonthlyPlan, planRenewalDay } from "../_shared/planPaymentType.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -78,9 +79,10 @@ serve(async (req) => {
       staffPurchasingForClient: purchasedByStaffId != null,
     });
 
-    const isProgramPlan = plan.kind === "program" || plan.kind === "nutritionProgram";
-    const isSubscription = !isProgramPlan &&
-      (plan.paymentType || (plan.kind === "package" ? "one-time" : "subscription")) === "subscription";
+    // Monthly programs bill as subscriptions on their own enrollment. They
+    // keep kind "program", so stripe-webhook never writes them into the
+    // client's training membership slot.
+    const isSubscription = isMonthlyPlan(plan);
 
     const { data: settingsRow } = await admin.from("platform_settings").select("data").eq("id", "global").maybeSingle();
     const paymentSettings = settingsRow?.data?.payments || {};
@@ -196,7 +198,7 @@ serve(async (req) => {
     const cleanReferralEmail = typeof referralEmail === "string" ? referralEmail.trim().toLowerCase() : "";
     const isSelfReferral = cleanReferralEmail && beneficiaryEmail && cleanReferralEmail === beneficiaryEmail.toLowerCase();
 
-    const anchorDay = clientRow?.billing_anchor_day || paymentSettings.defaultBillingAnchorDay || null;
+    const anchorDay = clientRow?.billing_anchor_day || planRenewalDay(plan) || paymentSettings.defaultBillingAnchorDay || null;
     let billingCycleAnchorTimestamp: number | null = null;
     if (isSubscription && anchorDay) {
       const now = new Date();

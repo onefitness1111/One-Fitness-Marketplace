@@ -1,5 +1,6 @@
 import "../../data/models/booking.dart";
 import "../../data/models/client_info.dart";
+import "../../data/models/client_plan.dart";
 import "../../data/models/membership_plan.dart";
 import "../payments/cash_purchase.dart";
 import "date_utils.dart";
@@ -96,6 +97,47 @@ List<MembershipPlan> heldAccessPlans(ClientInfo info, List<MembershipPlan> allPl
     ...held.where((p) => p.kind == PlanKind.membership),
     ...held.where((p) => p.kind != PlanKind.membership),
   ];
+}
+
+/// One monthly program the client still holds. Programs grant programming,
+/// not sessions, so they are listed separately from [heldAccessPlans].
+class HeldProgram {
+  const HeldProgram({
+    required this.key,
+    required this.entry,
+    required this.plan,
+  });
+
+  final String key;
+  final ClientPlanEnrollment entry;
+  final MembershipPlan plan;
+}
+
+/// Active program enrollments, including one that is cancelled at period
+/// end and still inside the paid month (`cancelsAt`).
+List<HeldProgram> heldPrograms(ClientInfo info, List<MembershipPlan> allPlans) {
+  final byId = {for (final p in allPlans) p.id: p};
+  final today = isoToday();
+  final held = <HeldProgram>[];
+  for (var i = 0; i < info.plans.length; i++) {
+    final entry = info.plans[i];
+    final plan = byId[entry.planId];
+    if (plan == null || !isProgramKind(plan.kind)) continue;
+    if (entry.status != "active") continue;
+    if (!cashEnrollmentCovers(entry, today)) continue;
+    if (entry.endsAt != null && today.compareTo(entry.endsAt!) > 0) continue;
+    held.add(HeldProgram(key: membershipEntryKey(entry, i), entry: entry, plan: plan));
+  }
+  return held;
+}
+
+/// Status line for a held monthly program.
+String heldProgramStatusLine(HeldProgram held) {
+  final cancelsAt = held.entry.cancelsAt;
+  if (cancelsAt != null && cancelsAt.isNotEmpty) {
+    return "Cancels on ${membershipDateLabel(cancelsAt)}";
+  }
+  return "Active";
 }
 
 /// The held plan a staff-made booking should be charged to, or null when
