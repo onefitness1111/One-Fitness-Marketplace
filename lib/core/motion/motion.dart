@@ -105,6 +105,12 @@ void motionHapticLight([BuildContext? context]) {
   _runHaptic(HapticFeedback.lightImpact);
 }
 
+/// Medium impact for a pickup or a drop. No-ops under Reduce Motion.
+void motionHapticMedium([BuildContext? context]) {
+  if (!_hapticsAllowed(context)) return;
+  _runHaptic(HapticFeedback.mediumImpact);
+}
+
 /// Success confirmation. No-ops under Reduce Motion and in tests that
 /// have no haptic engine.
 void motionHapticSuccess([BuildContext? context]) {

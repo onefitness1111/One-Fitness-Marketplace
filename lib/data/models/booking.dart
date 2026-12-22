@@ -1,4 +1,6 @@
 /// Mirrors a booking record in App.jsx `bookings`.
+const Object _keep = Object();
+
 class Booking {
   const Booking({
     required this.id,
@@ -65,24 +67,42 @@ class Booking {
 
   int get endSlot => slot + durationMin;
 
-  Booking copyWith({String? attendanceStatus}) => Booking(
+  Booking copyWith({
+    Object? attendanceStatus = _keep,
+    String? trainerId,
+    String? date,
+    int? slot,
+    String? sessionType,
+    String? discipline,
+    String? locationName,
+    bool clearLocation = false,
+    String? overriddenBy,
+    String? overriddenAt,
+    String? overrideReason,
+    bool clearOverride = false,
+    String? planId,
+    int? durationMin,
+  }) =>
+      Booking(
         id: id,
         clientId: clientId,
-        trainerId: trainerId,
-        date: date,
-        slot: slot,
-        sessionType: sessionType,
-        discipline: discipline,
+        trainerId: trainerId ?? this.trainerId,
+        date: date ?? this.date,
+        slot: slot ?? this.slot,
+        sessionType: sessionType ?? this.sessionType,
+        discipline: discipline ?? this.discipline,
         status: status,
-        attendanceStatus: attendanceStatus,
+        attendanceStatus: identical(attendanceStatus, _keep)
+            ? this.attendanceStatus
+            : attendanceStatus as String?,
         clientStartedAt: clientStartedAt,
-        locationName: locationName,
+        locationName: clearLocation ? null : (locationName ?? this.locationName),
         isPhysicalAssessment: isPhysicalAssessment,
-        overriddenBy: overriddenBy,
-        overriddenAt: overriddenAt,
-        overrideReason: overrideReason,
-        planId: planId,
-        durationMin: durationMin,
+        overriddenBy: clearOverride ? null : (overriddenBy ?? this.overriddenBy),
+        overriddenAt: clearOverride ? null : (overriddenAt ?? this.overriddenAt),
+        overrideReason: clearOverride ? null : (overrideReason ?? this.overrideReason),
+        planId: planId ?? this.planId,
+        durationMin: durationMin ?? this.durationMin,
         countsTowardPay: countsTowardPay,
       );
 

@@ -44,6 +44,7 @@ import "../../../data/providers/trainer_providers.dart";
 import "../../client/booking/date_strip.dart";
 import "../../shared/session_logger_view.dart";
 import "../attendance_button_row.dart";
+import "../schedule/client_move_sheet.dart";
 import "attention_group_section.dart";
 import "needs_attention_section.dart";
 import "live_workouts_card.dart";
@@ -1292,6 +1293,26 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                       ],
                                     ),
                                   ),
+                                  if (!afterStart)
+                                    TactilePress.button(
+                                      child: TextButton(
+                                        key: Key("edit-move-client-${b.id}"),
+                                        onPressed: () => showClientMoveSheet(
+                                          context,
+                                          ref,
+                                          booking: b,
+                                          clientName: attendee.name,
+                                        ),
+                                        child: Text(
+                                          "Edit / Move",
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.gold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   if (clickable)
                                     Icon(
                                       LucideIcons.chevronRight,
