@@ -26,11 +26,9 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
   required Future<String?> Function(BoxingTemplate template) saveTemplate,
   bool clocksUnset = false,
 }) {
-  return showModalBottomSheet<BoxingSetupResult>(
+  return showFluidSheet<BoxingSetupResult>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(

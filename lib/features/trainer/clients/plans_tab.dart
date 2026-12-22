@@ -599,13 +599,11 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   Future<dynamic> _pickClient() {
     final roster = ref.read(trainerRosterProvider);
-    return showModalBottomSheet(
+    return showFluidSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 18),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1381,13 +1379,11 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
 
   Future<void> _copyElsewhere(SavedProgram p) async {
     final roster = ref.read(trainerRosterProvider);
-    final target = await showModalBottomSheet<dynamic>(
+    final target = await showFluidSheet<dynamic>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 18),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

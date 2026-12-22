@@ -645,10 +645,9 @@ class _IntakeAreaScreenState extends ConsumerState<IntakeAreaScreen> {
       );
       return;
     }
-    final picked = await showModalBottomSheet<AssessmentDef>(
+    final picked = await showFluidSheet<AssessmentDef>(
       context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,

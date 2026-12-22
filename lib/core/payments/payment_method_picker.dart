@@ -3,6 +3,7 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../platform/host_platform.dart";
+import "../motion/fluid_sheet.dart";
 import "../theme/app_colors.dart";
 import "../../data/models/membership_plan.dart";
 import "payment_sheet_service.dart" show applePayConfigured;
@@ -57,10 +58,9 @@ Future<PayTender?> showPaymentMethodPicker(BuildContext context, MembershipPlan 
   // Nothing to choose between — don't make them tap through a one-item list.
   if (options.length == 1) return Future.value(options.first);
 
-  return showModalBottomSheet<PayTender>(
+  return showFluidSheet<PayTender>(
     context: context,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),

@@ -199,10 +199,9 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     } catch (_) {}
     if (!mounted) return;
     final bill = singleSessionBill(sessionCents: priceCents, accountBalanceCents: account);
-    final choice = await showModalBottomSheet<String>(
+    final choice = await showFluidSheet<String>(
       context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),

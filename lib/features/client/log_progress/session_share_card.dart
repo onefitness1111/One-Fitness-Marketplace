@@ -15,6 +15,7 @@ import "../../../core/platform/story_playback.dart";
 import "../../../core/platform/story_video_export.dart";
 import "../../../core/platform/story_video_request.dart";
 import "../../../core/session/login_prompts.dart";
+import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/session_story.dart";
 import "../../../core/utils/share_origin.dart";
@@ -353,10 +354,9 @@ class SessionShareButton extends ConsumerStatefulWidget {
 
 class _SessionShareButtonState extends ConsumerState<SessionShareButton> {
   Future<void> _open() async {
-    final choice = await showModalBottomSheet<SharePhotoChoice>(
+    final choice = await showFluidSheet<SharePhotoChoice>(
       context: context,
-      backgroundColor: AppColors.card,
-      showDragHandle: true,
+      background: AppColors.card,
       builder: (ctx) => const SharePhotoChoiceSheet(),
     );
     if (choice == null || !mounted) return;

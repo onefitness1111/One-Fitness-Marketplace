@@ -28,10 +28,9 @@ Future<void> showOutstandingBalanceSheet(
   required int balanceCents,
   String? message,
 }) {
-  return showModalBottomSheet<void>(
+  return showFluidSheet<void>(
     context: context,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => _BalanceDueSheet(balanceCents: balanceCents, message: message),
   );
 }

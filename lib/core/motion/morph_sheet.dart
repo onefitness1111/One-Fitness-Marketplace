@@ -1,11 +1,10 @@
-import "dart:math" as math;
-
 import "package:flutter/material.dart";
 
 import "../theme/app_colors.dart";
 import "morph_origin.dart";
 import "morph_page_route.dart";
 import "motion.dart";
+import "sheet_chrome.dart";
 
 /// A bottom sheet that grows out of the widget that opened it.
 ///
@@ -15,7 +14,8 @@ import "motion.dart";
 ///
 /// Height follows the child, capped so a tall form can still scroll. Compact
 /// pickers such as "Add a client" stay short instead of stretching to a
-/// fixed fraction of the screen.
+/// fixed fraction of the screen. Every sheet stays below the status bar and
+/// shows a drag handle plus a close button unless [dismissible] is false.
 Future<T?> showMorphSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -23,6 +23,7 @@ Future<T?> showMorphSheet<T>({
   Color? background,
   Duration? duration,
   Curve? curve,
+  bool dismissible = true,
 }) {
   final reduce = MediaQuery.disableAnimationsOf(context);
   final origin = reduce ? null : MorphOrigin.capture(context, radius: radius);
@@ -33,6 +34,7 @@ Future<T?> showMorphSheet<T>({
     reducedMotion: reduce,
     duration: duration,
     curve: curve,
+    dismissible: dismissible,
   ));
 }
 
@@ -42,6 +44,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
     required this.origin,
     required this.background,
     required this.reducedMotion,
+    required this.dismissible,
     this.duration,
     this.curve,
   });
@@ -50,6 +53,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
   final MorphOrigin? origin;
   final Color background;
   final bool reducedMotion;
+  final bool dismissible;
   final Duration? duration;
   final Curve? curve;
 
@@ -64,7 +68,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
   Duration get reverseTransitionDuration => transitionDuration;
 
   @override
-  bool get barrierDismissible => true;
+  bool get barrierDismissible => dismissible;
 
   @override
   Color get barrierColor => const Color(0x52000000);
@@ -80,8 +84,12 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
       background: background,
       reducedMotion: reducedMotion,
       curve: curve,
+      dismissible: dismissible,
+      onClose: () {
+        if (isCurrent) navigator?.pop();
+      },
       onEdgeDragEnd: (velocity) {
-        if (velocity > 500 && isCurrent) navigator?.pop();
+        if (dismissible && velocity > 500 && isCurrent) navigator?.pop();
       },
       child: builder(context),
     );
@@ -90,7 +98,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
   @override
   bool get canEdgeDrag {
     final animation = controller;
-    return isCurrent && animation != null && animation.value >= 0.99;
+    return dismissible && isCurrent && animation != null && animation.value >= 0.99;
   }
 
   @override
@@ -125,6 +133,8 @@ class _MorphSheetHost extends StatefulWidget {
     required this.origin,
     required this.background,
     required this.reducedMotion,
+    required this.dismissible,
+    required this.onClose,
     this.curve,
     required this.onEdgeDragEnd,
     required this.child,
@@ -134,6 +144,8 @@ class _MorphSheetHost extends StatefulWidget {
   final MorphOrigin? origin;
   final Color background;
   final bool reducedMotion;
+  final bool dismissible;
+  final VoidCallback onClose;
   final Curve? curve;
   final ValueChanged<double> onEdgeDragEnd;
   final Widget child;
@@ -233,8 +245,7 @@ class _MorphSheetHostState extends State<_MorphSheetHost> {
 
   Widget _sheetFrame(BuildContext context, Widget child) {
     final size = MediaQuery.sizeOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final maxHeight = math.max(0.0, math.min(size.height * 0.92, size.height - keyboard));
+    final maxHeight = sheetMaxHeight(context);
     return Align(
       alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
@@ -245,7 +256,11 @@ class _MorphSheetHostState extends State<_MorphSheetHost> {
           surfaceTintColor: Colors.transparent,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           clipBehavior: Clip.antiAlias,
-          child: child,
+          child: SheetChrome(
+            dismissible: widget.dismissible,
+            onClose: widget.onClose,
+            child: child,
+          ),
         ),
       ),
     );

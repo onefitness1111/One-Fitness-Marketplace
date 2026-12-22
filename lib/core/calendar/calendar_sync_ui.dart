@@ -109,11 +109,9 @@ Future<CalendarPick?> showDeviceCalendarPicker(
   required List<DeviceCalendarChoice> calendars,
   String? currentName,
 }) {
-  return showModalBottomSheet<CalendarPick>(
+  return showFluidSheet<CalendarPick>(
     context: context,
-    backgroundColor: AppColors.card,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),

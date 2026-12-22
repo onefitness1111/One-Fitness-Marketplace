@@ -3,6 +3,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 
 import "../../../core/health/health_stats.dart";
 import "../../../core/health/whoop_link.dart";
+import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/app_card.dart";
 
@@ -15,11 +16,9 @@ Future<String?> showConnectDeviceSheet(
   WhoopLinkStatus whoop = const WhoopLinkStatus.disconnected(),
   DateTime? now,
 }) {
-  return showModalBottomSheet<String>(
+  return showFluidSheet<String>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.bg,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.bg,
     builder: (ctx) => ConnectDeviceSheet(platform: platform, whoop: whoop, now: now),
   );
 }
@@ -46,14 +45,6 @@ class ConnectDeviceSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(4)),
-              ),
-            ),
-            const SizedBox(height: 14),
             const Text("Connect a device", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             Text(

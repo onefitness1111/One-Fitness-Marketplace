@@ -11,11 +11,9 @@ import "custom_meal_form.dart";
 /// database, filterable by diet tag, with a "Create Custom Meal" escape
 /// hatch that routes to CustomMealForm.
 Future<MealDef?> showMealPickerSheet(BuildContext context, String mealType) {
-  return showModalBottomSheet<MealDef>(
+  return showFluidSheet<MealDef>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(height: keyboardSheetHeight(ctx), child: _MealPickerBody(mealType: mealType)),

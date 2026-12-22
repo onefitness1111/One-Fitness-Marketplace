@@ -142,13 +142,9 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
 
   void _openNoteSheet(_NoteTarget target, String? existingNote) {
     final controller = TextEditingController(text: "");
-    showModalBottomSheet(
+    showFluidSheet(
       context: context,
-      backgroundColor: AppColors.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
-      ),
+      background: AppColors.card,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {

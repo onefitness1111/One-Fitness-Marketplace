@@ -19,6 +19,7 @@ export "../motion/crisp_entrance.dart";
 export "../motion/fluid_detail.dart";
 export "../motion/fluid_page_route.dart";
 export "../motion/fluid_sheet.dart";
+export "../motion/sheet_chrome.dart";
 export "../motion/origin_drawer.dart";
 export "../motion/origin_menu.dart";
 export "animated_tab_icon.dart";

@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
+import "../../core/motion/fluid_sheet.dart";
 import "../../core/theme/app_colors.dart";
 import "../../core/widgets/app_buttons.dart";
 import "../../core/widgets/app_card.dart";
@@ -127,13 +128,9 @@ Future<void> showHiddenWidgetsSheet({
   required void Function(WidgetRef ref, String id) onShow,
   required Key Function(String id) showKeyFor,
 }) {
-  return showModalBottomSheet<void>(
+  return showFluidSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.bg,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.bg,
     builder: (sheetContext) {
       return Consumer(
         builder: (context, ref, _) {
@@ -151,17 +148,6 @@ Future<void> showHiddenWidgetsSheet({
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: AppColors.line,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
                   HiddenWidgetsList(
                     ids: ids,
                     labelOf: labelOf,

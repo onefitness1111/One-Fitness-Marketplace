@@ -122,7 +122,8 @@ class _ClientMealPickerBodyState extends ConsumerState<_ClientMealPickerBody> {
               ),
             ),
             const SizedBox(height: 8),
-            Flexible(
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: sheetFillHeight(context, fraction: 0.45)),
               child: all.isEmpty
                   ? const HintBox(text: "No meals match. Try another search or diet, or add your own meal.")
                   : ListView.separated(

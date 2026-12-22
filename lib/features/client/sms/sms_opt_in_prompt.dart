@@ -206,13 +206,11 @@ class SmsOptInPromptBody extends StatelessWidget {
 }
 
 Future<void> showSmsOptInPromptSheet(BuildContext context, WidgetRef ref) async {
-  final accepted = await showModalBottomSheet<bool>(
+  final accepted = await showFluidSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + MediaQuery.of(ctx).viewPadding.bottom),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: SmsOptInPromptBody(
         onYes: () => Navigator.of(ctx).pop(true),
         onNotNow: () => Navigator.of(ctx).pop(false),
