@@ -24,8 +24,11 @@ import "../../../data/models/client_info.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../attendance_button_row.dart";
+import "client_move_sheet.dart";
 import "client_search_picker.dart";
 import "override_prompt.dart";
+import "session_edit_sheet.dart";
+import "session_move.dart";
 
 /// Mirrors SessionDetail.jsx — the roster of every client in one
 /// trainer+date+slot group, with add/remove-client and cancel actions.
@@ -464,7 +467,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
           // is, who's running it, then when.
           Row(
             children: [
-              Expanded(child: Text(sessionTypeLabel(first.sessionType), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+              Expanded(child: Text(staffSessionTitle(first.sessionType, first.discipline), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
               Tag(text: "${cap.count}/${cap.cap}", gold: !cap.atCap),
             ],
           ),
@@ -472,6 +475,18 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
           Text(disciplineCoachLine(first.discipline, trainerName), style: TextStyle(fontSize: 13, color: AppColors.txt)),
           const SizedBox(height: 2),
           Text("${dayLabel(widget.date)} · ${fmtSlot(widget.slot)} – ${fmtSlot(widget.slot + first.durationMin)}", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+          if (!isPast) ...[
+            const SizedBox(height: 10),
+            TactilePress.button(
+              child: BtnGhost(
+                full: true,
+                onPressed: coachAfterStart
+                    ? null
+                    : () => showSessionEditSheet(context, ref, group: active),
+                child: const Text("Edit Session"),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           ...active.map((b) {
             final matches = roster.where((c) => c.id == b.clientId);
@@ -521,6 +536,28 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
                               size: 16,
                               color: AppColors.gold,
                               semanticLabel: "Incomplete intake",
+                            ),
+                          ),
+                        ),
+                      if (!isPast)
+                        TactilePress.button(
+                          child: TextButton(
+                            key: Key("edit-move-client-${b.id}"),
+                            onPressed: _busy || afterStart
+                                ? null
+                                : () => showClientMoveSheet(
+                                      context,
+                                      ref,
+                                      booking: b,
+                                      clientName: client?.name ?? "this client",
+                                    ),
+                            child: Text(
+                              "Edit / Move",
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: afterStart ? AppColors.mute : AppColors.gold,
+                              ),
                             ),
                           ),
                         ),

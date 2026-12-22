@@ -1,33 +1,29 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "../../../core/motion/motion.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_limits.dart";
 import "../../../core/utils/date_utils.dart";
-import "../../../core/utils/scheduling_utils.dart";
-import "../../../core/utils/domain_labels.dart";
 import "../../../core/utils/membership_utils.dart";
 import "../../../core/utils/notification_triggers.dart";
+import "../../../data/models/availability_block.dart";
 import "../../../data/models/booking.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
-import "balance_booking_warning.dart";
-import "zero_sessions_warning.dart";
-import "override_prompt.dart";
+import "booking_move_store.dart";
 import "session_move.dart";
 
-/// Carrying out the two drags on the Schedule screen, once [session_move.dart]
+/// Carrying out client moves and session edits, once [session_move.dart]
 /// has said they're allowed.
 ///
-/// Both are written as insert-then-delete rather than an UPDATE of the
-/// existing row, matching how a client's own reschedule already works
-/// (booking_screen.dart). That isn't a stylistic choice:
-/// `trg_enforce_booking_limits` fires BEFORE INSERT only, so an UPDATE that
-/// carried a booking into another slot would slip past every capacity and
-/// coach-conflict check the database has. Inserting first also means a
-/// refusal costs nothing — the original booking is still sitting where it
-/// was, and the coach sees why.
+/// A move updates the existing booking row. The id, client, plan, and
+/// attendance stay put, so a membership session is not counted twice and a
+/// single-session credit stays linked to the same booking. The live
+/// `enforce_booking_limits` trigger currently fires BEFORE INSERT only, so
+/// capacity and coach-overlap are checked here before the write. Other
+/// clients in the original session are never touched.
 
 /// One client being carried out of their session.
 class ClientDragData {
@@ -48,14 +44,9 @@ class SessionDragData {
   final String label;
 }
 
-/// Takes the messenger rather than a [BuildContext] because every caller
-/// below speaks after at least one `await`, and the context it started with
-/// may be gone by then — the coach can have swiped to another day while the
-/// writes were in flight. The messenger is looked up once, before any of
-/// that, and still knows whether it's around to show anything.
-void _say(ScaffoldMessengerState messenger, String message) {
+void _say(ScaffoldMessengerState messenger, String message, {SnackBarAction? action}) {
   if (!messenger.mounted) return;
-  messenger.showSnackBar(SnackBar(content: Text(message)));
+  messenger.showSnackBar(SnackBar(content: Text(message), action: action));
 }
 
 String _rosterName(WidgetRef ref, String clientId) {
@@ -71,30 +62,84 @@ String _coachTitle(WidgetRef ref, String trainerId) {
   return matches.first.displayTitle;
 }
 
-/// The one thing staff are allowed to do that the rules say no to: put more
-/// people in a room than the limit. Never silent — the count is what it will
-/// be once the move lands.
-Future<bool> _confirmOverCap(BuildContext context, String detail) async {
+Future<bool> _confirmGold(
+  BuildContext context, {
+  required String title,
+  required String detail,
+  String confirmLabel = "Move anyway",
+}) async {
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.card,
-      title: const Text("Over the class limit"),
-      content: Text(detail),
+      title: Text(title, style: TextStyle(color: AppColors.gold)),
+      content: Text(detail, style: TextStyle(color: AppColors.gold)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("Move anyway")),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(confirmLabel)),
       ],
     ),
   );
   return go == true;
 }
 
-/// Moves one client from the session they're in into another one.
-///
-/// The target is described rather than looked up, because a client can also
-/// be dropped on a session the owner created that nobody has booked yet —
-/// which has no bookings to read a type or duration from.
+Future<void> _ensureOneOffSession(
+  WidgetRef ref, {
+  required String trainerId,
+  required String date,
+  required int slot,
+  required String sessionType,
+  required String discipline,
+  required int durationMin,
+  String? locationName,
+}) async {
+  final matches = ref.read(trainersProvider).where((t) => t.id == trainerId);
+  if (matches.isEmpty) return;
+  final trainer = matches.first;
+  final already = trainer.availability.any((b) =>
+      b.sessionType == sessionType &&
+      b.discipline == discipline &&
+      (b.dates[date] ?? const <int>[]).contains(slot));
+  if (already) return;
+  final blocks = [...trainer.availability];
+  final i = blocks.indexWhere((b) =>
+      b.sessionType == sessionType &&
+      b.discipline == discipline &&
+      b.durationMin == durationMin &&
+      b.locationName == locationName);
+  final base = i >= 0
+      ? blocks[i]
+      : AvailabilityBlock(
+          sessionType: sessionType,
+          discipline: discipline,
+          byDay: const {},
+          durationMin: durationMin,
+          locationName: locationName,
+        );
+  final dates = {for (final e in base.dates.entries) e.key: [...e.value]};
+  final list = dates.putIfAbsent(date, () => []);
+  if (!list.contains(slot)) list.add(slot);
+  list.sort();
+  final next = base.copyWith(dates: dates);
+  if (i >= 0) {
+    blocks[i] = next;
+  } else {
+    blocks.add(next);
+  }
+  try {
+    await SupabaseService.updateTrainerRow(trainer.id, availability: blocks);
+    ref.read(trainersProvider.notifier).upsert(trainer.copyWith(availability: blocks));
+  } catch (_) {
+    // The booking itself is the session. Availability is only so remaining
+    // spots can be offered; a failed publish must not undo the move.
+  }
+}
+
+Future<Booking> _writeMoved(Booking draft) =>
+    bookingMoveStore.saveMovedBooking(draft);
+
+/// Moves one client from the session they're in into another one, or into a
+/// newly opened time. Only that client's booking changes.
 Future<void> performClientMove(
   BuildContext context,
   WidgetRef ref, {
@@ -107,19 +152,45 @@ Future<void> performClientMove(
   required String toDiscipline,
   required int toDurationMin,
   String? toLocationName,
+  bool offerUndo = true,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final all = ref.read(allBookingsProvider);
   final settings = ref.read(platformSettingsProvider);
   final isOwner = ref.read(trainerAuthProvider) == "owner";
+  final original = drag.booking;
+
+  if (original.planId != null &&
+      original.planId!.startsWith("single:") &&
+      toSessionType != original.sessionType) {
+    _say(messenger, "${drag.clientName}'s single session is for ${staffSessionTitle(original.sessionType)}.");
+    return;
+  }
+
+  final existing = compatibleSessionAt(
+    all: all,
+    trainers: ref.read(trainersProvider),
+    trainerId: toTrainerId,
+    date: toDate,
+    slot: toSlot,
+    sessionType: toSessionType,
+    discipline: toDiscipline,
+    semiPrivateCap: settings.semiPrivateCap,
+  );
+  final creatingNew = existing == null;
+  final targetType = existing?.sessionType ?? toSessionType;
+  final targetDisc = existing?.discipline ?? toDiscipline;
+  final targetDuration = existing?.durationMin ?? toDurationMin;
+  final targetLocation = existing?.locationName ?? toLocationName ?? original.locationName;
+
   final check = checkClientMove(
     all: all,
-    booking: drag.booking,
+    booking: original,
     toTrainerId: toTrainerId,
     toDate: toDate,
     toSlot: toSlot,
-    toSessionType: toSessionType,
-    toDiscipline: toDiscipline,
+    toSessionType: targetType,
+    toDiscipline: targetDisc,
     isOwner: isOwner,
     clientName: drag.clientName,
     semiPrivateCap: settings.semiPrivateCap,
@@ -144,10 +215,11 @@ Future<void> performClientMove(
           conflictSlot: conflict.slot,
           clientName: _rosterName(ref, conflict.clientId),
         );
-        final ok = await confirmOwnerOverride(
+        final ok = await _confirmGold(
           context,
           title: "Scheduling conflict",
-          message: message,
+          detail: message,
+          confirmLabel: "Override",
         );
         if (!ok || !context.mounted) return;
         overrideReason = overrideReasonFor(
@@ -155,169 +227,119 @@ Future<void> performClientMove(
           detail: overrideDetail(message),
         );
       } else if (needsCapacityOverride) {
-        final ok = await _confirmOverCap(
+        final ok = await _confirmGold(
           context,
-          "${sessionTypeLabel(toSessionType)} at ${fmtSlot(toSlot)} is limited to $cap. "
-          "Moving ${drag.clientName} in makes it ${count + 1} of $cap — more than the limit for this class.",
+          title: "Session at capacity",
+          detail:
+              "${staffSessionTitle(targetType)} at ${fmtSlot(toSlot)} is limited to $cap. "
+              "Moving ${drag.clientName} in makes it ${count + 1} of $cap — more than the limit for this class.",
         );
         if (!ok || !context.mounted) return;
         overrideReason = "capacity";
       }
   }
 
-  if (!await confirmStaffBalanceAdd(
-        context,
-        clientId: drag.booking.clientId,
-        isOwner: isOwner,
-      ) ||
-      !context.mounted)
-    return;
-  final original = drag.booking;
-  // A move keeps whichever plan the booking was charged to — the client is
-  // attending the same thing at a different time, so nothing about what they
-  // paid has changed. The exception is landing in a different KIND of
-  // session, which their old plan may not cover at all.
   var planId = original.planId;
-  if (toSessionType != original.sessionType) {
+  if (targetType != original.sessionType) {
     final matches = ref
         .read(trainerRosterProvider)
         .where((c) => c.id == original.clientId);
     planId = matches.isEmpty
-        ? null
+        ? original.planId
         : planToChargeFor(
             matches.first,
-            toSessionType,
+            targetType,
             all,
             ref.read(membershipPlansProvider),
           );
-    if (matches.isNotEmpty &&
-        planId != original.planId &&
-        !await confirmZeroSessionsBooking(
-          context,
-          info: matches.first,
-          planId: planId,
-          bookings: all,
-          plans: ref.read(membershipPlansProvider),
-        )) {
-      return;
-    }
-    if (!context.mounted) return;
   }
 
-  final draft = Booking(
-    id: "",
-    clientId: original.clientId,
+  if (creatingNew) {
+    await _ensureOneOffSession(
+      ref,
+      trainerId: toTrainerId,
+      date: toDate,
+      slot: toSlot,
+      sessionType: original.sessionType,
+      discipline: original.discipline,
+      durationMin: original.durationMin,
+      locationName: original.locationName,
+    );
+  }
+
+  var draft = bookingAfterMove(
+    original,
     trainerId: toTrainerId,
     date: toDate,
     slot: toSlot,
-    sessionType: toSessionType,
-    discipline: toDiscipline,
-    planId: planId,
-    durationMin: toDurationMin,
-    locationName: toLocationName ?? original.locationName,
-    isPhysicalAssessment: original.isPhysicalAssessment,
+    sessionType: creatingNew ? original.sessionType : targetType,
+    discipline: creatingNew ? original.discipline : targetDisc,
+    durationMin: creatingNew ? original.durationMin : targetDuration,
+    locationName: creatingNew ? original.locationName : targetLocation,
+    overrideReason: overrideReason,
   );
-
-  Future<Booking> write(String? reason) {
-    final row = reason == null ? draft : draft.withOwnerOverride(reason);
-    return SupabaseService.insertBooking(row);
+  if (planId != original.planId) {
+    draft = draft.copyWith(planId: planId);
   }
 
-  Future<void> settle(Booking saved) async {
-    final bookings = ref.read(allBookingsProvider.notifier);
-    bookings.addBooking(saved);
-    // Only now that the new seat exists. The freed one is offered to the
-    // waitlist, which is right — it genuinely just opened up.
-    await SupabaseService.deleteBooking(original.id);
-    bookings.cancelBooking(original.id);
-    notifyPush(
-      profileId: original.clientId,
-      title: "Session moved",
-      body:
-          "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)} with $toTrainerName.",
-      sms: true,
-      data: notificationFields("session-moved", {
-        "booking_id": saved.id,
-        "client_id": original.clientId,
-        "date": toDate,
-        "slot": "$toSlot",
-      }),
-    );
-    if (planId == null && original.planId != null) {
-      _say(
-        messenger,
-        "${drag.clientName} has no active plan covering ${sessionTypeLabel(toSessionType)} — moved, but no session was deducted.",
-      );
-    } else {
-      _say(messenger, "${drag.clientName} moved to ${fmtSlot(toSlot)}.");
-    }
-  }
-
-  Booking? saved;
+  Booking saved;
   try {
-    saved = await write(overrideReason);
-  } catch (e) {
-    // The local schedule can be a few seconds stale. The trigger is the
-    // last word, and an owner may still stamp the insert and retry once.
-    final kind = classifyBookingLimitError(e);
-    final serverConflict = kind == BookingLimitKind.overlap
-        ? findTrainerConflict(
-            ref
-                .read(allBookingsProvider)
-                .where((b) => b.id != original.id)
-                .toList(),
-            toTrainerId,
-            toDate,
-            toSlot,
-            toSessionType,
-            toDiscipline,
-          )
-        : null;
-    if (!context.mounted) {
-      _say(
-        messenger,
-        moveFailureMessage(e, whatFailed: "Couldn't move ${drag.clientName}"),
-      );
-      return;
-    }
-    final retry = await offerBookingOverride(
-      context,
-      error: e,
-      isOwner: isOwner,
-      alreadyOverriding: overrideReason != null,
-      coachName: toTrainerName,
-      addingClientName: drag.clientName,
-      conflictSlot: serverConflict?.slot,
-      conflictingClientName: serverConflict == null
-          ? null
-          : _rosterName(ref, serverConflict.clientId),
-    );
-    if (retry.declined || !context.mounted) return;
-    if (!retry.go) {
-      _say(
-        messenger,
-        moveFailureMessage(e, whatFailed: "Couldn't move ${drag.clientName}"),
-      );
-      return;
-    }
-    try {
-      saved = await write(retry.reason);
-    } catch (e2) {
-      _say(
-        messenger,
-        moveFailureMessage(e2, whatFailed: "Couldn't move ${drag.clientName}"),
-      );
-      return;
-    }
-  }
-  try {
-    await settle(saved);
+    saved = await _writeMoved(draft);
   } catch (e) {
     _say(
       messenger,
       moveFailureMessage(e, whatFailed: "Couldn't move ${drag.clientName}"),
     );
+    return;
   }
+
+  ref.read(allBookingsProvider.notifier).upsert(saved);
+  await bookingMoveStore.offerFreedSlot(
+    trainerId: original.trainerId,
+    date: original.date,
+    slot: original.slot,
+  );
+  notifyPush(
+    profileId: original.clientId,
+    title: "Session moved",
+    body:
+        "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)} with $toTrainerName.",
+    sms: true,
+    data: notificationFields("session-moved", {
+      "booking_id": saved.id,
+      "client_id": original.clientId,
+      "date": toDate,
+      "slot": "$toSlot",
+    }),
+  );
+
+  if (!offerUndo) {
+    _say(messenger, "Moved ${drag.clientName} to ${fmtSlot(toSlot)}");
+    return;
+  }
+  _say(
+    messenger,
+    "Moved ${drag.clientName} to ${fmtSlot(toSlot)}",
+    action: SnackBarAction(
+      label: "Undo",
+      onPressed: () {
+        performClientMove(
+          context,
+          ref,
+          drag: ClientDragData(booking: saved, clientName: drag.clientName),
+          toTrainerId: original.trainerId,
+          toTrainerName: _coachTitle(ref, original.trainerId),
+          toDate: original.date,
+          toSlot: original.slot,
+          toSessionType: original.sessionType,
+          toDiscipline: original.discipline,
+          toDurationMin: original.durationMin,
+          toLocationName: original.locationName,
+          offerUndo: false,
+        );
+      },
+    ),
+  );
 }
 
 /// Moves a whole session to another date, same coach and same time.
@@ -327,13 +349,47 @@ Future<void> performSessionMove(
   required SessionDragData drag,
   required String toDate,
 }) async {
+  final first = drag.group.first;
+  await performSessionEdit(
+    context,
+    ref,
+    group: drag.group,
+    toDate: toDate,
+    toSlot: first.slot,
+    toDurationMin: first.durationMin,
+    toSessionType: first.sessionType,
+    toDiscipline: first.discipline,
+    toLocationName: first.locationName,
+    successLabel: "${drag.label} moved to ${niceDate(toDate)}"
+        "${drag.group.length > 1 ? " · ${drag.group.length} clients" : ""}.",
+  );
+}
+
+/// Edits a session's date, time, duration, type, or location. Every client
+/// in the group moves together; nobody is cancelled or rebooked.
+Future<void> performSessionEdit(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<Booking> group,
+  required String toDate,
+  required int toSlot,
+  required int toDurationMin,
+  required String toSessionType,
+  required String toDiscipline,
+  String? toLocationName,
+  String? successLabel,
+}) async {
+  if (group.isEmpty) return;
   final messenger = ScaffoldMessenger.of(context);
   final settings = ref.read(platformSettingsProvider);
   final isOwner = ref.read(trainerAuthProvider) == "owner";
-  final check = checkSessionMove(
+  final first = group.first;
+  final check = checkSessionEdit(
     all: ref.read(allBookingsProvider),
-    group: drag.group,
+    group: group,
     toDate: toDate,
+    toSlot: toSlot,
+    toSessionType: toSessionType,
     today: isoToday(),
     isOwner: isOwner,
     semiPrivateCap: settings.semiPrivateCap,
@@ -342,7 +398,11 @@ Future<void> performSessionMove(
   String? overrideReason;
   switch (check) {
     case MoveNoop():
-      return;
+      if (toDurationMin == first.durationMin &&
+          toLocationName == first.locationName &&
+          toDiscipline == first.discipline) {
+        return;
+      }
     case MoveRefused(:final reason):
       _say(messenger, reason);
       return;
@@ -354,14 +414,15 @@ Future<void> performSessionMove(
     ):
       if (conflict != null) {
         final message = ownerOverlapOverrideMessage(
-          coachName: _coachTitle(ref, drag.group.first.trainerId),
+          coachName: _coachTitle(ref, first.trainerId),
           conflictSlot: conflict.slot,
           clientName: _rosterName(ref, conflict.clientId),
         );
-        final ok = await confirmOwnerOverride(
+        final ok = await _confirmGold(
           context,
           title: "Scheduling conflict",
-          message: message,
+          detail: message,
+          confirmLabel: "Override",
         );
         if (!ok || !context.mounted) return;
         overrideReason = overrideReasonFor(
@@ -369,166 +430,93 @@ Future<void> performSessionMove(
           detail: overrideDetail(message),
         );
       } else if (needsCapacityOverride) {
-        final ok = await _confirmOverCap(
+        final ok = await _confirmGold(
           context,
-          "${niceDate(toDate)} at ${fmtSlot(drag.group.first.slot)} already holds $count of $cap. "
-          "Moving ${drag.group.length} more there makes it ${count + drag.group.length} — over the limit for this class.",
+          title: "Session at capacity",
+          detail:
+              "${niceDate(toDate)} at ${fmtSlot(toSlot)} would hold ${count + group.length} of $cap. "
+              "That's over the limit for this class.",
         );
         if (!ok || !context.mounted) return;
         overrideReason = "capacity";
       }
   }
 
-  for (final b in drag.group) {
-    if (!context.mounted) return;
-    if (!await confirmStaffBalanceAdd(
-          context,
-          clientId: b.clientId,
-          isOwner: isOwner,
-        ) ||
-        !context.mounted)
-      return;
-  }
-  // Every replacement is created before any original is removed. A class
-  // half-moved — three clients on Tuesday and two still on Monday — is worse
-  // than one that didn't move, so a failure part-way undoes what it managed
-  // and leaves the session exactly where it started.
-  final inserted = <Booking>[];
-  final first = drag.group.first;
-
-  Future<void> discardInserted() async {
-    for (final s in inserted) {
-      // discardBooking, not deleteBooking: these rows existed for a moment
-      // and never freed a real seat, so offering them to the waitlist would
-      // hand someone a session that isn't there.
-      try {
-        await SupabaseService.discardBooking(s.id);
-      } catch (_) {}
-    }
-    inserted.clear();
+  if (toDate != first.date || toSlot != first.slot) {
+    await _ensureOneOffSession(
+      ref,
+      trainerId: first.trainerId,
+      date: toDate,
+      slot: toSlot,
+      sessionType: toSessionType,
+      discipline: toDiscipline,
+      durationMin: toDurationMin,
+      locationName: toLocationName,
+    );
   }
 
-  Future<void> writeAll(String? reason) async {
-    for (final b in drag.group) {
-      var draft = Booking(
-        id: "",
-        clientId: b.clientId,
+  final saved = <Booking>[];
+  try {
+    for (final b in group) {
+      var draft = bookingAfterMove(
+        b,
         trainerId: b.trainerId,
         date: toDate,
-        slot: b.slot,
-        sessionType: b.sessionType,
-        discipline: b.discipline,
-        planId: b.planId,
-        durationMin: b.durationMin,
-        locationName: b.locationName,
-        isPhysicalAssessment: b.isPhysicalAssessment,
+        slot: toSlot,
+        sessionType: toSessionType,
+        discipline: toDiscipline,
+        durationMin: toDurationMin,
+        locationName: toLocationName ?? b.locationName,
+        overrideReason: overrideReason,
       );
-      if (reason != null) draft = draft.withOwnerOverride(reason);
-      inserted.add(await SupabaseService.insertBooking(draft));
+      saved.add(await bookingMoveStore.saveMovedBooking(draft));
     }
-  }
-
-  try {
-    await writeAll(overrideReason);
   } catch (e) {
-    await discardInserted();
-    final movingIds = {for (final b in drag.group) b.id};
-    final kind = classifyBookingLimitError(e);
-    final serverConflict = kind == BookingLimitKind.overlap
-        ? findTrainerConflict(
-            ref
-                .read(allBookingsProvider)
-                .where((b) => !movingIds.contains(b.id))
-                .toList(),
-            first.trainerId,
-            toDate,
-            first.slot,
-            first.sessionType,
-            first.discipline,
-          )
-        : null;
-    if (!context.mounted) {
-      _say(
-        messenger,
-        moveFailureMessage(e, whatFailed: "Couldn't move the session"),
-      );
-      return;
+    for (final b in group) {
+      try {
+        await bookingMoveStore.saveMovedBooking(b);
+      } catch (_) {}
     }
-    final adding = drag.group.length == 1
-        ? _rosterName(ref, first.clientId)
-        : "everyone in this session";
-    final retry = await offerBookingOverride(
-      context,
-      error: e,
-      isOwner: isOwner,
-      alreadyOverriding: overrideReason != null,
-      coachName: _coachTitle(ref, first.trainerId),
-      addingClientName: adding,
-      conflictSlot: serverConflict?.slot,
-      conflictingClientName: serverConflict == null
-          ? null
-          : _rosterName(ref, serverConflict.clientId),
+    _say(
+      messenger,
+      moveFailureMessage(e, whatFailed: "Couldn't update the session"),
     );
-    if (retry.declined || !context.mounted) return;
-    if (!retry.go) {
-      _say(
-        messenger,
-        moveFailureMessage(e, whatFailed: "Couldn't move the session"),
-      );
-      return;
-    }
-    try {
-      await writeAll(retry.reason);
-    } catch (e2) {
-      await discardInserted();
-      _say(
-        messenger,
-        moveFailureMessage(e2, whatFailed: "Couldn't move the session"),
-      );
-      return;
-    }
+    return;
   }
 
   final bookings = ref.read(allBookingsProvider.notifier);
-  for (final s in inserted) {
-    bookings.addBooking(s);
+  for (final s in saved) {
+    bookings.upsert(s);
   }
-  for (final b in drag.group) {
-    try {
-      await SupabaseService.deleteBooking(b.id);
-      bookings.cancelBooking(b.id);
-    } catch (_) {
-      // The replacement is already in place, so the client has their session.
-      // A leftover original would show the session on both days; the next
-      // full load corrects it, and saying so here would be noise.
-    }
+  if (toDate != first.date || toSlot != first.slot) {
+    await bookingMoveStore.offerFreedSlot(
+      trainerId: first.trainerId,
+      date: first.date,
+      slot: first.slot,
+    );
+  }
+  for (final b in saved) {
     notifyPush(
       profileId: b.clientId,
       title: "Session moved",
-      body:
-          "Your session has moved to ${niceDate(toDate)} at ${fmtSlot(b.slot)}.",
+      body: "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)}.",
       sms: true,
       data: notificationFields("session-moved", {
         "booking_id": b.id,
         "client_id": b.clientId,
         "date": toDate,
-        "slot": "${b.slot}",
+        "slot": "$toSlot",
       }),
     );
   }
   _say(
     messenger,
-    "${drag.label} moved to ${niceDate(toDate)}"
-    "${drag.group.length > 1 ? " · ${drag.group.length} clients" : ""}.",
+    successLabel ??
+        "Session updated to ${niceDate(toDate)} · ${fmtSlot(toSlot)}.",
   );
 }
 
 /// What a dragged thing looks like under the finger.
-///
-/// The framework's default for a [Draggable] is the widget itself at full
-/// width, which on a phone covers most of what you're trying to aim at. A
-/// small gold-edged chip leaves the drop targets visible, and matches how
-/// [ReorderableColumn] lifts a row.
 class DragChip extends StatelessWidget {
   const DragChip({super.key, required this.label, this.icon});
 
@@ -566,3 +554,8 @@ class DragChip extends StatelessWidget {
     );
   }
 }
+
+/// Pickup / drop haptics used by the schedule cards.
+void sessionDragHapticPickup([BuildContext? context]) => motionHapticMedium(context);
+
+void sessionDragHapticDrop([BuildContext? context]) => motionHapticLight(context);

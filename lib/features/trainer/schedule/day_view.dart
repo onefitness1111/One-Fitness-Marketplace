@@ -1,5 +1,4 @@
 import "package:flutter/material.dart";
-import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/theme/app_colors.dart";
@@ -19,8 +18,10 @@ import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "add_manual_booking_sheet.dart";
 import "block_time_sheet.dart";
+import "../../../core/motion/motion.dart";
 import "session_detail_sheet.dart";
 import "session_drag.dart";
+import "session_move.dart";
 
 /// Mirrors DayView.jsx — a day's sessions (grouped by trainer+slot) and
 /// blocked-time rows, branching on owner (every coach, grouped) vs coach
@@ -428,22 +429,56 @@ class _SessionCard extends ConsumerWidget {
         final b = d.data.booking;
         return !(b.trainerId == trainerId && b.date == date && b.slot == slot);
       },
-      onAcceptWithDetails: (d) => performClientMove(
-        context,
-        ref,
-        drag: d.data,
-        toTrainerId: trainerId,
-        toTrainerName: trainerName,
-        toDate: date,
-        toSlot: slot,
-        toSessionType: first.sessionType,
-        toDiscipline: first.discipline,
-        toDurationMin: first.durationMin,
-        toLocationName: first.locationName,
-      ),
+      onAcceptWithDetails: (d) {
+        sessionDragHapticDrop(context);
+        performClientMove(
+          context,
+          ref,
+          drag: d.data,
+          toTrainerId: trainerId,
+          toTrainerName: trainerName,
+          toDate: date,
+          toSlot: slot,
+          toSessionType: first.sessionType,
+          toDiscipline: first.discipline,
+          toDurationMin: first.durationMin,
+          toLocationName: first.locationName,
+        );
+      },
       builder: (context, candidate, rejected) {
         final hot = candidate.isNotEmpty;
-        return AppCard(
+        String? hoverNote;
+        if (hot) {
+          final drag = candidate.first!;
+          final check = checkClientMove(
+            all: all,
+            booking: drag.booking,
+            toTrainerId: trainerId,
+            toDate: date,
+            toSlot: slot,
+            toSessionType: first.sessionType,
+            toDiscipline: first.discipline,
+            isOwner: isOwner,
+            clientName: drag.clientName,
+            semiPrivateCap: ref.read(platformSettingsProvider).semiPrivateCap,
+          );
+          hoverNote = switch (check) {
+            MoveRefused(:final reason) => reason,
+            MoveAllowed(:final needsOverride) when needsOverride =>
+              cap.atCap ? "Full — confirm to move here" : "Confirm to move here",
+            _ => "Drop to move here",
+          };
+        }
+        return AnimatedContainer(
+          duration: motionDurationOf(context, motionCrisp),
+          curve: motionCrispCurve,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: hot
+                ? [BoxShadow(color: AppColors.gold.withValues(alpha: 0.35), blurRadius: 16, spreadRadius: 1)]
+                : const [],
+          ),
+          child: AppCard(
           borderColor: hot ? AppColors.gold : null,
           onTapFrom: (card) => showSessionDetailSheet(
             card,
@@ -476,7 +511,22 @@ class _SessionCard extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  Tag(text: "${cap.count}/${cap.cap}", gold: cap.atCap),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cap.atCap ? AppColors.gold : Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: cap.atCap ? AppColors.gold : AppColors.line),
+                    ),
+                    child: RollingNumber.formatted(
+                      "${cap.count}/${cap.cap}",
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: cap.atCap ? AppColors.onGold : AppColors.mute,
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Icon(LucideIcons.chevronRight, size: 15, color: AppColors.mute),
                 ],
@@ -500,7 +550,7 @@ class _SessionCard extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        "Drop to move here",
+                        hoverNote ?? "Drop to move here",
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.gold),
                       ),
                     ),
@@ -512,6 +562,7 @@ class _SessionCard extends ConsumerWidget {
               ],
             ],
           ),
+        ),
         );
       },
     );
@@ -519,7 +570,7 @@ class _SessionCard extends ConsumerWidget {
     if (isPast || coachAfterStart) return card;
     return LongPressDraggable<SessionDragData>(
       data: SessionDragData(group: group, label: label),
-      onDragStarted: HapticFeedback.mediumImpact,
+      onDragStarted: () => sessionDragHapticPickup(context),
       feedback: DragChip(
         label: "$label · ${group.length} client${group.length == 1 ? "" : "s"}",
         icon: LucideIcons.calendar,
@@ -558,19 +609,22 @@ class _OpenSessionCard extends ConsumerWidget {
         final b = d.data.booking;
         return !(b.trainerId == trainerId && b.date == date && b.slot == offering.slot);
       },
-      onAcceptWithDetails: (d) => performClientMove(
-        context,
-        ref,
-        drag: d.data,
-        toTrainerId: trainerId,
-        toTrainerName: trainerName,
-        toDate: date,
-        toSlot: offering.slot,
-        toSessionType: offering.sessionType,
-        toDiscipline: offering.discipline,
-        toDurationMin: offering.durationMin,
-        toLocationName: offering.locationName,
-      ),
+      onAcceptWithDetails: (d) {
+        sessionDragHapticDrop(context);
+        performClientMove(
+          context,
+          ref,
+          drag: d.data,
+          toTrainerId: trainerId,
+          toTrainerName: trainerName,
+          toDate: date,
+          toSlot: offering.slot,
+          toSessionType: offering.sessionType,
+          toDiscipline: offering.discipline,
+          toDurationMin: offering.durationMin,
+          toLocationName: offering.locationName,
+        );
+      },
       builder: (context, candidate, rejected) {
         final hot = candidate.isNotEmpty;
         return AppCard(
@@ -648,7 +702,7 @@ class _ClientChip extends StatelessWidget {
     if (!draggable || client == null) return chip;
     return LongPressDraggable<ClientDragData>(
       data: ClientDragData(booking: booking, clientName: name),
-      onDragStarted: HapticFeedback.mediumImpact,
+      onDragStarted: () => sessionDragHapticPickup(context),
       feedback: DragChip(label: name, icon: LucideIcons.user),
       childWhenDragging: Opacity(opacity: 0.35, child: chip),
       child: chip,

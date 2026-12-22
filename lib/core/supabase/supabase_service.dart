@@ -4524,6 +4524,32 @@ class SupabaseService {
     return saved;
   }
 
+  /// Moves or edits an existing booking in place.
+  ///
+  /// The row id, client, plan, and attendance stay as they are, so a
+  /// single-session credit remains linked to this booking and membership
+  /// allowance is not counted twice. Capacity and coach-overlap are checked
+  /// in the app first: the live `enforce_booking_limits` trigger currently
+  /// fires on INSERT only.
+  static Future<Booking> updateBookingSchedule(Booking b) async {
+    final row = {
+      "trainer_id": b.trainerId,
+      "date": b.date,
+      "slot_min": b.slot,
+      "session_type": b.sessionType,
+      "discipline": b.discipline,
+      "location": b.locationName != null ? {"name": b.locationName} : null,
+      "duration_min": b.durationMin,
+      "overridden_by": b.overriddenBy,
+      "overridden_at": b.overriddenAt,
+      "override_reason": b.overrideReason,
+    };
+    final data = await client.from("bookings").update(row).eq("id", b.id).select().single();
+    final saved = _bookingFromRow(data);
+    CalendarSyncHooks.bookingSaved(saved);
+    return saved;
+  }
+
   /// Cancels a booking and hands the freed slot to whoever is next on the
   /// waitlist for it.
   ///

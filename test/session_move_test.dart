@@ -5,12 +5,9 @@ import "package:onefitness/features/trainer/schedule/session_move.dart";
 
 /// The rules behind the Schedule screen's two drags.
 ///
-/// Both moves are written to the database as insert-then-delete, so the
-/// server still enforces capacity and coach conflicts (the booking trigger
-/// fires BEFORE INSERT only). These checks exist so a coach is told *why* a
-/// move won't work in a sentence they can act on, rather than being handed a
-/// Postgres exception — and so a card that can't accept a drop doesn't light
-/// up as though it can.
+/// Moves update the existing booking row so the plan and credit stay put.
+/// The live booking-limit trigger currently fires BEFORE INSERT only, so
+/// these checks run first and tell a coach *why* a move won't work.
 void main() {
   Booking booking({
     String id = "b1",
