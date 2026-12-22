@@ -2,12 +2,14 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../core/auth/biometric_sign_in.dart";
 import "../../core/auth/password_rules.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/theme/app_colors.dart";
 import "../../core/web/portal_layout.dart";
 import "../../core/utils/auth_error.dart";
 import "../../core/widgets/widgets.dart";
+import "biometric_sign_in_ui.dart";
 import "signing_in_label.dart";
 import "../../data/providers/client_providers.dart";
 import "../../data/providers/supabase_bootstrap_provider.dart";
@@ -29,7 +31,33 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   String? _error;
+  String? _biometricNotice;
   bool _busy = false;
+  BiometricSignInSnapshot _biometric = const BiometricSignInSnapshot(
+    availability: BiometricAvailability.unavailable,
+    enabled: false,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // Check availability only. Signing out must land here without a Face ID
+    // prompt starting on its own — the person taps the button.
+    _loadBiometric();
+  }
+
+  Future<void> _loadBiometric() async {
+    try {
+      final snapshot = await loadBiometricSignInSnapshot(
+        ref.read(biometricSignInProvider),
+        BiometricAccountRole.client,
+      );
+      if (!mounted) return;
+      setState(() => _biometric = snapshot);
+    } catch (_) {
+      // Missing plugins or a storage miss must not crash the sign-in screen.
+    }
+  }
 
   @override
   void dispose() {
@@ -62,10 +90,22 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
     }
     setState(() {
       _error = null;
+      _biometricNotice = null;
       _busy = true;
     });
+    final email = _email.text.trim();
+    final password = _password.text;
     try {
-      await SupabaseService.signIn(_email.text.trim(), _password.text);
+      await SupabaseService.signIn(email, password);
+      if (mounted) {
+        await offerBiometricEnableAfterPasswordSignIn(
+          context: context,
+          biometric: ref.read(biometricSignInProvider),
+          role: BiometricAccountRole.client,
+          email: email,
+          password: password,
+        );
+      }
       // The role read overlaps the first data round. loadAndSeedCoreData
       // signs out and throws if this account is not a client.
       final roleF = SupabaseService.currentRole();
@@ -76,6 +116,50 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
       if (!mounted) return;
       setState(() {
         _error = authErrorMessage(e);
+        _busy = false;
+      });
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _signInWithBiometrics() async {
+    setState(() {
+      _error = null;
+      _biometricNotice = null;
+      _busy = true;
+    });
+    final biometric = ref.read(biometricSignInProvider);
+    final unlocked = await unlockBiometricCredentials(
+      biometric: biometric,
+      role: BiometricAccountRole.client,
+    );
+    if (!unlocked.ok) {
+      if (!mounted) return;
+      setState(() {
+        _biometricNotice = unlocked.message;
+        _busy = false;
+      });
+      return;
+    }
+    final credentials = unlocked.credentials!;
+    try {
+      await SupabaseService.signIn(credentials.email, credentials.password);
+      final roleF = SupabaseService.currentRole();
+      await loadAndSeedCoreData(ref, knownRole: "client", roleGate: roleF);
+    } catch (e, st) {
+      // Saved password was rejected (changed, or the account is gone).
+      // Clear it so the next tap does not loop, and let them type it.
+      // ignore: avoid_print
+      print("[client biometric sign-in] failed: $e\n$st");
+      await biometric.disable(BiometricAccountRole.client);
+      if (!mounted) return;
+      setState(() {
+        _biometricNotice = kBiometricCredentialsRejected;
+        _biometric = BiometricSignInSnapshot(
+          availability: _biometric.availability,
+          enabled: false,
+        );
         _busy = false;
       });
       return;
@@ -213,7 +297,11 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                               ),
                               if (_error != null) ...[
                                 const SizedBox(height: 5),
-                                Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
+                                BiometricGoldNotice(text: _error!),
+                              ],
+                              if (_biometricNotice != null) ...[
+                                const SizedBox(height: 5),
+                                BiometricGoldNotice(text: _biometricNotice!),
                               ],
                               const SizedBox(height: 6),
                               BtnGold(
@@ -231,6 +319,22 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                         ],
                                       ),
                               ),
+                              if (_biometric.showButton) ...[
+                                const SizedBox(height: 6),
+                                BtnGhost(
+                                  onPressed: _busy ? null : _signInWithBiometrics,
+                                  full: true,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(biometricIconFor(_biometric.availability.methodLabel), size: 15),
+                                      const SizedBox(width: 6),
+                                      Text(_biometric.availability.signInLabel),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 6),
                                 child: Row(

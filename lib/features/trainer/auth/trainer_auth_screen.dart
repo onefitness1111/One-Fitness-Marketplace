@@ -2,12 +2,14 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/auth/biometric_sign_in.dart";
 import "../../../core/auth/password_rules.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/utils/auth_error.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../auth/biometric_sign_in_ui.dart";
 import "../../auth/signing_in_label.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "coach_signup_screen.dart";
@@ -26,14 +28,46 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   String? _error;
+  String? _biometricNotice;
   bool _busy = false;
   bool _signingUp = false;
+  BiometricSignInSnapshot _coachBiometric = const BiometricSignInSnapshot(
+    availability: BiometricAvailability.unavailable,
+    enabled: false,
+  );
 
   bool _ownerOpen = false;
   final _ownerEmail = TextEditingController();
   final _ownerPassword = TextEditingController();
   String? _ownerError;
+  String? _ownerBiometricNotice;
   bool _ownerBusy = false;
+  BiometricSignInSnapshot _ownerBiometric = const BiometricSignInSnapshot(
+    availability: BiometricAvailability.unavailable,
+    enabled: false,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // Availability only — never auto-prompt after sign-out.
+    _loadBiometric();
+  }
+
+  Future<void> _loadBiometric() async {
+    try {
+      final biometric = ref.read(biometricSignInProvider);
+      final coach = await loadBiometricSignInSnapshot(biometric, BiometricAccountRole.coach);
+      final owner = await loadBiometricSignInSnapshot(biometric, BiometricAccountRole.owner);
+      if (!mounted) return;
+      setState(() {
+        _coachBiometric = coach;
+        _ownerBiometric = owner;
+      });
+    } catch (_) {
+      // Missing plugins or a storage miss must not crash the sign-in screen.
+    }
+  }
 
   @override
   void dispose() {
@@ -65,10 +99,22 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
     }
     setState(() {
       _error = null;
+      _biometricNotice = null;
       _busy = true;
     });
+    final email = _email.text.trim();
+    final password = _password.text;
     try {
-      await SupabaseService.signIn(_email.text.trim(), _password.text);
+      await SupabaseService.signIn(email, password);
+      if (mounted) {
+        await offerBiometricEnableAfterPasswordSignIn(
+          context: context,
+          biometric: ref.read(biometricSignInProvider),
+          role: BiometricAccountRole.coach,
+          email: email,
+          password: password,
+        );
+      }
       // The role read overlaps the first data round. A non-coach account
       // is signed out inside loadAndSeedCoreData.
       final roleF = SupabaseService.currentRole();
@@ -84,6 +130,46 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _signInCoachWithBiometrics() async {
+    setState(() {
+      _error = null;
+      _biometricNotice = null;
+      _busy = true;
+    });
+    final biometric = ref.read(biometricSignInProvider);
+    final unlocked = await unlockBiometricCredentials(
+      biometric: biometric,
+      role: BiometricAccountRole.coach,
+    );
+    if (!unlocked.ok) {
+      if (!mounted) return;
+      setState(() {
+        _biometricNotice = unlocked.message;
+        _busy = false;
+      });
+      return;
+    }
+    final credentials = unlocked.credentials!;
+    try {
+      await SupabaseService.signIn(credentials.email, credentials.password);
+      final roleF = SupabaseService.currentRole();
+      await loadAndSeedCoreData(ref, knownRole: "coach", roleGate: roleF);
+    } catch (e) {
+      await biometric.disable(BiometricAccountRole.coach);
+      if (!mounted) return;
+      setState(() {
+        _biometricNotice = kBiometricCredentialsRejected;
+        _coachBiometric = BiometricSignInSnapshot(
+          availability: _coachBiometric.availability,
+          enabled: false,
+        );
+        _busy = false;
+      });
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _ownerSignIn() async {
     if (_ownerEmail.text.trim().isEmpty || _ownerPassword.text.isEmpty) {
       setState(() => _ownerError = "Enter the owner email and password.");
@@ -91,16 +177,69 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
     }
     setState(() {
       _ownerError = null;
+      _ownerBiometricNotice = null;
       _ownerBusy = true;
     });
+    final email = _ownerEmail.text.trim();
+    final password = _ownerPassword.text;
     try {
-      await SupabaseService.signIn(_ownerEmail.text.trim(), _ownerPassword.text);
+      await SupabaseService.signIn(email, password);
+      if (mounted) {
+        await offerBiometricEnableAfterPasswordSignIn(
+          context: context,
+          biometric: ref.read(biometricSignInProvider),
+          role: BiometricAccountRole.owner,
+          email: email,
+          password: password,
+        );
+      }
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "owner", roleGate: roleF);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _ownerError = authErrorMessage(e);
+        _ownerBusy = false;
+      });
+      return;
+    }
+    if (mounted) setState(() => _ownerBusy = false);
+  }
+
+  Future<void> _signInOwnerWithBiometrics() async {
+    setState(() {
+      _ownerError = null;
+      _ownerBiometricNotice = null;
+      _ownerBusy = true;
+      _ownerOpen = true;
+    });
+    final biometric = ref.read(biometricSignInProvider);
+    final unlocked = await unlockBiometricCredentials(
+      biometric: biometric,
+      role: BiometricAccountRole.owner,
+    );
+    if (!unlocked.ok) {
+      if (!mounted) return;
+      setState(() {
+        _ownerBiometricNotice = unlocked.message;
+        _ownerBusy = false;
+      });
+      return;
+    }
+    final credentials = unlocked.credentials!;
+    try {
+      await SupabaseService.signIn(credentials.email, credentials.password);
+      final roleF = SupabaseService.currentRole();
+      await loadAndSeedCoreData(ref, knownRole: "owner", roleGate: roleF);
+    } catch (e) {
+      await biometric.disable(BiometricAccountRole.owner);
+      if (!mounted) return;
+      setState(() {
+        _ownerBiometricNotice = kBiometricCredentialsRejected;
+        _ownerBiometric = BiometricSignInSnapshot(
+          availability: _ownerBiometric.availability,
+          enabled: false,
+        );
         _ownerBusy = false;
       });
       return;
@@ -190,7 +329,11 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                 ),
                                 if (_error != null) ...[
                                   const SizedBox(height: 5),
-                                  Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
+                                  BiometricGoldNotice(text: _error!),
+                                ],
+                                if (_biometricNotice != null) ...[
+                                  const SizedBox(height: 5),
+                                  BiometricGoldNotice(text: _biometricNotice!),
                                 ],
                                 const SizedBox(height: 6),
                                 BtnGold(
@@ -204,6 +347,22 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                           children: [Icon(LucideIcons.user, size: 15), SizedBox(width: 6), Text("Sign in")],
                                         ),
                                 ),
+                                if (_coachBiometric.showButton) ...[
+                                  const SizedBox(height: 6),
+                                  BtnGhost(
+                                    onPressed: _busy ? null : _signInCoachWithBiometrics,
+                                    full: true,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(biometricIconFor(_coachBiometric.availability.methodLabel), size: 15),
+                                        const SizedBox(width: 6),
+                                        Text(_coachBiometric.availability.signInLabel),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                                 Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 8),
                                   child: Row(
@@ -308,7 +467,11 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                   ),
                                   if (_ownerError != null) ...[
                                     const SizedBox(height: 8),
-                                    Text(_ownerError!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
+                                    BiometricGoldNotice(text: _ownerError!),
+                                  ],
+                                  if (_ownerBiometricNotice != null) ...[
+                                    const SizedBox(height: 8),
+                                    BiometricGoldNotice(text: _ownerBiometricNotice!),
                                   ],
                                   const SizedBox(height: 8),
                                   Row(
@@ -332,6 +495,22 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                       BtnGhost(onPressed: () => setState(() => _ownerOpen = false), child: const Text("Cancel")),
                                     ],
                                   ),
+                                  if (_ownerBiometric.showButton) ...[
+                                    const SizedBox(height: 8),
+                                    BtnGhost(
+                                      onPressed: _ownerBusy ? null : _signInOwnerWithBiometrics,
+                                      full: true,
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(biometricIconFor(_ownerBiometric.availability.methodLabel), size: 15),
+                                          const SizedBox(width: 6),
+                                          Text(_ownerBiometric.availability.signInLabel),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             )
@@ -345,6 +524,26 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                 children: [Icon(LucideIcons.lock, size: 14), SizedBox(width: 6), Text("Owner / Admin login")],
                               ),
                             ),
+                            if (_ownerBiometric.showButton) ...[
+                              const SizedBox(height: 8),
+                              if (_ownerBiometricNotice != null) ...[
+                                BiometricGoldNotice(text: _ownerBiometricNotice!),
+                                const SizedBox(height: 8),
+                              ],
+                              BtnGhost(
+                                onPressed: _ownerBusy ? null : _signInOwnerWithBiometrics,
+                                full: true,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(biometricIconFor(_ownerBiometric.availability.methodLabel), size: 15),
+                                    const SizedBox(width: 6),
+                                    Text(_ownerBiometric.availability.signInLabel),
+                                  ],
+                                ),
+                              ),
+                            ],
                           Padding(
                             padding: EdgeInsets.only(top: 8),
                             child: Text(

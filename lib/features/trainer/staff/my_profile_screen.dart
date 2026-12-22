@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/auth/biometric_sign_in.dart";
 import "../../../core/legal/terms_screen.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -9,9 +10,9 @@ import "../../../data/models/trainer.dart" show sameBeforeAfters;
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/blocked_users_screen.dart";
 import "../../../core/widgets/delete_account_screen.dart";
-import "../../../core/notifications/push_prompt.dart";
 import "../../../core/widgets/change_password_form.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../auth/biometric_sign_in_ui.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../shell/trainer_shell_state.dart";
@@ -143,6 +144,15 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
         const Padding(
           padding: EdgeInsets.fromLTRB(18, 14, 18, 4),
           child: ThemeModePicker(),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+          child: BiometricSignInSetting(
+            role: trainerAuth == "owner"
+                ? BiometricAccountRole.owner
+                : BiometricAccountRole.coach,
+            email: matches.first.email ?? SupabaseService.currentUser?.email,
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),

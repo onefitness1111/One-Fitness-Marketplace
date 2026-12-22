@@ -3,12 +3,12 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/auth/biometric_sign_in.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/utils/membership_utils.dart";
-import "../../../core/utils/write_failure.dart";
 import "../../../core/utils/photo_picker_utils.dart";
 import "../../../core/legal/sms_consent.dart";
 import "../../../core/legal/terms_screen.dart";
@@ -19,6 +19,7 @@ import "../../../core/notifications/ios_preview_tip.dart";
 import "../../../core/notifications/push_prompt.dart";
 import "../../../core/widgets/change_password_form.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../auth/biometric_sign_in_ui.dart";
 import "../../../data/models/booking.dart";
 import "../../../data/models/client_info.dart";
 import "../../../data/models/membership_plan.dart";
@@ -286,6 +287,10 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
           const SizedBox(height: 18),
           const ThemeModePicker(),
           const SizedBox(height: 18),
+          BiometricSignInSetting(
+            role: BiometricAccountRole.client,
+            email: info.email,
+          ),
           const SectionLabel("Account"),
           _SettingRow(
             icon: LucideIcons.ban,
@@ -748,6 +753,7 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
   }
 
   Future<void> _save() async {
+    final previousEmail = ref.read(clientInfoProvider).email ?? "";
     final name = _name.text.trim();
     final email = _email.text.trim();
     final phone = _phone.text.trim();
@@ -787,6 +793,14 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
               photo: _photoDataUrl,
             ),
           );
+      if (previousEmail.isNotEmpty && email.isNotEmpty && previousEmail != email) {
+        try {
+          await ref.read(biometricSignInProvider).syncEmailChange(
+                previousEmail: previousEmail,
+                nextEmail: email,
+              );
+        } catch (_) {}
+      }
       widget.onBack();
     } catch (e) {
       setState(() {

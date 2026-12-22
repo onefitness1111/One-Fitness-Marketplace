@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/auth/biometric_sign_in.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/utils/domain_labels.dart";
 import "../../../core/utils/nearest_location.dart";
@@ -20,6 +21,7 @@ import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "automation_emails_screen.dart";
 import "manage_coupons_screen.dart";
+import "../../auth/biometric_sign_in_ui.dart";
 import "../dashboard/sms_opt_in_ask_card.dart";
 import "../dashboard/update_announcement_card.dart";
 import "../memberships/manage_intake_forms_screen.dart";
@@ -373,6 +375,10 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   ),
                 ],
                 if (_tab == "access") ...[
+                  BiometricSignInSetting(
+                    role: BiometricAccountRole.owner,
+                    email: SupabaseService.currentUser?.email,
+                  ),
                   _ChoiceRow(
                     label: "Require two-factor authentication",
                     hint: "\"Staff only\" covers Owner and Coach accounts. \"Everyone\" adds clients. Authenticator apps only for now — test with a disposable coach account before requiring it gym-wide.",

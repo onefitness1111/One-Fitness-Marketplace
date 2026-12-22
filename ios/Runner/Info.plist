@@ -60,6 +60,11 @@
 		<string>ONE Fitness adds your booked sessions to your calendar.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>ONE Fitness uses the camera so you can take a photo or a short video for a workout you share, and for profile and progress photos. Focus and brightness stay on the camera screen.</string>
+		<!-- Face ID sign-in. Required before the system will show the Face ID
+		     prompt. Touch ID does not use this string. Face data never leaves
+		     the device; the saved email and password stay in the Keychain. -->
+		<key>NSFaceIDUsageDescription</key>
+		<string>ONE Fitness uses Face ID so you can sign in to your account without typing your password. Face ID stays on this device.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>ONE Fitness uses the microphone when you record a short workout video to share, and when a coach applicant records an optional 20-second answer. You can turn the sound off before sharing.</string>
 		<!-- Used when the client taps to find their nearest gym on the
