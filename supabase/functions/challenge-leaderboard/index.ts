@@ -81,21 +81,39 @@ serve(async (req) => {
     const challengeForScoring = { ...row, startDate: row.start_date, endDate: row.end_date };
     const ranked = rankParticipants(challengeForScoring, recordsByClient, bookingRows ?? []);
 
-    const { data: profileRows } = await admin.from("profiles").select("id, name").in("id", participants);
+    const { data: profileRows } = await admin.from("profiles").select("id, name, photo_url").in("id", participants);
     const nameById = new Map((profileRows ?? []).map((p: { id: string; name: string | null }) => [p.id, p.name]));
+    const photoById = new Map((profileRows ?? []).map((p: { id: string; photo_url: string | null }) => [p.id, p.photo_url]));
 
     return new Response(
       JSON.stringify({
         ok: true,
         participantCount: participants.length,
-        entries: ranked.map((e: { clientId: string; score: number; rank: number }) => ({
+        entries: ranked.map((e: {
+          clientId: string;
+          score: number;
+          rank: number;
+          exerciseName?: string | null;
+          startWeight?: number | null;
+          currentWeight?: number | null;
+          delta?: number | null;
+          metricLabel?: string | null;
+        }) => ({
           clientId: e.clientId,
           // A participant whose profile was deleted still holds a place on a
           // finished board; dropping the row would silently renumber everyone
           // below them.
           name: nameById.get(e.clientId) ?? "Former member",
+          photo: photoById.get(e.clientId) ?? null,
           score: e.score,
           rank: e.rank,
+          exerciseName: e.exerciseName ?? null,
+          startWeight: e.startWeight ?? null,
+          currentWeight: e.currentWeight ?? null,
+          delta: e.delta ?? null,
+          // Rank 6+ still carry the label for the client's own progress
+          // tile; the in-app board hides it for those places.
+          metricLabel: e.metricLabel ?? null,
         })),
       }),
       { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },

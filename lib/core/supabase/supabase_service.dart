@@ -3915,7 +3915,15 @@ class SupabaseService {
     "challengeProgress": progress.map(
       (k, v) => MapEntry(
         k,
-        v.map((e) => {"value": e.value, "loggedAt": e.loggedAt}).toList(),
+        v
+            .map((e) => {
+                  "value": e.value,
+                  "loggedAt": e.loggedAt,
+                  if (e.exercise != null && e.exercise!.isNotEmpty) "exercise": e.exercise,
+                  if (e.startWeight != null) "startWeight": e.startWeight,
+                  if (e.currentWeight != null) "currentWeight": e.currentWeight,
+                })
+            .toList(),
       ),
     ),
   });
@@ -4422,6 +4430,13 @@ class SupabaseService {
             clientId: e["clientId"] as String? ?? "",
             name: e["name"] as String? ?? "Former member",
             score: (e["score"] as num?)?.toDouble() ?? 0,
+            photo: e["photo"] as String?,
+            exerciseName: e["exerciseName"] as String?,
+            startWeight: (e["startWeight"] as num?)?.toDouble(),
+            currentWeight: (e["currentWeight"] as num?)?.toDouble(),
+            delta: (e["delta"] as num?)?.toDouble(),
+            metricLabel: e["metricLabel"] as String?,
+            rank: (e["rank"] as num?)?.toInt(),
           ),
     ];
   }
@@ -7982,6 +7997,9 @@ class SupabaseService {
                   (m) => ChallengeProgressEntry(
                     value: (m["value"] as num?)?.toDouble() ?? 0,
                     loggedAt: m["loggedAt"] as String? ?? "",
+                    exercise: m["exercise"] as String?,
+                    startWeight: (m["startWeight"] as num?)?.toDouble(),
+                    currentWeight: (m["currentWeight"] as num?)?.toDouble(),
                   ),
                 ),
               ),

@@ -9,7 +9,9 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/challenge.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../shell/client_shell_state.dart";
 import "challenge_detail_screen.dart";
+import "challenge_invite_host.dart" show showOneActiveChallengeWarning;
 
 /// Mirrors ClientChallengesPage.jsx: joined/available challenge lists that
 /// drill into ChallengeDetailScreen.
@@ -37,6 +39,14 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
   Widget build(BuildContext context) {
     final challenges = ref.watch(challengesProvider);
     final info = ref.watch(clientInfoProvider);
+    final pendingId = ref.watch(pendingChallengeIdProvider);
+    if (pendingId != null && _viewId != pendingId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _viewId = pendingId);
+        ref.read(pendingChallengeIdProvider.notifier).set(null);
+      });
+    }
 
     Widget? detail;
     if (_viewId != null) {
@@ -65,6 +75,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
               !isClientRegistered(c, info.id) && c.endDate.compareTo(now) >= 0,
         )
         .toList();
+    final occupying = occupyingChallenge(challenges, info.id, now);
 
     final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -108,12 +119,21 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                 ),
               ),
             ),
+            if (occupying != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: HintBox(text: kOneActiveChallengeMessage),
+              ),
             ...available.map(
               (c) => _ChallengeCard(
                 challenge: c,
-                showJoin: true,
+                showJoin: occupying == null,
                 onOpen: (card) => _open(card, c.id),
                 onJoin: (card) async {
+                  if (occupying != null) {
+                    showOneActiveChallengeWarning(context);
+                    return;
+                  }
                   try {
                     // join_challenge only adds the signed-in client, and it
                     // still works after clients can no longer edit the row.

@@ -10,6 +10,7 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/challenge.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../../client/challenges/challenge_leaderboard.dart";
 
 /// Mirrors CoachChallengesPage.jsx + CreateChallengeForm + CoachChallengeDetail.jsx
 /// — the coach side of the client-facing Challenges feature: create/manage
@@ -331,7 +332,6 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
     final isActive = challenge.startDate.compareTo(now) <= 0 && !isEnded;
     final ranked = rankChallengeParticipants(challenge, roster, records, bookings);
     final showPickWinner = (isEnded || isActive) && challenge.winnerMode == "coach";
-    final showPercent = scoreIsPercent(challenge);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -477,43 +477,22 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
           if (ranked.isEmpty)
             const HintBox(text: "No clients registered yet.")
           else
-            ...ranked.map(
-              (e) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: AppCard(
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 30,
-                        child: Text(
-                          "#${e.rank}",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            color: e.rank <= 3 ? AppColors.gold : AppColors.mute,
-                          ),
-                        ),
-                      ),
-                      Avatar(
-                              src: roster
-                                  .where((c) => c.id == e.clientId)
-                                  .map((c) => c.photo)
-                                  .firstOrNull,
-                              name: e.name,
-                              size: 32,
-                            ),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                      if (e.isWinner)
-                        const Padding(padding: EdgeInsets.only(right: 8), child: Text("\u{1F3C6}", style: TextStyle(fontSize: 16))),
-                      Text(
-                        "${_fmtScore(e.score)}${showPercent ? "%" : ""}",
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.txt),
-                      ),
-                    ],
+            ChallengeLeaderboardView(
+              challenge: challenge,
+              rows: [
+                for (final e in ranked)
+                  ChallengeLeaderboardRow(
+                    clientId: e.clientId,
+                    name: e.name,
+                    rank: e.rank,
+                    score: e.score,
+                    photo: e.photo,
+                    statLabel: e.stat?.display ?? formatChallengeNumber(e.score),
+                    isWinner: e.isWinner,
                   ),
-                ),
-              ),
+              ],
+              signedInClientId: "",
+              registered: false,
             ),
           const SizedBox(height: 20),
           Container(
@@ -533,8 +512,6 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
     );
   }
 }
-
-String _fmtScore(double score) => score % 1 == 0 ? score.toInt().toString() : score.toString();
 
 class _InfoLine extends StatelessWidget {
   _InfoLine({required this.label, required this.value, this.labelColor});
