@@ -2605,6 +2605,9 @@ class SupabaseService {
       paymentMethod: p["paymentMethod"] as String?,
       renewalDueOn: p["renewalDueOn"] as String?,
       cashReceiptKey: p["cashReceiptKey"] as String?,
+      billingPeriodStart: p["billingPeriodStart"] as String?,
+      billingPeriodEnd: p["billingPeriodEnd"] as String?,
+      billingPeriodInvoiceId: p["billingPeriodInvoiceId"] as String?,
     );
 
   /// Every entry of a `clients.plans` value, skipping anything malformed.

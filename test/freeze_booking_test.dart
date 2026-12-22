@@ -22,7 +22,7 @@ void main() {
     allowedTypes: const ["semi-private"],
   );
 
-  String inDays(int n) => isoDate(DateTime.parse(isoToday()).add(Duration(days: n)));
+  String inDays(int n) => isoDate(DateTime.parse(isoTodayPacific()).add(Duration(days: n)));
 
   Booking booking(String date, {String id = "b"}) => Booking(
         id: id,

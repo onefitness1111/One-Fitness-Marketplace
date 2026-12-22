@@ -106,15 +106,26 @@ async function holdsFor(admin: Admin, client: Row, frozenFrom: string, heldFrom:
   for (const row of planRows ?? []) planById.set(String(row.id), { id: row.id, ...(row.data || {}) });
 
   const month = frozenFrom.slice(0, 7);
+  // A paid period can start in the previous calendar month (for example
+  // Dec 21–Jan 20). Load enough days to cover that window.
+  const lookback = new Date(`${frozenFrom}T00:00:00Z`);
+  lookback.setUTCDate(lookback.getUTCDate() - 40);
+  const fromDay = lookback.toISOString().slice(0, 10);
   const { data: bookings, error: bookErr } = await admin.from("bookings")
     .select("plan_id, date, attendance_status, cancelled_at, is_physical_assessment")
     .eq("client_id", client.profile_id)
-    .gte("date", `${month}-01`)
+    .gte("date", fromDay)
     .lt("date", `${monthAfter(month)}-01`);
   if (bookErr) throw new Error("Couldn't read the client's bookings.");
 
   const legacyValue = client.session_count_override == null ? null : Number(client.session_count_override);
-  const result = applyFreezeHolds(plans, planById, bookings ?? [], { month, frozenFrom, heldFrom, heldUntil }, (planId: string) => {
+  const result = applyFreezeHolds(plans, planById, bookings ?? [], {
+    month,
+    frozenFrom,
+    heldFrom,
+    heldUntil,
+    anchorDay: client.billing_anchor_day ?? null,
+  }, (planId: string) => {
     if (legacyValue == null || client.membership_plan_id !== planId) return null;
     return { applies: true, value: legacyValue, month: client.session_count_override_month ?? null };
   });

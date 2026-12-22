@@ -46,6 +46,9 @@ class ClientPlanEnrollment {
     this.paymentMethod,
     this.renewalDueOn,
     this.cashReceiptKey,
+    this.billingPeriodStart,
+    this.billingPeriodEnd,
+    this.billingPeriodInvoiceId,
   });
 
   final String planId;
@@ -149,6 +152,16 @@ class ClientPlanEnrollment {
   /// The cash payment that last wrote this entry, so a retry does not reset it.
   final String? cashReceiptKey;
 
+  /// First Pacific day of the last successful paid billing period.
+  final String? billingPeriodStart;
+
+  /// First Pacific day after that paid period. Exclusive, matching Stripe.
+  final String? billingPeriodEnd;
+
+  /// Invoice that last opened [billingPeriodStart]. A retry of the same
+  /// invoice leaves the period and the session counts unchanged.
+  final String? billingPeriodInvoiceId;
+
   /// True when [today] ("YYYY-MM-DD") is in the held-sessions window.
   bool holdActiveOn(String today) =>
       heldSessions != null &&
@@ -182,6 +195,9 @@ class ClientPlanEnrollment {
     bool clearMaxSessionsOverride = false,
     int? rolloverMaxOverride,
     bool clearRolloverMaxOverride = false,
+    String? billingPeriodStart,
+    String? billingPeriodEnd,
+    String? billingPeriodInvoiceId,
   }) =>
       ClientPlanEnrollment(
         planId: planId,
@@ -212,6 +228,9 @@ class ClientPlanEnrollment {
         paymentMethod: paymentMethod,
         renewalDueOn: renewalDueOn,
         cashReceiptKey: cashReceiptKey,
+        billingPeriodStart: billingPeriodStart ?? this.billingPeriodStart,
+        billingPeriodEnd: billingPeriodEnd ?? this.billingPeriodEnd,
+        billingPeriodInvoiceId: billingPeriodInvoiceId ?? this.billingPeriodInvoiceId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -244,5 +263,8 @@ class ClientPlanEnrollment {
         if (paymentMethod != null) "paymentMethod": paymentMethod,
         if (renewalDueOn != null) "renewalDueOn": renewalDueOn,
         if (cashReceiptKey != null) "cashReceiptKey": cashReceiptKey,
+        if (billingPeriodStart != null) "billingPeriodStart": billingPeriodStart,
+        if (billingPeriodEnd != null) "billingPeriodEnd": billingPeriodEnd,
+        if (billingPeriodInvoiceId != null) "billingPeriodInvoiceId": billingPeriodInvoiceId,
       };
 }

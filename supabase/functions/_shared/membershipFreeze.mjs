@@ -20,6 +20,7 @@
 import { wallTimeToUtc } from "./calendarFeed.mjs";
 import { clampAnchorDay } from "./billingAnchor.mjs";
 import { baseSessionAllowance, pacificCalendar, planKind } from "./membershipRollover.mjs";
+import { periodContains, resolveMembershipPeriod } from "./membershipBillingPeriod.mjs";
 
 export const FREEZE_TIME_ZONE = "America/Los_Angeles";
 
@@ -100,7 +101,7 @@ const NOT_COUNTED = new Set(["early-cancel", "late-cancel"]);
 
 /// Bookings on [planId] dated in [month] that hold a spot: not cancelled,
 /// not an early or late cancel, not a physical assessment.
-export function bookingsTowardLimit(bookings, planId, month) {
+export function bookingsTowardLimit(bookings, planId, month, period = null) {
   let n = 0;
   for (const b of bookings || []) {
     const id = b.planId ?? b.plan_id;
@@ -109,7 +110,12 @@ export function bookingsTowardLimit(bookings, planId, month) {
     if (b.isPhysicalAssessment || b.is_physical_assessment) continue;
     const attendance = b.attendanceStatus ?? b.attendance_status ?? b.attendance ?? "";
     if (NOT_COUNTED.has(attendance)) continue;
-    if (!String(b.date || "").startsWith(month)) continue;
+    const date = String(b.date || "");
+    if (period) {
+      if (!periodContains(period, date)) continue;
+    } else if (!date.startsWith(month)) {
+      continue;
+    }
     n += 1;
   }
   return n;
@@ -119,13 +125,17 @@ export function bookingsTowardLimit(bookings, planId, month) {
 ///
 /// Rolled-over sessions are spent first, since they expire sooner, and are
 /// never held themselves.
-export function heldSessionsFor(plan, enrollment, bookings, month, legacy) {
+export function heldSessionsFor(plan, enrollment, bookings, month, legacy, period = null) {
   if (planKind(plan) !== "membership") return 0;
-  const base = baseSessionAllowance(plan, enrollment, month, legacy);
-  const rollover = enrollment?.rolloverMonth === month
+  const key = period?.key || month;
+  const clock = period ? { today: period.start, periodStart: period.start } : null;
+  const base = baseSessionAllowance(plan, enrollment, key, legacy, clock);
+  const rollover = (period
+    ? enrollment?.rolloverMonth === period.key || String(enrollment?.rolloverMonth || "") === month
+    : enrollment?.rolloverMonth === month)
     ? Math.max(0, Math.trunc(Number(enrollment.rolloverSessions) || 0))
     : 0;
-  const booked = bookingsTowardLimit(bookings, enrollment?.planId || plan.id, month);
+  const booked = bookingsTowardLimit(bookings, enrollment?.planId || plan.id, month, period);
   const fromBase = Math.max(0, booked - rollover);
   return Math.max(0, base - fromBase);
 }
@@ -152,7 +162,12 @@ export function applyFreezeHolds(plans, planById, bookings, window, legacyFor) {
     // A membership with no session count is unlimited. Nothing to hold, and
     // writing 0 would cap it.
     if (!sessionLimited(plan, entry, legacy)) return entry;
-    const held = heldSessionsFor(plan, entry, bookings, window.month, legacy);
+    const period = window.period || resolveMembershipPeriod({
+      today: window.frozenFrom || `${window.month}-01`,
+      enrollment: entry,
+      anchorDay: window.anchorDay ?? null,
+    });
+    const held = heldSessionsFor(plan, entry, bookings, window.month, legacy, period);
     changed = true;
     return {
       ...entry,

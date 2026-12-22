@@ -3,6 +3,7 @@ import "../../data/models/client_info.dart";
 import "../../data/models/client_plan.dart";
 import "../../data/models/membership_plan.dart";
 import "date_utils.dart";
+import "membership_billing_period.dart";
 import "membership_utils.dart" show bookingOccupiesLimit;
 
 /// Membership freeze rules the app shows. The server has the same rules in
@@ -61,10 +62,11 @@ ClientPlanEnrollment? activeHold(ClientInfo info, MembershipPlan plan, String to
   List<Booking> bookings, {
   String? today,
 }) {
-  final day = today ?? isoToday();
+  final day = today ?? isoTodayPacific();
   final hold = activeHold(info, plan, day);
   if (hold == null) return null;
-  final rollover = hold.rolloverMonth == day.substring(0, 7) && hold.rolloverSessions > 0 ? hold.rolloverSessions : 0;
+  final period = membershipPeriodFor(info, hold, today: day);
+  final rollover = periodStampApplies(hold.rolloverMonth, periodKey: period.key, today: day, periodStart: period.start) && hold.rolloverSessions > 0 ? hold.rolloverSessions : 0;
   final total = (hold.heldSessions ?? 0) + rollover;
   var booked = 0;
   for (final b in bookings) {
@@ -83,10 +85,11 @@ String heldSessionsLine(int left, String until) =>
 /// The held-sessions line from plan entries alone, for right after an
 /// unfreeze, before bookings are reloaded. Null when nothing is held.
 String? heldSessionsLineFromPlans(List<ClientPlanEnrollment> plans, {String? today}) {
-  final day = today ?? isoToday();
+  final day = today ?? isoTodayPacific();
   for (final e in plans) {
     if (e.status != "active" || !e.holdActiveOn(day)) continue;
-    final rollover = e.rolloverMonth == day.substring(0, 7) && e.rolloverSessions > 0 ? e.rolloverSessions : 0;
+    final period = resolveMembershipPeriod(today: day, enrollment: e);
+    final rollover = periodStampApplies(e.rolloverMonth, periodKey: period.key, today: day, periodStart: period.start) && e.rolloverSessions > 0 ? e.rolloverSessions : 0;
     return heldSessionsLine((e.heldSessions ?? 0) + rollover, e.heldUntil!);
   }
   return null;

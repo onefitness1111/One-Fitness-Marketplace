@@ -2,6 +2,7 @@ import "../../data/models/booking.dart";
 import "../../data/models/client_info.dart";
 import "../../data/models/membership_plan.dart";
 import "date_utils.dart";
+import "membership_billing_period.dart";
 import "membership_rollover.dart";
 import "membership_utils.dart";
 
@@ -93,8 +94,9 @@ String? activeEnrollmentStart(ClientInfo info, String planId) {
 
 /// True when this plan has a session cap. An open-ended plan is not "at 0".
 bool sessionCountIsCapped(ClientInfo info, MembershipPlan plan) {
-  final month = isoToday().substring(0, 7);
-  if (sessionOverrideIsSet(info, plan, month)) return true;
+  final today = isoTodayPacific();
+  final period = membershipPeriodFor(info, activeEnrollment(info, plan.id), today: today);
+  if (sessionOverrideIsSet(info, plan, period.key, today: today, periodStart: period.start)) return true;
   final max = plan.maxSessions;
   return max != null && max > 0;
 }
