@@ -2,6 +2,7 @@ import "dart:async";
 
 import "../../data/models/comm_message.dart";
 import "../utils/coach_names.dart";
+import "chat_formatting.dart";
 import "coach_thread_scope.dart";
 import "owner_inbox.dart";
 
@@ -226,7 +227,7 @@ IncomingPlan planIncomingMessages({
       clientId: item.clientId,
       threadKey: item.threadKey,
       title: titleFor(item.clientId, item.message),
-      body: item.message.text,
+      body: stripChatFormatting(item.message.text),
     );
   }
   return IncomingPlan(banner: banner, markReadKeys: markRead, claimIds: claim);

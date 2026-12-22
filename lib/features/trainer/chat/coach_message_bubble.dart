@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../../../core/chat/chat_formatting.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/chat_channels.dart";
 import "../../../core/widgets/message_reactions.dart";
@@ -53,7 +54,7 @@ class CoachMessageBubble extends StatelessWidget {
                   border: isMine ? null : Border.all(color: AppColors.line),
                   borderRadius: radius,
                 ),
-                child: Text(
+                child: FormattedChatText(
                   message.text,
                   style: TextStyle(color: isMine ? AppColors.onGold : AppColors.txt, fontSize: 14, height: 1.35),
                 ),

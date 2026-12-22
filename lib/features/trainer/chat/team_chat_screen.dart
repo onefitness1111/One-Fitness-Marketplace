@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../../../core/chat/chat_formatting.dart";
 import "../../../core/chat/live_messages.dart";
 import "../../../core/chat/message_sync.dart";
 import "../../../core/navigation/local_back_stack.dart";
@@ -101,6 +102,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
   /// Person highlighted in the setup list, before "Start chat".
   String? _pick;
   final _text = TextEditingController();
+  final _focus = FocusNode();
   final _scroll = ScrollController();
   Set<ChatChannel> _channels = {...defaultChatChannels};
   bool _sending = false;
@@ -161,6 +163,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
       } catch (_) {}
     }
     _text.dispose();
+    _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -229,20 +232,20 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
         notifyPush(
           profileId: t["id"] as String,
           title: "Message from $myName",
-          body: body,
+          body: chatOutboundPlainText(body),
           data: notificationFields("team-chat", {"thread_id": key}),
         );
         if (chosen.contains(ChatChannel.email)) {
           SupabaseService.sendEmail(
             profileId: t["id"] as String,
             subject: "Message from $myName — ONE Fitness",
-            text: body,
+            text: chatOutboundPlainText(body),
           ).catchError((Object e) {});
         }
         if (!toMarket && chosen.contains(ChatChannel.sms)) {
           // The in-app message is already saved above. A failed text should
           // say why, and must not remove that message.
-          SupabaseService.sendSms(profileId: t["id"] as String, text: "$myName: $body").catchError((Object e) {
+          SupabaseService.sendSms(profileId: t["id"] as String, text: "$myName: ${chatOutboundPlainText(body)}").catchError((Object e) {
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(staffTextSendError(e))),
@@ -262,7 +265,8 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
 
   String? _lastBody(String key) {
     final t = _thread(key);
-    return t.isEmpty ? null : (t.last["body"] as String?);
+    if (t.isEmpty) return null;
+    return stripChatFormatting(t.last["body"] as String? ?? "");
   }
 
   void _publishOpenThread() {
@@ -429,6 +433,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text("SMS isn't available for $kMarketplaceName.", style: TextStyle(fontSize: 11, color: AppColors.mute)),
                   ),
+                ChatFormatToolbar(controller: _text, focusNode: _focus),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -436,6 +441,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
                       child: TextField(
                         onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                         controller: _text,
+                        focusNode: _focus,
                         minLines: 1,
                         maxLines: 4,
                         keyboardType: TextInputType.multiline,
@@ -488,7 +494,7 @@ class StaffChatBubble extends StatelessWidget {
           children: [
             if (senderName != null)
               Text(senderName!, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.mute)),
-            Text(text, style: TextStyle(fontSize: 14, color: mine ? AppColors.onGold : AppColors.txt)),
+            FormattedChatText(text, style: TextStyle(fontSize: 14, color: mine ? AppColors.onGold : AppColors.txt)),
           ],
         ),
       ),

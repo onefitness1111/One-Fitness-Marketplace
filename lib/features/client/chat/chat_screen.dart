@@ -4,6 +4,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
+import "../../../core/chat/chat_formatting.dart";
 import "../../../core/chat/client_recipients.dart";
 import "../../../core/chat/live_messages.dart";
 import "../../../core/chat/message_sync.dart";
@@ -72,6 +73,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _msgController = TextEditingController();
+  final _msgFocus = FocusNode();
   final _scrollController = ScrollController();
   bool _prefsLoaded = false;
   String? _recipientId; // coach id or "business"
@@ -121,6 +123,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void dispose() {
     OpenChatThread.shellKey = null;
     _msgController.dispose();
+    _msgFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -358,7 +361,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         "chat-to-staff",
         chatToStaffNotifyFields(
           profileId: selectedCoach.id,
-          body: text,
+          body: chatOutboundPlainText(text),
           messageId: savedRow.id,
         ),
       );
@@ -370,7 +373,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         SupabaseService.sendEmail(
           profileId: profileId,
           subject: "New message from ${info.name.trim().isEmpty ? "a client" : info.name.trim()} — $business",
-          text: text,
+          text: chatOutboundPlainText(text),
         ).catchError((Object e) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -407,7 +410,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         id: coach.id,
         name: coach.displayTitle,
         photo: coach.photo,
-        preview: _clientText(last, coach.id),
+        preview: stripChatFormatting(_clientText(last, coach.id)),
         at: last.sentAt,
         outgoing: last.who == "client",
         unread: unreadKeys.contains(coach.id),
@@ -592,6 +595,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         const SmsOptInPromptSlot(padding: EdgeInsets.fromLTRB(16, 0, 16, 8)),
         _Composer(
           controller: _msgController,
+          focusNode: _msgFocus,
           recipientName: selectedCoach.displayTitle,
           onSend: () => _send(selectedCoach: selectedCoach, info: info),
         ),
@@ -1258,7 +1262,7 @@ class _Bubble extends StatelessWidget {
                   border: isMine ? null : Border.all(color: AppColors.line),
                   borderRadius: radius,
                 ),
-                child: Text(
+                child: FormattedChatText(
                   displayText ?? message.text,
                   style: TextStyle(color: isMine ? AppColors.onGold : AppColors.txt, fontSize: 14, height: 1.35),
                 ),
@@ -1316,8 +1320,14 @@ class _ChannelBadge extends StatelessWidget {
 /// Bottom composer, pinned above the tab bar — a single rounded input that
 /// grows to 4 lines then scrolls, and a circular send button.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.controller, required this.recipientName, required this.onSend});
+  const _Composer({
+    required this.controller,
+    required this.focusNode,
+    required this.recipientName,
+    required this.onSend,
+  });
   final TextEditingController controller;
+  final FocusNode focusNode;
   final String recipientName;
   final VoidCallback onSend;
 
@@ -1356,6 +1366,7 @@ class _ComposerState extends State<_Composer> {
           children: [
             const ChatSavedNotice(),
             const PushOffHint(),
+            ChatFormatToolbar(controller: widget.controller, focusNode: widget.focusNode),
             Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -1365,6 +1376,7 @@ class _ComposerState extends State<_Composer> {
                 child: TextField(
                   onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                   controller: widget.controller,
+                  focusNode: widget.focusNode,
       keyboardType: TextInputType.multiline,
       textCapitalization: TextCapitalization.sentences,
                   minLines: 1,

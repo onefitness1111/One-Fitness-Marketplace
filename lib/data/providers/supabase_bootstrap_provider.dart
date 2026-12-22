@@ -2,6 +2,7 @@ import "dart:async";
 import "package:flutter/widgets.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../../core/chat/chat_formatting.dart";
 import "../../core/chat/live_messages.dart";
 import "../../core/chat/message_sync.dart";
 import "../../core/chat/unread_chat.dart";
@@ -770,12 +771,20 @@ Map<String, dynamic>? _adaptForegroundBanner(Ref ref, Map<String, dynamic> data)
   }
   if (id.isNotEmpty) _announcedMessageIds.add(id);
   final type = (data["type"] ?? data["kind"] ?? "").toString().toLowerCase();
-  if (type == "team-chat" || type == "team-message" || type == "staff-chat") return data;
+  if (type == "team-chat" || type == "team-message" || type == "staff-chat") {
+    return _stripChatPushBody(data);
+  }
   final viewer = _viewerKind(ref);
-  if (viewer == null) return data;
+  if (viewer == null) return _stripChatPushBody(data);
   final title = _pushBannerTitle(ref, viewer, data);
-  if (title == null) return data;
-  return {...data, "title": title};
+  if (title == null) return _stripChatPushBody(data);
+  return _stripChatPushBody({...data, "title": title});
+}
+
+Map<String, dynamic> _stripChatPushBody(Map<String, dynamic> data) {
+  final body = data["body"]?.toString();
+  if (body == null || body.isEmpty) return data;
+  return {...data, "body": stripChatFormatting(body)};
 }
 
 String? _pushBannerTitle(dynamic ref, ChatViewerKind viewer, Map<String, dynamic> data) {

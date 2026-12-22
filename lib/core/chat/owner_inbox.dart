@@ -5,6 +5,7 @@ import "../../data/models/squad_chat_message.dart";
 import "../../data/models/trainer.dart";
 import "../utils/coach_names.dart";
 import "../utils/chat_channels.dart";
+import "chat_formatting.dart";
 
 /// Filter value for every coach plus the business threads.
 const kOwnerFilterAll = "all";
@@ -167,7 +168,7 @@ String _squadPreview(SquadChatMessage message) {
   if (message.type == "shared_progress" || (shareKind != null && shareKind.isNotEmpty)) {
     return kSquadSharedProgressPreview;
   }
-  return message.text ?? "";
+  return stripChatFormatting(message.text ?? "");
 }
 
 /// Every client thread the owner should see, newest activity first.
@@ -204,7 +205,7 @@ List<OwnerInboxRow> ownerClientThreads({
         coachKey: entry.key,
         title: client.name,
         coachLabel: business ? kOneFitnessLabel : (coachNames[entry.key] ?? coachPublicName()),
-        preview: last.text,
+        preview: stripChatFormatting(last.text),
         at: last.sentAt,
         unread: unread,
         photo: client.photo,

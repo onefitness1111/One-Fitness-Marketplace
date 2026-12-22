@@ -6,6 +6,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "../../../core/notifications/push_prompt.dart";
+import "../../../core/chat/chat_formatting.dart";
 import "../../../core/chat/live_messages.dart";
 import "../../../core/chat/message_sync.dart";
 import "../../../core/chat/unread_chat.dart";
@@ -93,6 +94,7 @@ class CoachChatScreen extends ConsumerStatefulWidget {
 
 class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
   final _msgController = TextEditingController();
+  final _msgFocus = FocusNode();
   final _scrollController = ScrollController();
   bool _prefsLoaded = false;
   String? _recipientId;
@@ -243,7 +245,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       out.add(ChatConversation(
         id: "staff:$key",
         name: staffLabel(t),
-        preview: last["body"] as String? ?? "",
+        preview: stripChatFormatting(last["body"] as String? ?? ""),
         at: DateTime.tryParse(last["created_at"]?.toString() ?? "")?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0),
         outgoing: last["sender_id"] == _me,
         unread: unreadKeys.contains("staff:$key"),
@@ -276,7 +278,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         ChatConversation(
           id: "pair:${e.key}",
           name: e.key.split(":").map(_staffName).join(" ↔ "),
-          preview: e.value.last["body"] as String? ?? "",
+          preview: stripChatFormatting(e.value.last["body"] as String? ?? ""),
           at: DateTime.tryParse(e.value.last["created_at"]?.toString() ?? "")?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0),
         ),
     ];
@@ -314,7 +316,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                             children: [
                               Text(_staffName(m["sender_id"] as String?), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gold)),
                               const SizedBox(height: 3),
-                              Text(m["body"] as String? ?? "", style: const TextStyle(fontSize: 14)),
+                              FormattedChatText(m["body"] as String? ?? "", style: const TextStyle(fontSize: 14)),
                             ],
                           ),
                         ),
@@ -368,6 +370,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       } catch (_) {}
     }
     _msgController.dispose();
+    _msgFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -618,7 +621,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         notifyPush(
           profileId: client.id,
           title: "New message from $from",
-          body: text,
+          body: chatOutboundPlainText(text),
           data: notificationFields("chat", {
             "thread_id": isOwnerSend ? (replyCoach ?? "business") : trainerAuth,
             "message_id": saved.id,
@@ -650,7 +653,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       SupabaseService.sendEmail(
         profileId: client.id,
         subject: "New message from $from — ${settings.businessName}",
-        text: text,
+        text: chatOutboundPlainText(text),
       ).catchError((Object e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -682,7 +685,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         id: c.id,
         name: c.name,
         photo: c.photo,
-        preview: last.text,
+        preview: stripChatFormatting(last.text),
         at: last.sentAt,
         outgoing: last.who == "trainer",
         // Unread comes from this coach's own read marks (thread_reads).
@@ -1108,6 +1111,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         ),
         _Composer(
           controller: _msgController,
+          focusNode: _msgFocus,
           recipientName: client.name,
           replyAs: isOwner ? kOwnerReplyLabel : null,
           onSend: () => _send(client: client, settings: settings, channels: _allowedChannels(_channels), trainerAuth: trainerAuth),
@@ -1568,11 +1572,13 @@ class _DaySeparator extends StatelessWidget {
 class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
+    required this.focusNode,
     required this.recipientName,
     required this.onSend,
     this.replyAs,
   });
   final TextEditingController controller;
+  final FocusNode focusNode;
   final String recipientName;
   final VoidCallback onSend;
 
@@ -1625,6 +1631,7 @@ class _ComposerState extends State<_Composer> {
               ),
             const ChatSavedNotice(),
             const PushOffHint(),
+            ChatFormatToolbar(controller: widget.controller, focusNode: widget.focusNode),
             Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -1634,6 +1641,7 @@ class _ComposerState extends State<_Composer> {
                 child: TextField(
                   onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                   controller: widget.controller,
+                  focusNode: widget.focusNode,
       keyboardType: TextInputType.multiline,
       textCapitalization: TextCapitalization.sentences,
                   minLines: 1,
