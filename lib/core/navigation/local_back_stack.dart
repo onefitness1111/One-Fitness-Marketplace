@@ -37,11 +37,18 @@ final localBackStackProvider = NotifierProvider<LocalBackStackNotifier, List<Voi
 /// Wrap the relevant part of a screen's `build()` with this wherever the
 /// screen has local "sub-view" state that isn't its own shell-level mode
 /// — pass the same "is a sub-view open" condition and close-closure the
-/// screen's own Back/Cancel button already uses. While [isOpen] is true,
+/// screen's own Back/Cancel button already uses. While [isOpen] is true
+/// and this scope is on the screen the user is actually looking at,
 /// [onBack] is pushed onto [localBackStackProvider]; it's popped again as
-/// soon as [isOpen] goes false, or on dispose (covers navigating away
-/// mid-sub-view, e.g. via the drawer, without the local Back button ever
-/// having been tapped).
+/// soon as [isOpen] goes false, the scope is hidden (another kept tab, a
+/// drawer page, or a detail covering this one), or on dispose (covers
+/// navigating away mid-sub-view, e.g. via the drawer, without the local
+/// Back button ever having been tapped).
+///
+/// Hidden scopes leave the stack. The trainer shell keeps Dashboard, Chat,
+/// and the other bottom tabs mounted, so a live workout's "Save this
+/// workout?" handler stays registered only while that workout is the
+/// screen on display.
 ///
 /// A screen with several mutually-exclusive local fields (e.g. Booking's
 /// `_cancelTarget`/`_denied`/`_picking`) combines them: `isOpen: a != null
@@ -66,6 +73,7 @@ class _LocalBackScopeState extends ConsumerState<LocalBackScope> {
   // re-pushed just because the closure reference changed.
   void _handler() => widget.onBack();
   bool _pushed = false;
+  bool _visible = true;
 
   /// Held in a field rather than read through `ref` on demand: dispose runs
   /// once the element is already deactivated, and reading a provider through
@@ -75,13 +83,37 @@ class _LocalBackScopeState extends ConsumerState<LocalBackScope> {
   late final LocalBackStackNotifier _stack =
       ref.read(localBackStackProvider.notifier);
 
+  /// True when this scope is on the page the user can see. [IndexedStack]
+  /// reports that through [Visibility.of]; [Offstage] covers a kept tab
+  /// sitting behind a drawer page and a list sitting under an open detail.
+  ///
+  /// Read during [didChangeDependencies] and [build] so the post-frame
+  /// sync does not look up inherited widgets outside those phases.
+  void _readVisibility() {
+    if (!Visibility.of(context)) {
+      _visible = false;
+      return;
+    }
+    var hidden = false;
+    context.visitAncestorElements((ancestor) {
+      final ancestorWidget = ancestor.widget;
+      if (ancestorWidget is Offstage && ancestorWidget.offstage) {
+        hidden = true;
+        return false;
+      }
+      return true;
+    });
+    _visible = !hidden;
+  }
+
   void _sync() {
     if (!mounted) return;
     final stack = _stack;
-    if (widget.isOpen && !_pushed) {
+    final shouldPush = widget.isOpen && _visible;
+    if (shouldPush && !_pushed) {
       stack.push(_handler);
       _pushed = true;
-    } else if (!widget.isOpen && _pushed) {
+    } else if (!shouldPush && _pushed) {
       stack.pop(_handler);
       _pushed = false;
     }
@@ -108,9 +140,21 @@ class _LocalBackScopeState extends ConsumerState<LocalBackScope> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Subscribe so a kept tab becoming hidden, or coming back, re-syncs
+    // even when [isOpen] itself did not change.
+    _readVisibility();
+    _syncAfterFrame();
+  }
+
+  @override
   void didUpdateWidget(covariant LocalBackScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isOpen != oldWidget.isOpen) _syncAfterFrame();
+    // Offstage is not inherited, so a drawer page covering the kept tabs
+    // arrives here as a parent rebuild rather than didChangeDependencies.
+    _readVisibility();
+    _syncAfterFrame();
   }
 
   @override
@@ -150,5 +194,10 @@ class _LocalBackScopeState extends ConsumerState<LocalBackScope> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    final wasVisible = _visible;
+    _readVisibility();
+    if (wasVisible != _visible) _syncAfterFrame();
+    return widget.child;
+  }
 }
