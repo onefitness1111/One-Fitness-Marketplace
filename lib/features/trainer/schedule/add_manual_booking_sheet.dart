@@ -46,7 +46,7 @@ Future<void> showAddManualBookingSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: _AddManualBookingBody(initialDate: initialDate, initialTrainerId: initialTrainerId, initialSlot: initialSlot, initialDurationMin: initialDurationMin, initialSessionType: initialSessionType, initialDiscipline: initialDiscipline, initialClientId: initialClientId),
     ),
   );
@@ -447,9 +447,11 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
     final usesDiscipline = !legacyAssessment && sessionTypeUsesDiscipline(_sessionType);
 
     if (_picking) {
-      return Padding(
+      return ListView(
+        shrinkWrap: true,
         padding: const EdgeInsets.all(18),
-        child: Column(
+        children: [
+          Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -460,6 +462,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
                 })),
           ],
         ),
+        ],
       );
     }
 
@@ -476,9 +479,11 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) setState(() => _pickingCoach = false);
         },
-        child: Padding(
+        child: ListView(
+          shrinkWrap: true,
           padding: const EdgeInsets.all(18),
-          child: Column(
+          children: [
+            Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -500,6 +505,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
               ),
             ],
           ),
+          ],
         ),
       );
     }
@@ -508,9 +514,11 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
     final trainerName = trainerMatches.isNotEmpty ? trainerMatches.first.displayTitle : null;
     final trainerPhoto = trainerMatches.isNotEmpty ? trainerMatches.first.photo : null;
 
-    return SingleChildScrollView(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.all(18),
-      child: Column(
+      children: [
+        Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -613,7 +621,8 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
             child: Text(_saving ? "Booking…" : "Book session"),
           ),
         ],
-      ),
+        ),
+      ],
     );
   }
 }

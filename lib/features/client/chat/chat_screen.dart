@@ -249,7 +249,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       backgroundColor: AppColors.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: _RecipientSetup(
           realCandidates: realCandidates,
           businessName: businessName,
@@ -848,9 +848,11 @@ class _RecipientSetupState extends ConsumerState<_RecipientSetup> {
     // The channels can't be emptied, so only the recipient gates Confirm.
     final canConfirm = _recipientId != null && canSendOn(_channels);
 
-    return SingleChildScrollView(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
+      children: [
+        Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -901,7 +903,8 @@ class _RecipientSetupState extends ConsumerState<_RecipientSetup> {
             ],
           ),
         ],
-      ),
+        ),
+      ],
     );
   }
 

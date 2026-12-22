@@ -531,7 +531,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
       context: source,
       background: AppColors.card,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: _RecipientSetup(
           roster: roster,
           viewerIsOwner: ref.read(trainerAuthProvider) == "owner",
@@ -1331,9 +1331,11 @@ class _RecipientSetupState extends State<_RecipientSetup> {
         .where((t) => !searching || ((t["name"] as String?) ?? "").toLowerCase().contains(q))
         .toList();
 
-    return SingleChildScrollView(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
+      children: [
+        Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1478,7 +1480,8 @@ class _RecipientSetupState extends State<_RecipientSetup> {
             ],
           ),
         ],
-      ),
+        ),
+      ],
     );
   }
 }

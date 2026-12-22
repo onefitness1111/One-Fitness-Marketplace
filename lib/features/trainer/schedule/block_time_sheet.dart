@@ -15,7 +15,7 @@ Future<void> showBlockTimeSheet(BuildContext context, WidgetRef ref, {required S
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: _BlockTimeBody(date: date, trainerId: trainerId),
     ),
   );
@@ -61,9 +61,11 @@ class _BlockTimeBodyState extends ConsumerState<_BlockTimeBody> {
       return startMin != null && endMin != null && b.slot >= startMin && b.slot < endMin;
     }).toList();
 
-    return SingleChildScrollView(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.all(18),
-      child: Column(
+      children: [
+        Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -165,7 +167,8 @@ class _BlockTimeBodyState extends ConsumerState<_BlockTimeBody> {
             child: Text(_saving ? "Blocking…" : "Block time"),
           ),
         ],
-      ),
+        ),
+      ],
     );
   }
 }
