@@ -206,6 +206,59 @@ void main() {
     });
   });
 
+  group("rank 6+ privacy", () {
+    test("other #6+ stats are omitted from a client payload", () {
+      final payload = [
+        for (var i = 1; i <= 7; i++)
+          LeaderboardEntry(
+            clientId: "c$i",
+            name: "Client $i Fullname",
+            score: (20 - i).toDouble(),
+            rank: i,
+            metricLabel: "-${20 - i}.0 lbs",
+            exerciseName: "Bench Press",
+            startWeight: 135,
+            currentWeight: 160,
+            delta: 25,
+          ),
+      ];
+      final redacted = redactLeaderboardPayload(payload, viewerId: "c6");
+      expect(redacted[4].metricLabel, isNotNull);
+      expect(redacted[5].clientId, "c6");
+      expect(redacted[5].metricLabel, "-14.0 lbs");
+      expect(redacted[6].clientId, "c7");
+      expect(redacted[6].score, 0);
+      expect(redacted[6].metricLabel, isNull);
+      expect(redacted[6].exerciseName, isNull);
+      expect(redacted[6].startWeight, isNull);
+      expect(redacted[6].currentWeight, isNull);
+      expect(redacted[6].delta, isNull);
+    });
+
+    testWidgets("logged-in #6+ can tap their own row to view stats", (tester) async {
+      await tester.pumpWidget(_board(rows: _rows(7), me: "c6"));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key("leaderboard-self-inspect-hint")), findsOneWidget);
+      expect(find.byKey(const Key("leaderboard-stat-6")), findsNothing);
+      await tester.tap(find.byKey(const Key("leaderboard-self-inspect")));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key("leaderboard-self-inspect-sheet")), findsOneWidget);
+      expect(find.text("182 lbs"), findsOneWidget);
+      expect(find.text("175.6 lbs"), findsOneWidget);
+      expect(find.text("Lost 6.4 lbs"), findsOneWidget);
+    });
+
+    testWidgets("tapping another user's #6+ row does not reveal stats", (tester) async {
+      await tester.pumpWidget(_board(rows: _rows(7), me: "c6"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key("leaderboard-row-7")));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key("leaderboard-self-inspect-sheet")), findsNothing);
+      expect(find.byKey(const Key("leaderboard-stat-7")), findsNothing);
+      expect(find.text("-13.0 lbs"), findsNothing);
+    });
+  });
+
   group("share tiles", () {
     testWidgets("shareable leaderboard renders only ranks 1-3", (tester) async {
       await tester.pumpWidget(MaterialApp(

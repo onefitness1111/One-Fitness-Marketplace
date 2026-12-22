@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 
 import "../../../core/motion/crisp_entrance.dart";
+import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/motion/tactile_press.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/challenge_utils.dart";
@@ -25,6 +26,8 @@ class ChallengeLeaderboardView extends StatelessWidget {
     required this.signedInClientId,
     this.progressSpan,
     this.registered = false,
+    this.revealAllStats = false,
+    this.challengeCompleted = false,
     this.emptyText,
   });
 
@@ -33,6 +36,8 @@ class ChallengeLeaderboardView extends StatelessWidget {
   final String signedInClientId;
   final ChallengeProgressSpan? progressSpan;
   final bool registered;
+  final bool revealAllStats;
+  final bool challengeCompleted;
   final String? emptyText;
 
   int? get _myRank {
@@ -61,9 +66,16 @@ class ChallengeLeaderboardView extends StatelessWidget {
             child: ChallengeLeaderboardRowTile(
               row: rows[i],
               isMe: rows[i].clientId == signedInClientId,
+              revealAllStats: revealAllStats,
+              onInspectSelf: rows[i].clientId == signedInClientId &&
+                      !revealAllStats &&
+                      !leaderboardShowsStats(rows[i].rank)
+                  ? () => _openSelfInspect(context, rows[i])
+                  : null,
             ),
           ),
         if (shareKind != ChallengeShareKind.none &&
+            leaderboardShowsStats(_myRank ?? 99) &&
             (challengeShareOffersPodium(shareKind) || progressSpan != null)) ...[
           const SizedBox(height: 8),
           ChallengeShareBar(
@@ -75,6 +87,19 @@ class ChallengeLeaderboardView extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+
+  Future<void> _openSelfInspect(BuildContext context, ChallengeLeaderboardRow row) {
+    return showFluidSheet<void>(
+      context: context,
+      builder: (ctx) => ChallengeSelfInspectSheet(
+        challenge: challenge,
+        row: row,
+        span: progressSpan,
+        completed: challengeCompleted,
+        registered: registered,
+      ),
     );
   }
 }
@@ -102,15 +127,26 @@ class ChallengeLeaderboardRow {
 }
 
 class ChallengeLeaderboardRowTile extends StatelessWidget {
-  const ChallengeLeaderboardRowTile({super.key, required this.row, required this.isMe});
+  const ChallengeLeaderboardRowTile({
+    super.key,
+    required this.row,
+    required this.isMe,
+    this.revealAllStats = false,
+    this.onInspectSelf,
+  });
 
   final ChallengeLeaderboardRow row;
   final bool isMe;
+  final bool revealAllStats;
+  final VoidCallback? onInspectSelf;
+
+  bool get _showsStats => revealAllStats || row.showsStats;
 
   @override
   Widget build(BuildContext context) {
     final first = row.rank == 1;
-    return Container(
+    final inspectable = onInspectSelf != null;
+    final card = Container(
       key: Key("leaderboard-row-${row.rank}"),
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -136,14 +172,25 @@ class ChallengeLeaderboardRowTile extends StatelessWidget {
           Avatar(src: row.photo, name: row.name, size: 32),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              isMe ? "${row.name} (you)" : row.name,
-              key: Key("leaderboard-name-${row.rank}"),
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.txt),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isMe ? "${row.name} (you)" : row.name,
+                  key: Key("leaderboard-name-${row.rank}"),
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.txt),
+                ),
+                if (inspectable)
+                  Text(
+                    "Tap to view",
+                    key: const Key("leaderboard-self-inspect-hint"),
+                    style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w600),
+                  ),
+              ],
             ),
           ),
           if (row.isWinner) const Padding(padding: EdgeInsets.only(right: 8), child: Text("🏆")),
-          if (row.showsStats)
+          if (_showsStats)
             Flexible(
               child: Text(
                 row.statLabel ?? formatChallengeNumber(row.score),
@@ -152,6 +199,83 @@ class ChallengeLeaderboardRowTile extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.txt),
               ),
             ),
+          if (inspectable)
+            Icon(Icons.chevron_right, key: const Key("leaderboard-self-inspect-chevron"), color: AppColors.mute, size: 20),
+        ],
+      ),
+    );
+    if (!inspectable) return card;
+    return TactilePress.card(
+      child: GestureDetector(
+        key: const Key("leaderboard-self-inspect"),
+        onTap: onInspectSelf,
+        child: card,
+      ),
+    );
+  }
+}
+
+/// Private stats sheet for the signed-in client ranked #6 or below.
+class ChallengeSelfInspectSheet extends StatelessWidget {
+  const ChallengeSelfInspectSheet({
+    super.key,
+    required this.challenge,
+    required this.row,
+    required this.completed,
+    required this.registered,
+    this.span,
+  });
+
+  final Challenge challenge;
+  final ChallengeLeaderboardRow row;
+  final ChallengeProgressSpan? span;
+  final bool completed;
+  final bool registered;
+
+  @override
+  Widget build(BuildContext context) {
+    final shareKind = challengeShareKind(registered: registered, rank: row.rank);
+    return Padding(
+      key: const Key("leaderboard-self-inspect-sheet"),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("#${row.rank}  ·  ${row.name}", style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(height: 12),
+          _InspectLine(label: "Started", value: span?.startLabel ?? "—"),
+          _InspectLine(label: "Now", value: span?.finishLabel ?? (row.statLabel ?? "—")),
+          _InspectLine(label: "Progress", value: span?.summary ?? (row.statLabel ?? "—")),
+          if (completed && shareKind != ChallengeShareKind.none && span != null) ...[
+            const SizedBox(height: 12),
+            ChallengeShareBar(
+              challenge: challenge,
+              kind: shareKind,
+              rows: [row],
+              progressSpan: span,
+              clientName: row.name,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectLine extends StatelessWidget {
+  const _InspectLine({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(width: 72, child: Text(label, style: TextStyle(color: AppColors.mute, fontSize: 12, fontWeight: FontWeight.w700))),
+          Expanded(child: Text(value, key: Key("inspect-$label"), style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700))),
         ],
       ),
     );

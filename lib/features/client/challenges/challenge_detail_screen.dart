@@ -43,7 +43,10 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
 
   Future<void> _loadBoard() async {
     try {
-      final entries = await SupabaseService.loadChallengeLeaderboard(widget.challenge.id);
+      final entries = await SupabaseService.loadChallengeLeaderboard(
+        widget.challenge.id,
+        viewerId: ref.read(clientInfoProvider).id,
+      );
       if (!mounted) return;
       setState(() {
         _board = entries;
@@ -91,17 +94,24 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
     // While it loads, fall back to the client's own score if they're in the
     // challenge, so their number is there immediately rather than appearing
     // a beat later.
-    final board = [
-      ...(_board ??
-          (registered
-              ? [LeaderboardEntry(clientId: info.id, name: info.name, score: myScore, photo: info.photo)]
-              : const <LeaderboardEntry>[])),
-    ]..sort((a, b) => b.score.compareTo(a.score));
+    final board = redactLeaderboardPayload(
+      [
+        ...(_board ??
+            (registered
+                ? [LeaderboardEntry(clientId: info.id, name: info.name, score: myScore, photo: info.photo)]
+                : const <LeaderboardEntry>[])),
+      ],
+      viewerId: info.id,
+    );
     var rank = 1;
     final ranked = <(LeaderboardEntry, int)>[];
     for (var i = 0; i < board.length; i++) {
-      if (i > 0 && board[i].score < board[i - 1].score) rank = i + 1;
-      ranked.add((board[i], board[i].rank ?? rank));
+      if (board[i].rank != null) {
+        rank = board[i].rank!;
+      } else if (i > 0 && board[i].score < board[i - 1].score) {
+        rank = i + 1;
+      }
+      ranked.add((board[i], rank));
     }
     final rows = [
       for (final entry in ranked)
@@ -111,7 +121,9 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
           rank: entry.$2,
           score: entry.$1.clientId == info.id ? myStat.score : entry.$1.score,
           photo: entry.$1.photo ?? (entry.$1.clientId == info.id ? info.photo : null),
-          statLabel: entry.$1.clientId == info.id ? myStat.display : formatLeaderboardEntry(challenge, entry.$1),
+          statLabel: entry.$1.clientId == info.id
+              ? myStat.display
+              : (leaderboardShowsStats(entry.$2) ? formatLeaderboardEntry(challenge, entry.$1) : null),
           isWinner: challenge.winnerClientId == entry.$1.clientId,
         ),
     ];
@@ -346,6 +358,7 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
               rows: rows,
               signedInClientId: info.id,
               registered: registered,
+              challengeCompleted: isEnded,
               progressSpan: registered
                   ? challengeProgressSpan(info.id, challenge, client, bookings)
                   : null,

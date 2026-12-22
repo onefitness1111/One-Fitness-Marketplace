@@ -493,6 +493,7 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
               ],
               signedInClientId: "",
               registered: false,
+              revealAllStats: true,
             ),
           const SizedBox(height: 20),
           Container(

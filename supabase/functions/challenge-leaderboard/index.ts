@@ -98,23 +98,31 @@ serve(async (req) => {
           currentWeight?: number | null;
           delta?: number | null;
           metricLabel?: string | null;
-        }) => ({
-          clientId: e.clientId,
-          // A participant whose profile was deleted still holds a place on a
-          // finished board; dropping the row would silently renumber everyone
-          // below them.
-          name: nameById.get(e.clientId) ?? "Former member",
-          photo: photoById.get(e.clientId) ?? null,
-          score: e.score,
-          rank: e.rank,
-          exerciseName: e.exerciseName ?? null,
-          startWeight: e.startWeight ?? null,
-          currentWeight: e.currentWeight ?? null,
-          delta: e.delta ?? null,
-          // Rank 6+ still carry the label for the client's own progress
-          // tile; the in-app board hides it for those places.
-          metricLabel: e.metricLabel ?? null,
-        })),
+        }) => {
+          // Places 1-5 are public. Place 6+ stats go only to that client
+          // (or staff). A client payload must not include another #6+
+          // competitor's score, start, current, delta, or exercise.
+          const revealStats = isStaff || e.rank <= 5 || e.clientId === user.id;
+          return {
+            clientId: e.clientId,
+            // A participant whose profile was deleted still holds a place on a
+            // finished board; dropping the row would silently renumber everyone
+            // below them.
+            name: nameById.get(e.clientId) ?? "Former member",
+            photo: photoById.get(e.clientId) ?? null,
+            rank: e.rank,
+            ...(revealStats
+              ? {
+                  score: e.score,
+                  exerciseName: e.exerciseName ?? null,
+                  startWeight: e.startWeight ?? null,
+                  currentWeight: e.currentWeight ?? null,
+                  delta: e.delta ?? null,
+                  metricLabel: e.metricLabel ?? null,
+                }
+              : {}),
+          };
+        }),
       }),
       { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
     );

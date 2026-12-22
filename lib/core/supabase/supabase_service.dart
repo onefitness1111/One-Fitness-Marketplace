@@ -18,6 +18,7 @@ import "../coach/review_prompt.dart";
 import "../programs/client_tips.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
+import "../utils/challenge_utils.dart";
 import "../utils/date_utils.dart";
 import "../utils/merge_token_utils.dart";
 import "../utils/open_spots.dart";
@@ -4421,9 +4422,13 @@ class SupabaseService {
   /// names, scores and places, never the records behind them.
   ///
   /// Empty for a client who hasn't joined, and for a challenge nobody has.
-  static Future<List<LeaderboardEntry>> loadChallengeLeaderboard(String challengeId) async {
+  static Future<List<LeaderboardEntry>> loadChallengeLeaderboard(
+    String challengeId, {
+    String? viewerId,
+    bool staff = false,
+  }) async {
     final res = await _invokeFunction("challenge-leaderboard", {"challengeId": challengeId});
-    return [
+    final parsed = [
       for (final e in (res["entries"] as List?) ?? const [])
         if (e is Map)
           LeaderboardEntry(
@@ -4439,6 +4444,8 @@ class SupabaseService {
             rank: (e["rank"] as num?)?.toInt(),
           ),
     ];
+    if (viewerId == null || viewerId.isEmpty) return parsed;
+    return redactLeaderboardPayload(parsed, viewerId: viewerId, staff: staff);
   }
 
   /// Body sent to generate-ai-nutrition-program. Tips are not included.

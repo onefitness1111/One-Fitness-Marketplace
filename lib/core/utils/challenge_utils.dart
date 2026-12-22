@@ -170,6 +170,67 @@ bool needsClientLoggedScore(Challenge c) {
 /// Rank 1–5 show the live metric. Rank 6 and below show only rank + name.
 bool leaderboardShowsStats(int rank) => rank >= 1 && rank <= 5;
 
+/// Whether [viewerId] may see this place's stats on a client leaderboard.
+/// Staff admin views pass [staff] so coaches can still review every place.
+bool leaderboardStatsVisibleTo({
+  required int rank,
+  required String entryClientId,
+  required String viewerId,
+  bool staff = false,
+}) {
+  if (staff || leaderboardShowsStats(rank)) return true;
+  return entryClientId == viewerId;
+}
+
+/// Drop stats for every #6+ row the viewer is not allowed to inspect.
+LeaderboardEntry redactLeaderboardEntry(
+  LeaderboardEntry entry, {
+  required int rank,
+  required String viewerId,
+  bool staff = false,
+}) {
+  if (leaderboardStatsVisibleTo(
+    rank: rank,
+    entryClientId: entry.clientId,
+    viewerId: viewerId,
+    staff: staff,
+  )) {
+    return entry;
+  }
+  return LeaderboardEntry(
+    clientId: entry.clientId,
+    name: entry.name,
+    score: 0,
+    photo: entry.photo,
+    rank: entry.rank ?? rank,
+  );
+}
+
+/// Client-side privacy pass over a leaderboard payload.
+List<LeaderboardEntry> redactLeaderboardPayload(
+  List<LeaderboardEntry> entries, {
+  required String viewerId,
+  bool staff = false,
+}) {
+  final ranked = [...entries];
+  if (ranked.every((e) => e.rank != null)) {
+    ranked.sort((a, b) => a.rank!.compareTo(b.rank!));
+  } else {
+    ranked.sort((a, b) => b.score.compareTo(a.score));
+  }
+  var rank = 1;
+  final out = <LeaderboardEntry>[];
+  for (var i = 0; i < ranked.length; i++) {
+    if (ranked[i].rank != null) {
+      rank = ranked[i].rank!;
+    } else if (i > 0 && ranked[i].score < ranked[i - 1].score) {
+      rank = i + 1;
+    }
+    out.add(redactLeaderboardEntry(ranked[i], rank: rank, viewerId: viewerId, staff: staff));
+  }
+  return out;
+}
+
 /// A challenge the client has already joined and that has not ended yet
 /// occupies their one active slot.
 bool challengeOccupiesSlot(Challenge c, String today) => c.endDate.compareTo(today) >= 0;
