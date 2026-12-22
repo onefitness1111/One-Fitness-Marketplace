@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../auth/biometric_sign_in.dart";
 import "../supabase/supabase_service.dart";
 import "../theme/app_colors.dart";
 import "widgets.dart";
@@ -53,7 +54,13 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       _error = null;
     });
     try {
+      final email = SupabaseService.currentUser?.email ?? "";
       await SupabaseService.deleteMyAccount();
+      if (email.isNotEmpty) {
+        try {
+          await BiometricSignIn.platform().clearForEmail(email);
+        } catch (_) {}
+      }
       if (!mounted) return;
       widget.onDeleted();
     } catch (e) {

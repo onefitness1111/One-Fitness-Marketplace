@@ -7,6 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 // is presented as an Android fragment, so it needs a FragmentActivity host.
 // With plain FlutterActivity the sheet fails to launch at runtime.
 // Health Connect's permission request uses that same fragment result API.
+// local_auth's biometric prompt also requires a FragmentActivity.
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

@@ -3,6 +3,8 @@
          runtime; FirebaseMessaging.requestPermission() prompts for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Face unlock / fingerprint sign-in. local_auth shows the system prompt. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Phone calendar sync: list the person's writable calendars, then
          add, move, and remove the sessions ONE Fitness booked. -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>

@@ -141,6 +141,12 @@ dependencies:
   # client token are replaced. See docs/meta-app-events.md.
   facebook_app_events: ^0.35.0
   app_tracking_transparency: ^2.0.7
+  # Face ID / Touch ID / fingerprint sign-in. Availability is checked on
+  # the device; the website never offers it.
+  local_auth: ^3.0.4
+  # Saved sign-in email and password for biometric unlock. iOS Keychain
+  # and Android Keystore only — never SharedPreferences or plaintext.
+  flutter_secure_storage: ^10.3.4
 
 dev_dependencies:
   flutter_test:
