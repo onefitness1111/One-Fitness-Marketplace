@@ -7,10 +7,12 @@ import "../../../core/session/prompt_data.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/challenge_invite.dart";
 import "../../../core/utils/challenge_utils.dart";
+import "../../../core/supabase/supabase_service.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../data/models/challenge.dart";
 import "../../../data/providers/client_providers.dart";
 import "challenge_invite_card.dart";
+import "pr_join_gate.dart";
 
 /// Shows the new-challenge spotlight when an eligible client lands on the
 /// shell. One host per shell visit; skip/deny/accept decide whether it
@@ -80,6 +82,16 @@ class _ChallengeInviteHostState extends ConsumerState<ChallengeInviteHost> {
               challenges: queue,
               hostNameFor: hostName,
               onAccept: (challenge) async {
+                final prChoice = await confirmPrJoin(ctx, challenge);
+                if (prChoice == null) return;
+                if (prChoice.exercise.isNotEmpty) {
+                  final record = ref.read(clientRecordProvider);
+                  final nextTargets = {...record.challengeTargets, challenge.id: prChoice.exercise};
+                  try {
+                    await SupabaseService.updateClientChallengeTargets(info.id, nextTargets);
+                    ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(challengeTargets: nextTargets));
+                  } catch (_) {}
+                }
                 await store.markHandled(info.id, challenge.id);
                 if (ctx.mounted) Navigator.of(ctx).pop();
                 widget.onOpenChallenge(challenge.id);

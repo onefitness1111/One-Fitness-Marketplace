@@ -2025,6 +2025,8 @@ class SupabaseService {
     trainerId: row["trainer_id"] as String?,
     emoji: _emptyToNull(row["emoji"]),
     scoringBasis: _emptyToNull(row["scoring_basis"]),
+    exerciseName: _emptyToNull(row["exercise_name"]) ??
+        ((row["template"] as String?) == "pr" ? _emptyToNull(row["metric"]) : null),
   );
 
   /// The gym's own challenge types. Only staff screens read these — a
@@ -3909,6 +3911,11 @@ class SupabaseService {
   /// is empty here), but it's a simple, single-shape field — unlike the
   /// program/logs vs savedPrograms/workoutLogs ambiguity that held up Part
   /// 1, there's no competing second system for this one in the JS source.
+  static Future<void> updateClientChallengeTargets(
+    String profileId,
+    Map<String, String> targets,
+  ) => upsertClientRecordPatch(profileId, {"challengeTargets": targets});
+
   static Future<void> updateClientChallengeProgress(
     String profileId,
     Map<String, List<ChallengeProgressEntry>> progress,
@@ -4442,6 +4449,7 @@ class SupabaseService {
             delta: (e["delta"] as num?)?.toDouble(),
             metricLabel: e["metricLabel"] as String?,
             rank: (e["rank"] as num?)?.toInt(),
+            isNewPr: e["isNewPr"] == true,
           ),
     ];
     if (viewerId == null || viewerId.isEmpty) return parsed;
@@ -7995,6 +8003,9 @@ class SupabaseService {
           awardedAt: m["awardedAt"] as String? ?? "",
         ),
       ),
+      challengeTargets: j["challengeTargets"] is Map
+          ? (j["challengeTargets"] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
       challengeProgress: j["challengeProgress"] is Map
           ? (j["challengeProgress"] as Map).map(
               (k, v) => MapEntry(

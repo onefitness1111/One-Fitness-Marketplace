@@ -98,6 +98,7 @@ serve(async (req) => {
           currentWeight?: number | null;
           delta?: number | null;
           metricLabel?: string | null;
+          isNewPr?: boolean;
         }) => {
           // Places 1-5 are public. Place 6+ stats go only to that client
           // (or staff). A client payload must not include another #6+
@@ -119,6 +120,7 @@ serve(async (req) => {
                   currentWeight: e.currentWeight ?? null,
                   delta: e.delta ?? null,
                   metricLabel: e.metricLabel ?? null,
+                  isNewPr: e.isNewPr ?? false,
                 }
               : {}),
           };

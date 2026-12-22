@@ -46,6 +46,7 @@ class LeaderboardEntry {
     this.delta,
     this.metricLabel,
     this.rank,
+    this.isNewPr = false,
   });
   final String clientId;
   final String name;
@@ -57,6 +58,7 @@ class LeaderboardEntry {
   final double? delta;
   final String? metricLabel;
   final int? rank;
+  final bool isNewPr;
 }
 
 /// A challenge type the gym defined itself, offered in the "choose a type"
@@ -117,6 +119,7 @@ class Challenge {
     this.trainerId,
     this.emoji,
     this.scoringBasis,
+    this.exerciseName,
   });
 
   /// Rewards points offered to the winner (1, 2, 3 or 5), on top of any
@@ -139,9 +142,13 @@ class Challenge {
   final String? emoji;
 
   /// Which scorer ranks this challenge, for one built from a gym-defined
-  /// type. Null for the eight built-in types, which score from [template] as
+  /// type. Null for the built-in types, which score from [template] as
   /// they always have. Copied at creation for the same reason as [emoji].
   final String? scoringBasis;
+
+  /// The single lift a PR challenge is locked to. Everyone on that board
+  /// is ranked on this exercise only. Null for every other type.
+  final String? exerciseName;
 
   final String id;
   final String name;
@@ -179,5 +186,6 @@ class Challenge {
         trainerId: trainerId,
         emoji: emoji,
         scoringBasis: scoringBasis,
+        exerciseName: exerciseName,
       );
 }

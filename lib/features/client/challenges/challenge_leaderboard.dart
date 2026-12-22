@@ -113,6 +113,7 @@ class ChallengeLeaderboardRow {
     this.photo,
     this.statLabel,
     this.isWinner = false,
+    this.isNewPr = false,
   });
 
   final String clientId;
@@ -122,6 +123,7 @@ class ChallengeLeaderboardRow {
   final String? photo;
   final String? statLabel;
   final bool isWinner;
+  final bool isNewPr;
 
   bool get showsStats => leaderboardShowsStats(rank);
 }
@@ -192,11 +194,22 @@ class ChallengeLeaderboardRowTile extends StatelessWidget {
           if (row.isWinner) const Padding(padding: EdgeInsets.only(right: 8), child: Text("🏆")),
           if (_showsStats)
             Flexible(
-              child: Text(
-                row.statLabel ?? formatChallengeNumber(row.score),
-                key: Key("leaderboard-stat-${row.rank}"),
-                textAlign: TextAlign.right,
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.txt),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    row.statLabel ?? formatChallengeNumber(row.score),
+                    key: Key("leaderboard-stat-${row.rank}"),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.txt),
+                  ),
+                  if (row.isNewPr)
+                    Text(
+                      "✦ NEW PR",
+                      key: Key("leaderboard-new-pr-${row.rank}"),
+                      style: TextStyle(color: challengeInviteGoldHint, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+                    ),
+                ],
               ),
             ),
           if (inspectable)
@@ -491,7 +504,7 @@ class ChallengeLeaderboardShareCard extends StatelessWidget {
   }
 }
 
-/// Personal Start → Finish tile for competitors ranked 4th or below.
+/// Option 2 Bold Editorial Poster — personal Start → Finish share tile.
 class ChallengeProgressShareCard extends StatelessWidget {
   const ChallengeProgressShareCard({
     super.key,
@@ -506,70 +519,100 @@ class ChallengeProgressShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final exercise = span.exerciseName ?? challengeLockedExercise(challenge);
     return Container(
       key: const Key("progress-share-card"),
-      width: 320,
-      padding: const EdgeInsets.all(20),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
       color: Colors.black,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "ONE FITNESS",
-            style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text("✦ ", style: TextStyle(color: challengeInviteGoldHint, fontSize: 11, fontWeight: FontWeight.w800)),
+                const Text(
+                  "CHALLENGE COMPLETE",
+                  key: Key("progress-share-complete-pill"),
+                  style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.1),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 2),
-          Text("@onefitness.workout", style: TextStyle(color: challengeInviteGoldHint, fontSize: 11, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
-          Text(challenge.name, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-          if (clientName.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            challenge.name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          if (exercise != null && exercise.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(clientName, style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 13)),
+            Text(exercise, style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 13, fontWeight: FontWeight.w600)),
           ],
+          const SizedBox(height: 18),
+          Text(
+            span.posterHeadline,
+            key: const Key("progress-share-summary"),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 42, fontWeight: FontWeight.w900, height: 1, letterSpacing: -0.5),
+          ),
+          const SizedBox(height: 6),
+          Text("✦", style: TextStyle(color: challengeInviteGoldHint, fontSize: 12, fontWeight: FontWeight.w800)),
           const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(child: _SpanBlock(label: "START", value: span.startLabel)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text("→", style: TextStyle(color: challengeInviteGoldHint, fontSize: 20, fontWeight: FontWeight.w800)),
+              Expanded(
+                child: Text(
+                  "START: ${span.startLabel}",
+                  key: const Key("progress-share-start"),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
               ),
-              Expanded(child: _SpanBlock(label: "FINISH", value: span.finishLabel)),
+              Expanded(
+                child: Container(height: 1, color: Colors.white.withValues(alpha: 0.28)),
+              ),
+              Expanded(
+                child: Text(
+                  "FINISH: ${span.finishLabel}",
+                  key: const Key("progress-share-finish"),
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
+          if (clientName.isNotEmpty)
+            Text(clientName, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
           Text(
-            span.summary,
-            key: const Key("progress-share-summary"),
-            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+            "${challenge.startDate} → ${challenge.endDate}",
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.62), fontSize: 11),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SpanBlock extends StatelessWidget {
-  const _SpanBlock({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF161617),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: AppColors.mute, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
-          const SizedBox(height: 4),
-          Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Image.asset("assets/images/logo.png", width: 18, height: 18),
+              const SizedBox(width: 8),
+              const Flexible(
+                child: Text(
+                  "ONE FITNESS · @onefitness.workout",
+                  key: Key("progress-share-footer"),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

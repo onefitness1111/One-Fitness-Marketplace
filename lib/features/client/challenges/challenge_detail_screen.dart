@@ -10,6 +10,7 @@ import "../../../data/models/challenge.dart";
 import "../../../data/providers/client_providers.dart";
 import "challenge_invite_host.dart" show showOneActiveChallengeWarning;
 import "challenge_leaderboard.dart";
+import "pr_join_gate.dart";
 
 /// Mirrors ClientChallengeDetail.jsx — description/prize, a manual-progress
 /// logger for templates that need one, my score, and the leaderboard.
@@ -125,6 +126,7 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
               ? myStat.display
               : (leaderboardShowsStats(entry.$2) ? formatLeaderboardEntry(challenge, entry.$1) : null),
           isWinner: challenge.winnerClientId == entry.$1.clientId,
+          isNewPr: entry.$1.clientId == info.id ? myStat.isNewPr : entry.$1.isNewPr,
         ),
     ];
     void logEntry() async {
@@ -147,7 +149,9 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
           ChallengeProgressEntry(
             value: v,
             loggedAt: stamp(),
-            exercise: _exerciseController.text.trim().isEmpty ? null : _exerciseController.text.trim(),
+            exercise: scoringKey(challenge) == "pr"
+                ? (prTargetExercise(challenge, client) ?? (_exerciseController.text.trim().isEmpty ? null : _exerciseController.text.trim()))
+                : (_exerciseController.text.trim().isEmpty ? null : _exerciseController.text.trim()),
             startWeight: start,
             currentWeight: current,
           ),
@@ -229,6 +233,20 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                     showOneActiveChallengeWarning(context);
                     return;
                   }
+                  final prChoice = await confirmPrJoin(context, challenge);
+                  if (prChoice == null) return;
+                  if (prChoice.exercise.isNotEmpty) {
+                    final nextTargets = {...client.challengeTargets, challenge.id: prChoice.exercise};
+                    try {
+                      await SupabaseService.updateClientChallengeTargets(info.id, nextTargets);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't save your lift — check your connection and try again.")));
+                      }
+                      return;
+                    }
+                    ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(challengeTargets: nextTargets));
+                  }
                   try {
                     await SupabaseService.joinChallenge(challenge.id);
                   } catch (e) {
@@ -266,8 +284,18 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                   ),
                   const SizedBox(height: 8),
                   if (scoringKey(challenge) == "progressive-overload" || scoringKey(challenge) == "pr") ...[
-                    AppField(controller: _exerciseController, placeholder: "Exercise name"),
-                    const SizedBox(height: 8),
+                    if (scoringKey(challenge) == "pr" && prTargetExercise(challenge, client) != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          "Locked lift: ${prTargetExercise(challenge, client)}",
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.txt),
+                        ),
+                      )
+                    else ...[
+                      AppField(controller: _exerciseController, placeholder: "Exercise name"),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(

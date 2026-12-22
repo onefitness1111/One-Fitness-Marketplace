@@ -12,6 +12,7 @@ import "../../../data/providers/trainer_providers.dart";
 import "../shell/client_shell_state.dart";
 import "challenge_detail_screen.dart";
 import "challenge_invite_host.dart" show showOneActiveChallengeWarning;
+import "pr_join_gate.dart";
 
 /// Mirrors ClientChallengesPage.jsx: joined/available challenge lists that
 /// drill into ChallengeDetailScreen.
@@ -133,6 +134,23 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                   if (occupying != null) {
                     showOneActiveChallengeWarning(context);
                     return;
+                  }
+                  final prChoice = await confirmPrJoin(context, c);
+                  if (prChoice == null) return;
+                  if (prChoice.exercise.isNotEmpty) {
+                    final record = ref.read(clientRecordProvider);
+                    final nextTargets = {...record.challengeTargets, c.id: prChoice.exercise};
+                    try {
+                      await SupabaseService.updateClientChallengeTargets(info.id, nextTargets);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("Couldn't save your lift — check your connection and try again.")),
+                        );
+                      }
+                      return;
+                    }
+                    ref.read(clientRecordProvider.notifier).update((r) => r.copyWith(challengeTargets: nextTargets));
                   }
                   try {
                     // join_challenge only adds the signed-in client, and it

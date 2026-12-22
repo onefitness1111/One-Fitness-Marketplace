@@ -68,6 +68,7 @@ Widget _board({
                 startLabel: "182 lbs",
                 finishLabel: "175.6 lbs",
                 summary: "Lost 6.4 lbs",
+                headline: "−6.4 LBS",
               ),
         ),
       ),
@@ -295,7 +296,119 @@ void main() {
       expect(find.byKey(const Key("leaderboard-share-card")), findsNothing);
       expect(find.byKey(const Key("progress-share-card")), findsOneWidget);
       expect(find.byKey(const Key("progress-share-button")), findsOneWidget);
-      expect(find.text("Lost 6.4 lbs"), findsOneWidget);
+      expect(find.byKey(const Key("progress-share-complete-pill")), findsOneWidget);
+      expect(find.text("CHALLENGE COMPLETE"), findsOneWidget);
+      expect(find.text("−6.4 LBS"), findsOneWidget);
+      expect(find.text("START: 182 lbs"), findsOneWidget);
+      expect(find.text("FINISH: 175.6 lbs"), findsOneWidget);
+      expect(find.byKey(const Key("progress-share-footer")), findsOneWidget);
+    });
+
+    testWidgets("Option 2 Bold Editorial Poster shows the giant headline and timeline", (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: ChallengeProgressShareCard(
+                challenge: _fatLoss(),
+                clientName: "Alex Morgan",
+                span: const ChallengeProgressSpan(
+                  startLabel: "188.4 lbs",
+                  finishLabel: "181.2 lbs",
+                  summary: "Lost 7.2 lbs",
+                  headline: "−7.2 LBS",
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      expect(find.byKey(const Key("progress-share-card")), findsOneWidget);
+      expect(find.text("✦ CHALLENGE COMPLETE"), findsNothing);
+      expect(find.text("CHALLENGE COMPLETE"), findsOneWidget);
+      expect(find.text("−7.2 LBS"), findsOneWidget);
+      expect(find.text("START: 188.4 lbs"), findsOneWidget);
+      expect(find.text("FINISH: 181.2 lbs"), findsOneWidget);
+      expect(find.text("Alex Morgan"), findsOneWidget);
+      expect(find.text("ONE FITNESS · @onefitness.workout"), findsOneWidget);
+    });
+  });
+
+  group("single-exercise PR challenge", () {
+    test("PR is a built-in type and ranks only the locked lift by total weight", () {
+      expect(kChallengeTemplates.containsKey("pr"), isTrue);
+      expect(kChallengeTemplates["pr"]!.label, "PR Challenge");
+      const challenge = Challenge(
+        id: "ch-pr-dl",
+        name: "Deadlift PR",
+        template: "pr",
+        metric: "Deadlift",
+        exerciseName: "Deadlift",
+        startDate: "2026-01-01",
+        endDate: "2026-01-30",
+        participantIds: ["a", "b"],
+      );
+      expect(challengeLockedExercise(challenge), "Deadlift");
+      final records = {
+        "a": const ClientRecord(
+          id: "a",
+          challengeProgress: {
+            "ch-pr-dl": [
+              ChallengeProgressEntry(value: 405, loggedAt: "Jan 8", exercise: "Back Squat", startWeight: 315, currentWeight: 405),
+              ChallengeProgressEntry(value: 315, loggedAt: "Jan 9", exercise: "Deadlift", startWeight: 275, currentWeight: 315),
+            ],
+          },
+        ),
+        "b": const ClientRecord(
+          id: "b",
+          challengeProgress: {
+            "ch-pr-dl": [
+              ChallengeProgressEntry(value: 365, loggedAt: "Jan 8", exercise: "Deadlift", startWeight: 335, currentWeight: 365),
+            ],
+          },
+        ),
+      };
+      final ranked = rankChallengeParticipants(
+        challenge,
+        const [
+          ClientInfo(id: "a", name: "Ava Stone"),
+          ClientInfo(id: "b", name: "Ben Cole"),
+        ],
+        records,
+        const [],
+      );
+      expect(ranked.first.clientId, "b");
+      expect(ranked.first.score, 365);
+      expect(ranked.first.stat?.display, "Deadlift · 365 lbs");
+      expect(ranked.first.stat?.isNewPr, isTrue);
+      expect(ranked.last.clientId, "a");
+      expect(ranked.last.score, 315);
+    });
+
+    test("open PR challenge ranks only the client's chosen lift", () {
+      const challenge = Challenge(
+        id: "ch-pr-open",
+        name: "Open PR",
+        template: "pr",
+        metric: "Best lift (lbs)",
+        startDate: "2026-01-01",
+        endDate: "2026-01-30",
+        participantIds: ["a"],
+      );
+      const record = ClientRecord(
+        id: "a",
+        challengeTargets: {"ch-pr-open": "Bench Press"},
+        challengeProgress: {
+          "ch-pr-open": [
+            ChallengeProgressEntry(value: 405, loggedAt: "Jan 8", exercise: "Deadlift", currentWeight: 405),
+            ChallengeProgressEntry(value: 225, loggedAt: "Jan 9", exercise: "Bench Press", startWeight: 185, currentWeight: 225),
+          ],
+        },
+      );
+      final stat = challengeLeaderboardStat("a", challenge, record, const []);
+      expect(stat.exerciseName, "Bench Press");
+      expect(stat.score, 225);
     });
   });
 }

@@ -110,24 +110,41 @@ function progressiveFromLogs(record: AnyRecord, startDate: string, endDate: stri
   return best;
 }
 
-function prFromEntries(entries: AnyRecord[]) {
-  if (!entries.length) return null;
-  let best = entries[0];
-  for (const e of entries) {
-    if ((e.currentWeight ?? e.value ?? 0) > (best.currentWeight ?? best.value ?? 0)) best = e;
-  }
-  return { exercise: best.exercise || null, current: best.currentWeight ?? best.value ?? 0 };
+function lockedExercise(challenge: AnyRecord, record?: AnyRecord): string | null {
+  const named = String(challenge.exerciseName ?? challenge.exercise_name ?? "").trim();
+  if (named) return named;
+  const metric = String(challenge.metric ?? "").trim();
+  if (metric && metric !== "Best lift (lbs)") return metric.split("·")[0].trim() || null;
+  const picked = record?.challengeTargets?.[challenge.id];
+  return picked ? String(picked) : null;
 }
 
-function prFromLogs(record: AnyRecord, startDate: string, endDate: string) {
+function sameLift(a: unknown, b: unknown): boolean {
+  return String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+}
+
+function prFromEntries(entries: AnyRecord[], locked: string | null) {
+  const scoped = locked
+    ? entries.filter((e) => !e.exercise || sameLift(e.exercise, locked))
+    : entries;
+  if (!scoped.length) return null;
+  let best = scoped[0];
+  for (const e of scoped) {
+    if ((e.currentWeight ?? e.value ?? 0) > (best.currentWeight ?? best.value ?? 0)) best = e;
+  }
+  return { exercise: locked || best.exercise || null, current: best.currentWeight ?? best.value ?? 0, start: best.startWeight ?? null };
+}
+
+function prFromLogs(record: AnyRecord, startDate: string, endDate: string, locked: string | null) {
   let best: AnyRecord = null;
   for (const log of record?.workoutLogs || []) {
     if (log.date < startDate || log.date > endDate) continue;
     for (const ex of log.exercises || []) {
+      if (locked && !sameLift(ex.name, locked)) continue;
       for (const set of ex.sets || []) {
         const w = Number(set.completedWeight);
         if (!w || w <= 0) continue;
-        if (!best || w > best.current) best = { exercise: ex.name, current: w };
+        if (!best || w > best.current) best = { exercise: locked || ex.name, current: w };
       }
     }
   }
@@ -152,12 +169,22 @@ export function describeChallengeStat(clientId: string, challenge: AnyRecord, re
     return { score: pick.delta, exerciseName: pick.exercise, startWeight: pick.start, currentWeight: pick.current, delta: pick.delta, metricLabel };
   }
   if (key === "pr") {
-    const fromEntries = prFromEntries(entriesFor(record, challenge.id));
-    const fromLogs = prFromLogs(record, challenge.startDate, challenge.endDate);
+    const locked = lockedExercise(challenge, record);
+    const fromEntries = prFromEntries(entriesFor(record, challenge.id), locked);
+    const fromLogs = prFromLogs(record, challenge.startDate, challenge.endDate, locked);
     const pick = !fromEntries ? fromLogs : !fromLogs ? fromEntries : (fromLogs.current > fromEntries.current ? fromLogs : fromEntries);
-    if (!pick) return { score: 0, metricLabel: "0 lbs" };
-    const metricLabel = pick.exercise ? `${pick.exercise} · ${fmt(pick.current)} lbs` : `${fmt(pick.current)} lbs`;
-    return { score: pick.current, exerciseName: pick.exercise, currentWeight: pick.current, metricLabel };
+    if (!pick) return { score: 0, metricLabel: locked ? `${locked} · 0 lbs` : "0 lbs", exerciseName: locked };
+    const exercise = locked || pick.exercise;
+    const metricLabel = exercise ? `${exercise} · ${fmt(pick.current)} lbs` : `${fmt(pick.current)} lbs`;
+    const start = pick.start ?? null;
+    return {
+      score: pick.current,
+      exerciseName: exercise,
+      startWeight: start,
+      currentWeight: pick.current,
+      metricLabel,
+      isNewPr: start != null && pick.current > start,
+    };
   }
   if (key === "fat-loss" || key === "weight-loss") {
     return { score, metricLabel: score > 0 ? `-${fmt(score)} lbs` : "0 lbs" };
@@ -188,8 +215,9 @@ export function calcChallengeScore(clientId: string, challenge: AnyRecord, recor
     return pick?.delta || 0;
   }
   if (tpl === "pr") {
-    const fromEntries = prFromEntries(entriesFor(record, challenge.id));
-    const fromLogs = prFromLogs(record, challenge.startDate, challenge.endDate);
+    const locked = lockedExercise(challenge, record);
+    const fromEntries = prFromEntries(entriesFor(record, challenge.id), locked);
+    const fromLogs = prFromLogs(record, challenge.startDate, challenge.endDate, locked);
     const pick = !fromEntries ? fromLogs : !fromLogs ? fromEntries : (fromLogs.current > fromEntries.current ? fromLogs : fromEntries);
     return pick?.current || 0;
   }

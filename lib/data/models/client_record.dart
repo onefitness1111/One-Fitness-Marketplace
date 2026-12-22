@@ -37,6 +37,7 @@ class ClientRecord {
     this.nutrition,
     this.signatures = const [],
     this.challengeProgress = const {},
+    this.challengeTargets = const {},
     this.intake = const {},
     this.measurements = const [],
     this.photos = const [],
@@ -108,6 +109,9 @@ class ClientRecord {
 
   /// challengeId -> manually logged progress entries (client.challengeProgress).
   final Map<String, List<ChallengeProgressEntry>> challengeProgress;
+
+  /// challengeId -> the one lift this client locked in for an open PR challenge.
+  final Map<String, String> challengeTargets;
 
   /// assessmentKey -> submitted intake record (client.intake).
   final Map<String, IntakeRecord> intake;
@@ -192,6 +196,7 @@ class ClientRecord {
     bool clearNutrition = false,
     List<SignedDocument>? signatures,
     Map<String, List<ChallengeProgressEntry>>? challengeProgress,
+    Map<String, String>? challengeTargets,
     Map<String, IntakeRecord>? intake,
     List<Measurement>? measurements,
     List<ProgressPhoto>? photos,
@@ -229,6 +234,7 @@ class ClientRecord {
         nutrition: clearNutrition ? null : (nutrition ?? this.nutrition),
         signatures: signatures ?? this.signatures,
         challengeProgress: challengeProgress ?? this.challengeProgress,
+        challengeTargets: challengeTargets ?? this.challengeTargets,
         intake: intake ?? this.intake,
         measurements: measurements ?? this.measurements,
         photos: photos ?? this.photos,

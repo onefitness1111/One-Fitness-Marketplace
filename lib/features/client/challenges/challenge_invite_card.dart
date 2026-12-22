@@ -151,6 +151,17 @@ class _ChallengeInviteCardState extends State<ChallengeInviteCard> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.mute, fontSize: 13),
                 ),
+                if (scoringKey(challenge) == "pr") ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    challengeLockedExercise(challenge) == null
+                        ? "You'll choose one lift when you join"
+                        : "Required lift: ${challengeLockedExercise(challenge)}",
+                    key: const Key("challenge-invite-pr-lift"),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,

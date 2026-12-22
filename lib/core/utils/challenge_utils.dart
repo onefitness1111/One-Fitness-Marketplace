@@ -85,13 +85,39 @@ const Map<String, ChallengeTemplateMeta> kChallengeTemplates = {
     label: "PR Challenge",
     metric: "Best lift (lbs)",
     winnerMode: "auto",
-    description: "Hit your heaviest lift. The leaderboard ranks by total weight achieved, not by how much you added.",
+    description: "One lift per client. The coach may lock everyone to the same exercise, or leave it open so each client picks one lift when they join.",
   ),
 };
 
 ChallengeTemplateMeta templateMeta(String key) =>
     kChallengeTemplates[key] ??
     const ChallengeTemplateMeta(emoji: "\u{1F3C6}", label: "Challenge", metric: "", winnerMode: "auto", description: "");
+
+/// The single exercise a PR challenge is locked to, if the coach chose one.
+String? challengeLockedExercise(Challenge c) {
+  final named = c.exerciseName?.trim();
+  if (named != null && named.isNotEmpty) return named;
+  if (scoringKey(c) != "pr") return null;
+  final metric = c.metric.trim();
+  if (metric.isEmpty || metric == "Best lift (lbs)") return null;
+  return metric.split("·").first.trim();
+}
+
+bool sameChallengeLift(String? a, String? b) {
+  if (a == null || b == null) return false;
+  return a.trim().toLowerCase() == b.trim().toLowerCase();
+}
+
+/// The lift this client is ranked on: the coach lock, or their own pick.
+String? prTargetExercise(Challenge c, ClientRecord? record) {
+  return challengeLockedExercise(c) ?? record?.challengeTargets[c.id];
+}
+
+bool prJoinRequiresAgreement(Challenge c) =>
+    scoringKey(c) == "pr" && challengeLockedExercise(c) != null;
+
+bool prJoinRequiresLiftChoice(Challenge c) =>
+    scoringKey(c) == "pr" && challengeLockedExercise(c) == null;
 
 /// One of the leaderboards a gym-defined challenge type can be ranked by.
 ///
@@ -419,6 +445,7 @@ class ChallengeLeaderboardStat {
     this.startWeight,
     this.currentWeight,
     this.delta,
+    this.isNewPr = false,
   });
   final double score;
   final String display;
@@ -426,6 +453,7 @@ class ChallengeLeaderboardStat {
   final double? startWeight;
   final double? currentWeight;
   final double? delta;
+  final bool isNewPr;
 }
 
 /// One ranked leaderboard row.
@@ -567,28 +595,35 @@ ChallengeLeaderboardStat _progressiveOverloadStat(Challenge challenge, ClientRec
 }
 
 ChallengeLeaderboardStat _prStat(Challenge challenge, ClientRecord? record) {
-  final fromLogs = _bestLiftTotal(record, challenge.startDate, challenge.endDate);
-  final fromEntries = _prFromEntries(record?.challengeProgress[challenge.id] ?? const []);
+  final locked = prTargetExercise(challenge, record);
+  final fromLogs = _bestLiftTotal(record, challenge.startDate, challenge.endDate, locked: locked);
+  final fromEntries = _prFromEntries(record?.challengeProgress[challenge.id] ?? const [], locked: locked);
   final pick = _heavierLift(fromEntries, fromLogs);
   if (pick == null) {
-    return const ChallengeLeaderboardStat(score: 0, display: "0 lbs");
+    return ChallengeLeaderboardStat(score: 0, display: locked == null ? "0 lbs" : "$locked · 0 lbs", exerciseName: locked);
   }
-  final exercise = pick.exercise;
+  final exercise = locked ?? pick.exercise;
   final weight = _lbs(pick.current);
   final start = _prStart(challenge, record);
+  final isNewPr = start != null && pick.current > start;
   return ChallengeLeaderboardStat(
     score: pick.current,
     display: exercise == null || exercise.isEmpty ? weight : "$exercise · $weight",
     exerciseName: exercise,
     startWeight: start,
     currentWeight: pick.current,
+    isNewPr: isNewPr,
   );
 }
 
 double? _prStart(Challenge challenge, ClientRecord? record) {
+  final locked = prTargetExercise(challenge, record);
   final entries = record?.challengeProgress[challenge.id] ?? const <ChallengeProgressEntry>[];
-  if (entries.isNotEmpty) {
-    return entries.first.startWeight ?? entries.first.currentWeight ?? entries.first.value;
+  final scoped = locked == null
+      ? entries
+      : entries.where((e) => e.exercise == null || e.exercise!.trim().isEmpty || sameChallengeLift(e.exercise, locked)).toList();
+  if (scoped.isNotEmpty) {
+    return scoped.first.startWeight ?? scoped.first.currentWeight ?? scoped.first.value;
   }
   final logs = record?.workoutLogs ?? const [];
   double? first;
@@ -596,6 +631,7 @@ double? _prStart(Challenge challenge, ClientRecord? record) {
   for (final log in logs) {
     if (log.date.compareTo(challenge.startDate) < 0 || log.date.compareTo(challenge.endDate) > 0) continue;
     for (final ex in log.exercises) {
+      if (locked != null && !sameChallengeLift(ex.name, locked)) continue;
       for (final set in ex.sets) {
         final w = set.completedWeight;
         if (w == null || w <= 0) continue;
@@ -668,16 +704,19 @@ _LiftMark? _progressiveFromEntries(List<ChallengeProgressEntry> entries) {
   );
 }
 
-_LiftMark? _prFromEntries(List<ChallengeProgressEntry> entries) {
-  if (entries.isEmpty) return null;
-  ChallengeProgressEntry best = entries.first;
-  for (final e in entries) {
+_LiftMark? _prFromEntries(List<ChallengeProgressEntry> entries, {String? locked}) {
+  final scoped = locked == null
+      ? entries
+      : entries.where((e) => e.exercise == null || e.exercise!.trim().isEmpty || sameChallengeLift(e.exercise, locked)).toList();
+  if (scoped.isEmpty) return null;
+  ChallengeProgressEntry best = scoped.first;
+  for (final e in scoped) {
     final w = e.currentWeight ?? e.value;
     final bestW = best.currentWeight ?? best.value;
     if (w > bestW) best = e;
   }
   return _LiftMark(
-    exercise: best.exercise,
+    exercise: locked ?? best.exercise,
     current: best.currentWeight ?? best.value,
     delta: 0,
   );
@@ -707,12 +746,13 @@ _LiftMark? _bestLiftDelta(ClientRecord? record, String startDate, String endDate
   return best;
 }
 
-_LiftMark? _bestLiftTotal(ClientRecord? record, String startDate, String endDate) {
+_LiftMark? _bestLiftTotal(ClientRecord? record, String startDate, String endDate, {String? locked}) {
   final logs = record?.workoutLogs ?? const [];
   _LiftMark? best;
   for (final log in logs) {
     if (log.date.compareTo(startDate) < 0 || log.date.compareTo(endDate) > 0) continue;
     for (final ex in log.exercises) {
+      if (locked != null && !sameChallengeLift(ex.name, locked)) continue;
       for (final set in ex.sets) {
         final w = set.completedWeight;
         if (w == null || w <= 0) continue;
@@ -808,10 +848,16 @@ class ChallengeProgressSpan {
     required this.startLabel,
     required this.finishLabel,
     required this.summary,
+    this.headline,
+    this.exerciseName,
   });
   final String startLabel;
   final String finishLabel;
   final String summary;
+  final String? headline;
+  final String? exerciseName;
+
+  String get posterHeadline => (headline ?? summary).toUpperCase();
 }
 
 /// Where this client started and where they ended [challenge].
@@ -835,12 +881,14 @@ ChallengeProgressSpan challengeProgressSpan(
           startLabel: _lbs(start),
           finishLabel: _lbs(end),
           summary: lost > 0 ? "Lost ${_lbs(lost)}" : "Lost 0 lbs",
+          headline: lost > 0 ? "−${formatChallengeNumber(lost)} LBS" : "0 LBS",
         );
       }
       return ChallengeProgressSpan(
         startLabel: "Start",
         finishLabel: "Finish",
         summary: stat.display,
+        headline: stat.score > 0 ? "−${formatChallengeNumber(stat.score)} LBS" : "0 LBS",
       );
     case "body-fat":
       final series = _measurementSeries(record, "bodyfat", challenge.startDate, challenge.endDate);
@@ -852,46 +900,53 @@ ChallengeProgressSpan challengeProgressSpan(
           startLabel: "${formatChallengeNumber(start)}%",
           finishLabel: "${formatChallengeNumber(end)}%",
           summary: lost > 0 ? "Lost ${formatChallengeNumber(lost)}% body fat" : "Lost 0% body fat",
+          headline: lost > 0 ? "−${formatChallengeNumber(lost)}%" : "0%",
         );
       }
-      return ChallengeProgressSpan(startLabel: "Start", finishLabel: "Finish", summary: stat.display);
+      return ChallengeProgressSpan(startLabel: "Start", finishLabel: "Finish", summary: stat.display, headline: stat.display);
     case "progressive-overload":
       final exercise = stat.exerciseName ?? "Lift";
       final start = stat.startWeight;
       final end = stat.currentWeight;
       return ChallengeProgressSpan(
-        startLabel: start != null ? "$exercise · ${_lbs(start)}" : exercise,
+        startLabel: start != null ? _lbs(start) : exercise,
         finishLabel: end != null ? _lbs(end) : stat.display,
         summary: stat.delta != null ? "+${_lbs(stat.delta!)}" : stat.display,
+        headline: stat.delta != null ? "+${formatChallengeNumber(stat.delta!)} LBS" : "+0 LBS",
+        exerciseName: exercise,
       );
     case "pr":
       final start = stat.startWeight ?? _firstLoggedValue(record, challenge.id);
       final end = stat.currentWeight ?? stat.score;
+      final exercise = challengeLockedExercise(challenge) ?? stat.exerciseName;
       return ChallengeProgressSpan(
         startLabel: start != null && start > 0 ? _lbs(start) : "Starting best",
         finishLabel: end > 0 ? _lbs(end) : "New PR",
-        summary: stat.exerciseName == null || stat.exerciseName!.isEmpty
-            ? "New PR ${_lbs(end)}"
-            : "${stat.exerciseName} · New PR ${_lbs(end)}",
+        summary: exercise == null || exercise.isEmpty ? "New PR ${_lbs(end)}" : "$exercise · New PR ${_lbs(end)}",
+        headline: end > 0 ? "${formatChallengeNumber(end)} LBS" : "0 LBS",
+        exerciseName: exercise,
       );
     case "attendance":
       return ChallengeProgressSpan(
-        startLabel: "Day 1",
-        finishLabel: "${formatChallengeNumber(stat.score)} sessions",
+        startLabel: "DAY 1",
+        finishLabel: "DAY ${DateTime.parse(challenge.endDate).difference(DateTime.parse(challenge.startDate)).inDays + 1}",
         summary: "Completed ${formatChallengeNumber(stat.score)} workouts",
+        headline: "${formatChallengeNumber(stat.score)} SESSIONS",
       );
     case "30-day":
     case "community":
       return ChallengeProgressSpan(
-        startLabel: "Day 1",
-        finishLabel: "${formatChallengeNumber(stat.score)}%",
+        startLabel: "DAY 1",
+        finishLabel: "DAY ${DateTime.parse(challenge.endDate).difference(DateTime.parse(challenge.startDate)).inDays + 1}",
         summary: "Completed ${formatChallengeNumber(stat.score)}% consistency",
+        headline: "${formatChallengeNumber(stat.score)}%",
       );
     default:
       return ChallengeProgressSpan(
-        startLabel: "Day 1",
-        finishLabel: stat.display,
+        startLabel: "DAY 1",
+        finishLabel: "FINISH",
         summary: stat.display,
+        headline: stat.display.toUpperCase(),
       );
   }
 }

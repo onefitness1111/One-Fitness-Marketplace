@@ -489,6 +489,7 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
                     photo: e.photo,
                     statLabel: e.stat?.display ?? formatChallengeNumber(e.score),
                     isWinner: e.isWinner,
+                    isNewPr: e.stat?.isNewPr ?? false,
                   ),
               ],
               signedInClientId: "",
@@ -564,6 +565,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _prize = TextEditingController();
+  final _exercise = TextEditingController();
   DateTime? _startDate;
   DateTime? _endDate;
   String _winnerMode = "auto";
@@ -580,6 +582,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     _name.dispose();
     _description.dispose();
     _prize.dispose();
+    _exercise.dispose();
     super.dispose();
   }
 
@@ -689,6 +692,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     }
     setState(() => _error = null);
     final custom = _customType;
+    final lockedLift = tplKey == "pr" && _exercise.text.trim().isNotEmpty ? _exercise.text.trim() : null;
     widget.onSave(
       Challenge(
         id: "challenge-${DateTime.now().microsecondsSinceEpoch}",
@@ -696,7 +700,11 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
         name: _name.text.trim(),
         description: _description.text.trim().isEmpty ? null : _description.text.trim(),
         prize: _prize.text.trim().isEmpty ? null : _prize.text.trim(),
-        metric: custom?.metric ?? templateMeta(tplKey).metric,
+        // A named lift is stored in metric so the board stays locked even
+        // before exercise_name is applied live. Blank means each client
+        // picks one lift when they join.
+        metric: lockedLift ?? custom?.metric ?? templateMeta(tplKey).metric,
+        exerciseName: lockedLift,
         // Only Transformation is judged — every other type, built-in or
         // gym-defined, has a measurable score, so the winner is always the
         // top of the board.
@@ -830,6 +838,13 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
           const SizedBox(height: 16),
           FieldLabeled(label: "Challenge name *", child: AppField(kind: FieldKind.name, controller: _name)),
           const SizedBox(height: 10),
+          if (tplKey == "pr") ...[
+            FieldLabeled(
+              label: "Exercise — leave blank to let each client pick one lift",
+              child: AppField(controller: _exercise, placeholder: "e.g. Deadlift, or leave blank for open choice"),
+            ),
+            const SizedBox(height: 10),
+          ],
           FieldLabeled(
             label: "Description — clients will see this when registering *",
             child: AppField(
