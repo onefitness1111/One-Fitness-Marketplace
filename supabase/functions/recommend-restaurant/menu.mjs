@@ -4,6 +4,7 @@
 // fits() matches restaurantItemFits in lib/features/client/plans/restaurant_sheet.dart.
 // Over the calorie cap, or over a macro cap by more than half a gram, is dropped.
 // A cap of 0 means none of that macro is left. Low protein is not a reason to drop a dish.
+// fullMenu: true keeps over-budget dishes. Omitted or false keeps the old filter.
 
 export const MEAL_SLOTS = ["breakfast", "lunch", "dinner", "snacks", "smoothies"];
 
@@ -73,14 +74,31 @@ export function sortByProteinFit(items, proteinTarget) {
     .map((row) => row.item);
 }
 
+/// True only when the phone asked for the broader menu. Omitted, false,
+/// or any other value keeps the budget filter older builds already use.
+export function wantsFullMenu(body) {
+  return body?.fullMenu === true;
+}
+
 /// Drop dishes over the caps, keep the first six that fit, then order those
 /// by protein fit. The six-item cap is the same one as before and does not
 /// prefer high protein. [body.proteinTarget] is the meal's protein grams.
 /// The protein cap in [body.protein] is only a filter. Lower-protein dishes
 /// that fit stay in the list and sort to the bottom.
+///
+/// When [body.fullMenu] is true, over-budget dishes stay. Empty names and
+/// servings with no calories are still dropped.
 export function keepSuggestions(items, body) {
+  const fullMenu = wantsFullMenu(body);
   const kept = (Array.isArray(items) ? items : [])
-    .filter((item) => item && item.name && fits(item, body))
+    .filter((item) => {
+      if (!item || !item.name) return false;
+      if (fullMenu) {
+        const calories = Number(item.calories);
+        return Number.isFinite(calories) && calories > 0;
+      }
+      return fits(item, body);
+    })
     .slice(0, 6);
   const target = finite(body?.proteinTarget);
   const cap = finite(body?.protein);
@@ -88,7 +106,14 @@ export function keepSuggestions(items, body) {
   return sortByProteinFit(kept, sortTarget);
 }
 
-export function suggestionSystem() {
+export function suggestionSystem(body) {
+  if (wantsFullMenu(body)) {
+    return "You suggest representative popular dishes from a restaurant's menu for one meal. Reply with JSON only: " +
+      "{\"items\":[{\"name\":\"\",\"calories\":0,\"protein\":0,\"carbs\":0,\"fats\":0}]}. " +
+      "calories is a whole number for one typical serving. protein, carbs, and fats are grams. " +
+      "Include well-known items this restaurant serves for that meal, including some that may go over the calorie or macro numbers you are given. Give 4 to 6 items. " +
+      "It is fine if some are lower in protein than others. No other words.";
+  }
   return "You suggest dishes from a restaurant's menu for one meal. Reply with JSON only: " +
     "{\"items\":[{\"name\":\"\",\"calories\":0,\"protein\":0,\"carbs\":0,\"fats\":0}]}. " +
     "calories is a whole number for one typical serving. protein, carbs, and fats are grams. " +
@@ -101,6 +126,19 @@ export function suggestionUser(place, slot, body) {
   const address = String(place?.address ?? "");
   const where = address ? `, ${address}` : "";
   const limits = budgetLine(body);
+  if (wantsFullMenu(body)) {
+    const budgetNote = limits === "a normal single serving"
+      ? ""
+      : ` The meal budget is ${limits}. Include popular items even if some go over that budget.`;
+    if (isSnackSlot(slot)) {
+      return `Restaurant: ${name}${where}\nMeal: ${slot}\n` +
+        "Each item must be a snack-sized item, a side, or a smoothie this restaurant serves, " +
+        `not a full meal.${budgetNote}`;
+    }
+    return `Restaurant: ${name}${where}\nMeal: ${slot}\n` +
+      "Suggest representative popular menu items this restaurant serves for that meal." +
+      budgetNote;
+  }
   if (isSnackSlot(slot)) {
     const serving = limits === "a normal single serving" ? "a normal snack-sized serving" : limits;
     return `Restaurant: ${name}${where}\nMeal: ${slot}\n` +

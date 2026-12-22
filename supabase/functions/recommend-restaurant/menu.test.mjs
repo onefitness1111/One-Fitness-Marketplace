@@ -9,6 +9,7 @@ import {
   sortByProteinFit,
   suggestionSystem,
   suggestionUser,
+  wantsFullMenu,
 } from "./menu.mjs";
 
 const banned = /\b(ai|generated|automatic|automatically)\b/i;
@@ -116,11 +117,76 @@ test("wording a client could see does not describe how the list was made", () =>
   const slots = ["breakfast", "lunch", "dinner", "snacks", "smoothies"];
   const texts = [
     suggestionSystem(),
+    suggestionSystem({ fullMenu: true }),
     "Choose breakfast, lunch, dinner, or snacks.",
     "Estimate",
     ...slots.map((slot) => suggestionUser(place, slot, { calories: 400, protein: 30, carbs: 20, fats: 10 })),
+    ...slots.map((slot) => suggestionUser(place, slot, { calories: 400, protein: 30, carbs: 20, fats: 10, fullMenu: true })),
   ];
   for (const text of texts) {
     assert.equal(banned.test(text), false, text);
   }
+});
+
+test("fullMenu is off unless the phone sends true", () => {
+  assert.equal(wantsFullMenu(undefined), false);
+  assert.equal(wantsFullMenu({}), false);
+  assert.equal(wantsFullMenu({ fullMenu: false }), false);
+  assert.equal(wantsFullMenu({ fullMenu: "true" }), false);
+  assert.equal(wantsFullMenu({ fullMenu: 1 }), false);
+  assert.equal(wantsFullMenu({ fullMenu: true }), true);
+});
+
+test("omitted or false fullMenu still drops dishes over the caps", () => {
+  const items = [
+    dish("Side salad", 160, 4),
+    dish("Burger combo", 800, 35),
+    dish("Grilled salmon", 480, 37),
+  ];
+  const budget = { calories: 500, protein: 40, carbs: 50, fats: 20, proteinTarget: 40 };
+  const omitted = keepSuggestions(items, budget);
+  const explicit = keepSuggestions(items, { ...budget, fullMenu: false });
+  assert.deepEqual(omitted.map((item) => item.name), ["Grilled salmon", "Side salad"]);
+  assert.deepEqual(explicit.map((item) => item.name), omitted.map((item) => item.name));
+});
+
+test("fullMenu keeps over-budget dishes and still orders toward protein", () => {
+  const items = [
+    dish("Side salad", 160, 4),
+    dish("Burger combo", 800, 35),
+    dish("Grilled salmon", 480, 37),
+    dish("Empty", 0, 10),
+  ];
+  const kept = keepSuggestions(items, {
+    calories: 500,
+    protein: 40,
+    carbs: 50,
+    fats: 20,
+    proteinTarget: 40,
+    fullMenu: true,
+  });
+  assert.deepEqual(kept.map((item) => item.name), ["Grilled salmon", "Burger combo", "Side salad"]);
+});
+
+test("fullMenu asks for popular items and allows going over the budget", () => {
+  const place = { name: "Harbor Grill", address: "120 Market Street" };
+  const body = { calories: 400, protein: 30, carbs: 20, fats: 10, fullMenu: true };
+  const lunch = suggestionUser(place, "lunch", body);
+  assert.match(lunch, /popular menu items/i);
+  assert.match(lunch, /even if some go over that budget/);
+  assert.match(lunch, /at or under 400 calories/);
+  assert.doesNotMatch(lunch, /Each item must be at or under/);
+
+  const snacks = suggestionUser(place, "snacks", body);
+  assert.match(snacks, /snack-sized item, a side, or a smoothie/i);
+  assert.match(snacks, /even if some go over that budget/);
+
+  const system = suggestionSystem(body);
+  assert.match(system, /including some that may go over/);
+  assert.doesNotMatch(system, /Stay at or under the limits/);
+
+  const budgetSystem = suggestionSystem({ calories: 400 });
+  assert.match(budgetSystem, /Stay at or under the limits you are given/);
+  const budgetLunch = suggestionUser(place, "lunch", { calories: 400, protein: 30, carbs: 20, fats: 10 });
+  assert.match(budgetLunch, /Each item must be at or under 400 calories/);
 });

@@ -476,8 +476,13 @@ void main() {
       restaurantRoomMessage(DateTime.now()),
       restaurantRoomMessage(DateTime.now().subtract(const Duration(days: 2))),
       restaurantEmptyMenuMessage,
+      restaurantEmptyFullMenuMessage,
+      restaurantOverBudgetLabel,
+      "Fits my budget",
+      "Full menu",
       "No room left",
       "Search the restaurant by its map name. Suggestions stay around 400 kcal.",
+      "Search the restaurant by its map name. The full menu for this meal is shown, including items over 400 kcal.",
       "Estimate",
       restaurantMilesLabel(0.4),
       restaurantMilesLabel(0.04),
@@ -513,6 +518,8 @@ void main() {
       ),
     );
     expect(find.text("Search"), findsNothing);
+    expect(find.text("Fits my budget"), findsOneWidget);
+    expect(find.text("Full menu"), findsOneWidget);
     expect(find.text("No room left"), findsOneWidget);
     expect(find.textContaining("today's calories"), findsOneWidget);
     expect(find.text("Estimate"), findsNothing);
