@@ -140,6 +140,13 @@ void main() {
     expect(sectionsForStaffScreen("chat"), {GymSection.messages});
   });
 
+  test("dashboard prewarm covers the adjacent high-frequency tabs", () {
+    expect(staffTabsToPrewarm(isOwner: false), ["clients", "schedule", "chat"]);
+    expect(staffTabsToPrewarm(isOwner: true), ["clients", "schedule", "chat", "staff"]);
+    expect(clientTabsToPrewarm(), ["chat", "booking", "plans", "memberships"]);
+    expect(clientTabsToPrewarm(), isNot(contains("progress")));
+  });
+
   test("a large snapshot decodes off the caller and round-trips", () async {
     final raw = "{\"hello\":\"${'x' * (offMainJsonBytes + 8)}\"}";
     final decoded = await decodeJsonOffMain(raw);

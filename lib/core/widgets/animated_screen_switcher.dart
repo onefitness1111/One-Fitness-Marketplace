@@ -9,8 +9,9 @@ import "../theme/app_colors.dart";
 /// short fade, unless a card armed a [MorphFlights] rect — then the new
 /// screen expands out of that card and shrinks back into it on the way home.
 ///
-/// Bottom-bar and drawer taps do not arm a flight, so those stay on the
-/// short fade. Reduced motion skips both and cuts straight to the page.
+/// Bottom-bar taps mark a tab switch and cut straight to the page. Drawer
+/// taps do not arm a flight, so those stay on the short fade. Reduced
+/// motion skips both and cuts straight to the page.
 class AnimatedScreenSwitcher extends StatefulWidget {
   const AnimatedScreenSwitcher({
     super.key,
@@ -89,6 +90,19 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
     final fromId = _currentId;
     final toId = widget.screenKey;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final tabSwitch = MorphFlights.takeTabSwitch();
+    if (tabSwitch) {
+      MorphFlights.takeArmed();
+      MorphFlights.forget(fromId);
+      MorphFlights.forgetAllReturns();
+      _previousChild = null;
+      _previousId = null;
+      _currentId = toId;
+      _origin = null;
+      _mode = _SwitchMode.settle;
+      _controller.value = 1;
+      return;
+    }
     final armed = reduce ? null : MorphFlights.takeArmed();
     final back = reduce
         ? null

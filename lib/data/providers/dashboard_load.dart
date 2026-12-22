@@ -280,3 +280,24 @@ Set<GymSection> sectionsForStaffScreen(String screen) => switch (screen) {
       "mypay" => {GymSection.charges},
       _ => const {},
     };
+
+/// Adjacent staff tabs to warm after the dashboard has painted.
+///
+/// Uses the same [sectionsForStaffScreen] loaders, so a later tap hits the
+/// in-flight or cached read instead of starting a second one.
+List<String> staffTabsToPrewarm({required bool isOwner}) => [
+      "clients",
+      "schedule",
+      "chat",
+      if (isOwner) "staff",
+    ];
+
+/// Client tabs that are cheap to warm once Dashboard is on screen.
+/// Plans is included because the first open otherwise waits on the
+/// program blob; progress photos stay out.
+List<String> clientTabsToPrewarm() => const [
+      "chat",
+      "booking",
+      "plans",
+      "memberships",
+    ];

@@ -29,6 +29,7 @@ import "../../../data/models/earned_badge.dart";
 import "../../../data/models/merit_badge_def.dart";
 import "../../../data/models/tour_step.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/dashboard_load.dart";
 import "../../../data/providers/platform_settings_provider.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/trainer_providers.dart" show waiversProvider, waiverEquivalentsProvider;
@@ -197,6 +198,19 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     });
   }
 
+  void _prewarmAdjacentTabs(String screen) {
+    if (_prewarmed || screen != "dashboard") return;
+    _prewarmed = true;
+    // Microtask, not an idle timer: the dashboard frame has already been
+    // scheduled, and widget tests cannot flush Priority.idle tasks.
+    Future<void>(() {
+      if (!mounted) return;
+      for (final tab in clientTabsToPrewarm()) {
+        unawaited(ensureClientSections(ref, tab));
+      }
+    });
+  }
+
   Future<void> _restoreLocalTourSeen() async {
     final id = ref.read(clientInfoProvider).id;
     final flags = await ClientTour.read(id);
@@ -265,6 +279,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
   /// the first frame; a finished local flag then takes the tour down.
   bool _localTourChecked = true;
   OverlayEntry? _wideDrawerTourEntry;
+  bool _prewarmed = false;
 
   /// Set when "Sign now" leaves the dashboard for the waiver. Signing used
   /// to drop the client on Booking, and the button tour waited until they
@@ -529,6 +544,8 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     final plan = ref
         .watch(membershipPlansProvider.notifier)
         .byId(info.membershipPlanId);
+    final pendingBooking = ref.watch(pendingBookingTargetProvider);
+    final pendingDay = ref.watch(pendingDayDetailDateProvider);
     void go(String key) {
       // A waiver asked for by "Sign now" is for that one trip to Signatures
       // only. Without this it would reopen every later visit, so a client
@@ -541,6 +558,11 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       }
     }
 
+    void goTab(String key) {
+      MorphFlights.markTabSwitch();
+      go(key);
+    }
+
     if (LoginPrompts.armed && screen == "dashboard") {
       LoginPrompts.attach(() => _runFirstTap(go));
     }
@@ -551,6 +573,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       // After a fresh login the first tap asks for notifications, then the
       // waiver. Until that tap, neither the waiver nor the tour covers the
       // dashboard. A scroll does not count as that tap.
+      _prewarmAdjacentTabs(screen);
       if (LoginPrompts.armed || LoginPrompts.holding) return;
       if (!PromptData.ready.value) return;
       // The waiver question comes first; the tour waits until it's answered.
@@ -563,6 +586,11 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     void goBooking() {
       ref.read(pendingBookingTargetProvider.notifier).set(null);
       go("booking");
+    }
+
+    void goBookingTab() {
+      MorphFlights.markTabSwitch();
+      goBooking();
     }
 
     void startReschedule(Booking b) {
@@ -621,12 +649,21 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                   item.key,
                   item.label,
                   item.icon,
-                  showUnread: item.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                  showUnread: item.key == "chat" && ref.watch(unreadChatKeysProvider.select((keys) => keys.isNotEmpty)),
                 ),
               for (final item in _drawerItems) PortalNavEntry(item.key, item.label, item.icon),
             ],
             selected: screen,
-            onSelect: (key) => key == "booking" ? goBooking() : go(key),
+            onSelect: (key) {
+              const kept = {"dashboard", "plans", "booking", "chat", "memberships"};
+              if (key == "booking") {
+                goBookingTab();
+              } else if (kept.contains(key)) {
+                goTab(key);
+              } else {
+                go(key);
+              }
+            },
             footer: PortalSignOutButton(
               onTap: () {
                 SupabaseService.signOut();
@@ -753,9 +790,10 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                     ),
                     // Content
                     Expanded(
-                      child: AnimatedScreenSwitcher(
-                        screenKey: screen,
-                        child: switch (screen) {
+                      child: KeptTabStack(
+                        mode: screen,
+                        tabIds: const ["dashboard", "plans", "booking", "chat", "memberships"],
+                        tabBuilder: (id) => switch (id) {
                         "dashboard" => ClientDashboardScreen(
                           client: client,
                           info: info,
@@ -780,17 +818,23 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                         "booking" => BookingScreen(
                           onGoMemberships: () => go("memberships"),
                           onGoSignatures: () => go("signatures"),
-                          initialDate: ref
-                              .watch(pendingBookingTargetProvider)
-                              ?.initialDate,
-                          initialReschedule: ref
-                              .watch(pendingBookingTargetProvider)
-                              ?.reschedule,
+                          initialDate: pendingBooking?.initialDate,
+                          initialReschedule: pendingBooking?.reschedule,
                         ),
+                        "memberships" => MembershipHubScreen(
+                          onPurchased: () {
+                            if (ref.read(pendingSingleResumeProvider) != null) goBooking();
+                          },
+                        ),
+                        _ => const SizedBox.expand(),
+                        },
+                        other: const {"dashboard", "plans", "booking", "chat", "memberships"}.contains(screen)
+                            ? const SizedBox.expand()
+                            : AnimatedScreenSwitcher(
+                        screenKey: screen,
+                        child: switch (screen) {
                         "day" => DayDetailScreen(
-                          date:
-                              ref.watch(pendingDayDetailDateProvider) ??
-                              isoToday(),
+                          date: pendingDay ?? isoToday(),
                           onBack: () => go("dashboard"),
                           onReschedule: startReschedule,
                           onGoPlans: () => go("plans"),
@@ -818,11 +862,6 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                           onOpened: () => _waiverToOpen = null,
                         ),
                         "support" => const SupportScreen(),
-                        "memberships" => MembershipHubScreen(
-                          onPurchased: () {
-                            if (ref.read(pendingSingleResumeProvider) != null) goBooking();
-                          },
-                        ),
                         "shop" => const ShopScreen(),
                         "challenges" => const ChallengesScreen(),
                         // No "See all Merit Badges" link here: the gallery
@@ -853,6 +892,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                           title: _titles[screen] ?? screen,
                         ),
                       },
+                      ),
                       ),
                     ),
                   ],
@@ -927,15 +967,15 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                     key: kDashboardTourKeys["dash-nav-${item.key}"],
                     child: TapHighlight(
                       onTap: item.key == "booking"
-                          ? goBooking
-                          : () => go(item.key),
+                          ? goBookingTab
+                          : () => goTab(item.key),
                       child: Padding(
                         padding: const EdgeInsets.only(top: 9, bottom: 11),
                         child: AnimatedTabIcon(
                           icon: item.icon,
                           label: item.label,
                           selected: on,
-                          showDot: item.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                          showDot: item.key == "chat" && ref.watch(unreadChatKeysProvider.select((keys) => keys.isNotEmpty)),
                         ),
                       ),
                     ),

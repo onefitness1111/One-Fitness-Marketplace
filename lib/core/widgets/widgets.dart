@@ -7,6 +7,7 @@ export "support_screen.dart";
 export "product_photo.dart";
 export "time_field.dart";
 export "animated_screen_switcher.dart";
+export "kept_tab_stack.dart";
 export "../motion/button_to_progress.dart";
 export "../motion/program_generation_handoff.dart";
 export "../motion/skeleton_handoff.dart";
