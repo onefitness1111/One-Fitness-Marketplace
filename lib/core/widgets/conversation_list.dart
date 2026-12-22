@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../chat/chat_formatting.dart";
 import "../chat/unread_dot.dart";
 import "../theme/app_colors.dart";
 import "widgets.dart";
@@ -136,7 +137,9 @@ class ConversationList extends StatelessWidget {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          c.outgoing ? "You: ${c.preview}" : c.preview,
+                                          c.outgoing
+                                              ? "You: ${stripChatFormatting(c.preview)}"
+                                              : stripChatFormatting(c.preview),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(

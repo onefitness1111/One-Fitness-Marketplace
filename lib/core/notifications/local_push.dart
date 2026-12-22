@@ -3,6 +3,8 @@ import "dart:convert";
 import "package:flutter/foundation.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
 
+import "../chat/chat_formatting.dart";
+import "../chat/live_messages.dart";
 import "notification_handoff.dart";
 
 /// Shows the banner for a push that arrives while the app is in front.
@@ -53,12 +55,13 @@ class LocalPush {
     if (!_ready) return;
     try {
       final title = data["title"]?.toString().trim();
-      final body = data["body"]?.toString().trim();
+      final rawBody = data["body"]?.toString().trim() ?? "";
+      final body = isLiveChatPush(data) ? stripChatFormatting(rawBody) : rawBody;
       final id = DateTime.now().millisecondsSinceEpoch.remainder(100000);
       await _plugin.show(
         id,
         (title == null || title.isEmpty) ? "ONE Fitness" : title,
-        body ?? "",
+        body,
         const NotificationDetails(
           android: AndroidNotificationDetails(
             _channelId,

@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../chat/chat_formatting.dart";
 import "../chat/owner_inbox.dart";
 import "../chat/unread_dot.dart";
 import "../theme/app_colors.dart";
@@ -253,7 +254,8 @@ class _Row extends StatelessWidget {
     final label = row.team ? kTeamChatLabel : row.coachLabel;
     // Squad chats have no read marks, so they never take an unread dot.
     final unread = row.unread && !row.squad;
-    final preview = row.outgoing && !row.squad ? "You: ${row.preview}" : row.preview;
+    final plain = stripChatFormatting(row.preview);
+    final preview = row.outgoing && !row.squad ? "You: $plain" : plain;
     return TapHighlight(
       onTapFrom: (rowContext) => armMorph(rowContext, () => onOpen(row.id)),
       child: Padding(

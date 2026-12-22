@@ -8,6 +8,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../../../core/chat/chat_formatting.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/notification_triggers.dart";
@@ -537,7 +538,7 @@ class _SquadBubble extends StatelessWidget {
                   ),
                   child: isShare
                       ? _SharedProgressCard(message: message, isMine: isMine)
-                      : Text(
+                      : FormattedChatText(
                           message.text ?? "",
                           style: TextStyle(
                             color: isMine ? AppColors.onGold : AppColors.txt,
@@ -930,7 +931,11 @@ class _SquadComposerState extends State<_SquadComposer> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ChatFormatToolbar(controller: widget.controller),
+            Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
@@ -989,6 +994,8 @@ class _SquadComposerState extends State<_SquadComposer> {
                   color: hasText ? AppColors.onGold : AppColors.mute,
                 ),
               ),
+            ),
+          ],
             ),
           ],
         ),
