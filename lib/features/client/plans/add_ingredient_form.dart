@@ -372,10 +372,12 @@ class AddIngredientFormState extends State<AddIngredientForm> {
             Text("Estimating the missing numbers.", style: TextStyle(fontSize: 13, color: AppColors.mute)),
           ],
           const SizedBox(height: 12),
-          BtnGold(
+          FluidActionButton(
             key: const Key("ingredient-submit"),
             full: true,
-            onPressed: _busy || !_canAdd ? null : _submit,
+            busy: _busy,
+            failed: _failed,
+            onPressed: !_canAdd ? null : _submit,
             child: Text(_review ? "Add to meal" : _needsEstimate ? "Estimate" : (_editingId == null ? "Add to meal" : "Update ingredient")),
           ),
           if (_failed && !_busy) ...[
@@ -408,7 +410,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                 onChanged: (_) => setState(() {}),
               ),
             const SizedBox(height: 8),
-            BtnGold(
+            FluidActionButton(
               key: const Key("log-meal"),
               full: true,
               onPressed: _logMeal,

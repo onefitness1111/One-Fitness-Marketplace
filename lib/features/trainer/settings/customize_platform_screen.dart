@@ -733,10 +733,12 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   Text("✓ Saved — live for every client and coach now.", style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w700)),
                 ],
                 const SizedBox(height: 18),
-                BtnGold(
-                  onPressed: _saving ? null : _save,
-                  full: true,
-                  child: Text(_saving ? "Saving…" : (_dirty ? "Save Changes" : "Save")),
+                SwipeToConfirmSlider(
+                  label: _dirty ? "Save Changes" : "Save",
+                  successLabel: "Saved",
+                  enabled: !_saving,
+                  busy: _saving,
+                  onConfirmed: _saving ? null : _save,
                 ),
               ],
             ),

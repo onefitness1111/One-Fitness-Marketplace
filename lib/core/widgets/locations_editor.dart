@@ -9,6 +9,7 @@ import "../../data/models/trainer.dart";
 import "../motion/smooth_collapse.dart";
 import "../motion/tactile_press.dart";
 import "../motion/fluid_hero.dart";
+import "../motion/fluid_action_button.dart";
 import "address_fields.dart";
 import "app_buttons.dart";
 import "app_text_field.dart";
@@ -169,14 +170,15 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
             Row(
               children: [
                 Expanded(
-                  child: BtnGold(
-                    onPressed: _saving ? null : _save,
-                    child: Row(
+                  child: FluidActionButton(
+                    busy: _saving,
+                    onPressed: _save,
+                    child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(LucideIcons.check, size: 14),
-                        const SizedBox(width: 6),
-                        Text(_saving ? "Finding on map…" : "Save location"),
+                        Icon(LucideIcons.check, size: 14),
+                        SizedBox(width: 6),
+                        Text("Save location"),
                       ],
                     ),
                   ),

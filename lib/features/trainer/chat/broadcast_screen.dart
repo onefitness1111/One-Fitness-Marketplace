@@ -303,10 +303,12 @@ class _Review extends StatelessWidget {
           Text(error!, style: TextStyle(color: AppColors.txt, fontSize: 13)),
         ],
         const SizedBox(height: 16),
-        BtnGold(
-          full: true,
-          onPressed: busy ? null : onSend,
-          child: Text(busy ? "Sending…" : "Send"),
+        SwipeToConfirmSlider(
+          label: "Send",
+          successLabel: "Sent",
+          enabled: !busy,
+          busy: busy,
+          onConfirmed: busy ? null : onSend,
         ),
         const SizedBox(height: 8),
         BtnGhost(full: true, onPressed: busy ? null : onBack, child: const Text("Back")),

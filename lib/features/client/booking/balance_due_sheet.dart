@@ -92,7 +92,13 @@ class _BalanceDueSheetState extends ConsumerState<_BalanceDueSheet> {
               Text(_error!, style: TextStyle(fontSize: 12.5, color: AppColors.txt)),
             ],
             const SizedBox(height: 14),
-            BtnGold(full: true, onPressed: _busy ? null : _pay, child: Text(_busy ? "Paying…" : "Pay now")),
+            SwipeToConfirmSlider(
+              label: "Pay now",
+              successLabel: "Paid",
+              enabled: !_busy,
+              busy: _busy,
+              onConfirmed: _busy ? null : _pay,
+            ),
             const SizedBox(height: 8),
             BtnGhost(full: true, onPressed: _busy ? null : () => Navigator.pop(context), child: const Text("Not now")),
           ],
@@ -120,7 +126,7 @@ class BalanceDueBanner extends ConsumerWidget {
           children: [
             Text(outstandingBalanceMessage(cents), style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            BtnGold(
+            FluidActionButton(
               onPressed: () async {
                 await showOutstandingBalanceSheet(context, balanceCents: cents);
                 try {

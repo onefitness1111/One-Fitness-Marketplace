@@ -2111,9 +2111,10 @@ class _SaveProgramSheetState extends ConsumerState<_SaveProgramSheet> {
             const SizedBox(width: 10),
             Expanded(
               flex: 2,
-              child: BtnGold(
-                onPressed: _busy ? null : _save,
-                child: Text(_busy ? "Saving…" : "Save program"),
+              child: FluidActionButton(
+                busy: _busy,
+                onPressed: _save,
+                child: const Text("Save program"),
               ),
             ),
           ],

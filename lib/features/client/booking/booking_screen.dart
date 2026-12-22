@@ -218,10 +218,10 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
                 style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.45),
               ),
               const SizedBox(height: 14),
-              BtnGold(
-                full: true,
-                onPressed: () => Navigator.pop(ctx, "pay"),
-                child: Text(bill.includesBalance ? "Pay ${formatSignedMoney(bill.totalCents)}" : "Pay for this session (${_price(priceCents)})"),
+              SwipeToConfirmSlider(
+                label: bill.includesBalance ? "Pay ${formatSignedMoney(bill.totalCents)}" : "Pay for this session (${_price(priceCents)})",
+                successLabel: "Confirmed",
+                onConfirmed: () => Navigator.pop(ctx, "pay"),
               ),
               const SizedBox(height: 8),
               BtnGhost(full: true, onPressed: () => Navigator.pop(ctx, "plans"), child: const Text("View Memberships & Packages")),
@@ -1686,7 +1686,7 @@ class _FreeFirstSessionCard extends StatelessWidget {
             style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.5),
           ),
           const SizedBox(height: 14),
-          BtnGold(
+          FluidActionButton(
             full: true,
             onPressed: onStart,
             child: const Text("Book my free session"),

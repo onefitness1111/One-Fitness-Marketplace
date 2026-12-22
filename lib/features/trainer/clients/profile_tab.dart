@@ -1462,7 +1462,13 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               detail: "Access ends right now and the membership is removed. Use this for a refund or a member who has left.",
               enabled: true,
               danger: true,
-              onTap: () => Navigator.of(ctx).pop("immediate"),
+              onTap: () {},
+            ),
+            const SizedBox(height: 10),
+            SwipeToConfirmSlider(
+              label: "Confirm cancellation",
+              successLabel: "Cancelled",
+              onConfirmed: () => Navigator.of(ctx).pop("immediate"),
             ),
           ],
         ),
@@ -2059,17 +2065,12 @@ class _AddChargeFormState extends State<_AddChargeForm> {
               ),
             ),
           const SizedBox(height: 16),
-          BtnGold(
-            full: true,
-            onPressed: _busy ? null : _submit,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(LucideIcons.creditCard, size: 14),
-                const SizedBox(width: 6),
-                Text(_busy ? "Adding…" : "Add charge"),
-              ],
-            ),
+          SwipeToConfirmSlider(
+            label: "Add charge",
+            successLabel: "Charged",
+            enabled: !_busy,
+            busy: _busy,
+            onConfirmed: _busy ? null : _submit,
           ),
         ],
       ),
