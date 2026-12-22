@@ -347,7 +347,10 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
         .where((p) => p.source == "ai" && p.status == "draft")
         .toList();
     final hasAnyAiNutrition = (record?.savedNutritionPrograms ?? const <NutritionProgramEntry>[]).any((p) => p.source == "ai");
-    final building = clientId != null && ref.watch(programBuildProvider)[clientId]?.running == true;
+    final buildStatus = clientId != null ? ref.watch(programBuildProvider)[clientId] : null;
+    final building = buildStatus?.running == true;
+    final buildingNutrition = building && buildStatus?.kind == "nutrition";
+    final failedNutrition = buildStatus != null && !buildStatus.running && !buildStatus.ok && buildStatus.kind == "nutrition";
     final refAnswers = record?.intake["nutritional"]?.answers;
     final refItems = refAnswers == null
         ? const <(String, String)>[]
@@ -404,7 +407,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
               ),
             ),
 
-          if (isOwner && clientId != null && aiDrafts.isEmpty && nutritionIntakeComplete)
+          if (isOwner && clientId != null && (aiDrafts.isEmpty || buildingNutrition) && nutritionIntakeComplete)
             Container(
               padding: const EdgeInsets.all(14),
               margin: const EdgeInsets.only(bottom: 16),
@@ -435,16 +438,15 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                   ),
                   const SizedBox(height: 10),
                   if (isOwner)
-                    BtnGold(
+                    ButtonToProgressBar(
                       full: true,
+                      running: buildingNutrition,
+                      failed: failedNutrition,
+                      startedAt: buildStatus?.startedAt,
                       onPressed: building
                           ? null
                           : (hasAnyAiNutrition ? _regenerateNutritionDraft : _generateNutritionDraft),
-                      child: Text(building
-                          ? programBuildButtonLabel
-                          : hasAnyAiNutrition
-                              ? "Regenerate targets"
-                              : "Draft nutrition targets"),
+                      child: Text(hasAnyAiNutrition ? "Regenerate targets" : "Draft nutrition targets"),
                     )
                   else
                     Text("Only the owner can draft a program.", style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
@@ -452,8 +454,14 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
               ),
             ),
 
-          if (isOwner)
-          for (final p in aiDrafts)
+          if (isOwner && (buildingNutrition || aiDrafts.isNotEmpty))
+            ProgramBuildPlaceholder(
+              running: buildingNutrition,
+              failed: failedNutrition,
+              kind: ProgramSkeletonKind.nutrition,
+              child: Column(
+                children: [
+                  for (final p in aiDrafts)
             Container(
               padding: const EdgeInsets.all(14),
               margin: const EdgeInsets.only(bottom: 16),
@@ -499,9 +507,14 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                       if (isOwner) ...[
                         const SizedBox(width: 6),
                         Expanded(
-                          child: BtnGhost(
+                          child: ButtonToProgressBar(
+                            ghost: true,
+                            full: true,
+                            running: buildingNutrition,
+                            failed: failedNutrition,
+                            startedAt: buildStatus?.startedAt,
                             onPressed: building ? null : _regenerateNutritionDraft,
-                            child: Text(building ? programBuildButtonLabel : "Regenerate"),
+                            child: const Text("Regenerate"),
                           ),
                         ),
                       ],
@@ -515,6 +528,9 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
                 ],
               ),
             ),

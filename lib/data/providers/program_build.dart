@@ -98,6 +98,7 @@ class ProgramBuildStatus {
     required this.token,
     this.ok = false,
     this.notice,
+    this.startedAt,
   });
 
   final String clientId;
@@ -106,6 +107,7 @@ class ProgramBuildStatus {
   final Object token;
   final bool ok;
   final String? notice;
+  final DateTime? startedAt;
 
   ProgramBuildStatus copyWith({bool? running, bool? ok, String? notice}) => ProgramBuildStatus(
         clientId: clientId,
@@ -114,6 +116,7 @@ class ProgramBuildStatus {
         token: token,
         ok: ok ?? this.ok,
         notice: notice ?? this.notice,
+        startedAt: startedAt,
       );
 }
 
@@ -146,6 +149,7 @@ class ProgramBuildController extends Notifier<Map<String, ProgramBuildStatus>> {
         kind: kind,
         running: true,
         token: token,
+        startedAt: DateTime.now(),
       ),
     };
     _run(

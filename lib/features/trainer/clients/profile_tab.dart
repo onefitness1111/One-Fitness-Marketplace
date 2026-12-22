@@ -213,7 +213,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   List<Widget> _programRefreshBanners(WidgetRef ref, Map<String, String> flags) {
     if (flags.isEmpty) return const [];
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
-    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
+    final buildStatus = ref.watch(programBuildProvider)[widget.clientId];
+    final building = buildStatus?.running == true;
     final kinds = flags.keys.toList()..sort();
     return [
       for (final kind in kinds)
@@ -242,10 +243,13 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
                   ),
                   const SizedBox(height: 10),
-                  BtnGold(
+                  ButtonToProgressBar(
                     full: true,
+                    running: building && buildStatus?.kind == kind,
+                    failed: buildStatus != null && !buildStatus.running && !buildStatus.ok && buildStatus.kind == kind,
+                    startedAt: buildStatus?.startedAt,
                     onPressed: building ? null : () => widget.onRequestProgram!(kind),
-                    child: Text(building ? programBuildButtonLabel : rebuildProgramLabel(kind)),
+                    child: Text(rebuildProgramLabel(kind)),
                   ),
                 ],
               ],
