@@ -344,4 +344,44 @@ void main() {
       expect(moveSession([], []), isA<MoveRefused>());
     });
   });
+
+  group("editing a session onto another coach", () {
+    final pair = [
+      booking(id: "b1", clientId: "c1"),
+      booking(id: "b2", clientId: "c2"),
+    ];
+
+    MoveCheck editCoach({
+      String toTrainerId = "t2",
+      List<Booking> others = const [],
+      bool isOwner = true,
+    }) =>
+        checkSessionEdit(
+          all: [...pair, ...others],
+          group: pair,
+          toDate: "2026-11-10",
+          toSlot: 540,
+          toSessionType: "semi-private",
+          today: "2026-11-09",
+          isOwner: isOwner,
+          toTrainerId: toTrainerId,
+        );
+
+    test("keeping the same coach, time, and type is a no-op", () {
+      expect(editCoach(toTrainerId: "t1"), isA<MoveNoop>());
+    });
+
+    test("a free coach at that time can take the session", () {
+      expect(editCoach(), isA<MoveAllowed>());
+    });
+
+    test("the new coach already running something then is refused for a coach", () {
+      final result = editCoach(
+        others: [booking(id: "o1", clientId: "c9", trainerId: "t2", sessionType: "one-on-one")],
+        isOwner: false,
+      );
+      expect(result, isA<MoveRefused>());
+      expect((result as MoveRefused).reason, "This coach already has a session at that time.");
+    });
+  });
 }

@@ -46,6 +46,7 @@ class _ClientSearchPickerState extends ConsumerState<ClientSearchPicker> {
           child: visible.isEmpty
               ? const HintBox(text: "No matching clients.")
               : ListView(
+                  padding: EdgeInsets.zero,
                   children: visible
                       .map((c) => AppCard(
                             onTap: () => widget.onSelect(c),

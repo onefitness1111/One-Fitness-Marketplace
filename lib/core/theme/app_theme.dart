@@ -74,6 +74,8 @@ class AppTheme {
         backgroundColor: p.card,
         selectedColor: p.gold,
         checkmarkColor: p.onGold,
+        labelStyle: TextStyle(color: p.txt),
+        secondaryLabelStyle: TextStyle(color: p.onGold),
         side: BorderSide(color: p.line),
         pressElevation: 0,
       ),

@@ -231,6 +231,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             const SizedBox(height: 8),
             Expanded(
               child: ListView(
+                padding: EdgeInsets.zero,
                 children: drills
                     .map((e) => AppCard(
                           onTap: () => Navigator.of(context).pop(e),
@@ -291,6 +292,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             height: 32,
             child: ListView(
               scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
               children: [
                 _MuscleChip(label: "All", selected: _muscleFilter == null, onTap: () => setState(() => _muscleFilter = null)),
                 ...kMuscleGroups.map((g) => _MuscleChip(label: g, selected: _muscleFilter == g, onTap: () => setState(() => _muscleFilter = g))),
@@ -302,6 +304,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             child: visible.isEmpty
                 ? const HintBox(text: "No exercises match — try Custom to add one.")
                 : ListView(
+                    padding: EdgeInsets.zero,
                     children: visible
                         .map((e) => AppCard(
                               onTap: () => Navigator.of(context).pop(e),

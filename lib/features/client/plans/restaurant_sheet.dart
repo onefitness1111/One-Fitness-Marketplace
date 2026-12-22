@@ -657,6 +657,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
           const SizedBox(height: 8),
           Expanded(
             child: ListView(
+              padding: EdgeInsets.zero,
               children: [
                 if (_picked == null)
                   ..._shownPlaces.map(

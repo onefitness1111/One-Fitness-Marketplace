@@ -455,28 +455,31 @@ MoveCheck checkSessionEdit({
   required String toSessionType,
   required String today,
   required bool isOwner,
+  String? toTrainerId,
   int semiPrivateCap = 4,
 }) {
   if (group.isEmpty) {
     return const MoveRefused("There's nothing in that session to edit.");
   }
   final first = group.first;
+  final trainerId = toTrainerId ?? first.trainerId;
   if (toDate.compareTo(today) < 0) {
     return const MoveRefused("A session can't be moved into the past.");
   }
   if (toDate == first.date &&
       toSlot == first.slot &&
-      toSessionType == first.sessionType) {
+      toSessionType == first.sessionType &&
+      trainerId == first.trainerId) {
     return const MoveNoop();
   }
 
   final movingIds = {for (final b in group) b.id};
   final live = _live(all).where((b) => !movingIds.contains(b.id)).toList();
-  final target = sessionGroup(live, first.trainerId, toDate, toSlot);
+  final target = sessionGroup(live, trainerId, toDate, toSlot);
 
   final dayConflict = findTrainerConflict(
     live,
-    first.trainerId,
+    trainerId,
     toDate,
     toSlot,
     toSessionType,
@@ -493,7 +496,7 @@ MoveCheck checkSessionEdit({
       toDate,
       toSlot,
       ignoreIds: movingIds,
-      exceptTrainerId: first.trainerId,
+      exceptTrainerId: trainerId,
     );
     if (clash != null) {
       return const MoveRefused(

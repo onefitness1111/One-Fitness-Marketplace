@@ -98,6 +98,7 @@ class _MealPickerBodyState extends ConsumerState<_MealPickerBody> {
             height: 30,
             child: ListView(
               scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
               children: kDietTags.map((t) {
                 final on = _tags.contains(t.$1);
                 return Padding(
@@ -119,6 +120,7 @@ class _MealPickerBodyState extends ConsumerState<_MealPickerBody> {
             child: visible.isEmpty
                 ? const HintBox(text: "No meals match — try Create Custom Meal.")
                 : ListView(
+                    padding: EdgeInsets.zero,
                     children: visible
                         .map((m) => AppCard(
                               onTap: () => Navigator.of(context).pop(m),

@@ -66,6 +66,7 @@ class _CoachSearchPickerState extends State<CoachSearchPicker> {
           child: visible.isEmpty
               ? const HintBox(text: "No matching coaches.")
               : ListView(
+                  padding: EdgeInsets.zero,
                   children: visible
                       .map((t) => AppCard(
                             borderColor: t.id == widget.selectedId ? AppColors.gold : null,
