@@ -41,7 +41,7 @@ Future<void> showSessionDetailSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: _SessionDetailBody(trainerId: trainerId, date: date, slot: slot, onOpenClient: onOpenClient),
     ),
   );
@@ -423,9 +423,11 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) setState(() => _adding = false);
         },
-        child: Padding(
+        child: ListView(
+          shrinkWrap: true,
           padding: const EdgeInsets.all(18),
-          child: Column(
+          children: [
+            Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -445,13 +447,16 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
             ),
             ],
           ),
+          ],
         ),
       );
     }
 
-    return Padding(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.all(18),
-      child: Column(
+      children: [
+        Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -671,7 +676,8 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
             ),
           ],
         ],
-      ),
+        ),
+      ],
     );
   }
 }

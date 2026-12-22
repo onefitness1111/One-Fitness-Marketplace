@@ -36,6 +36,7 @@ class _ClientSearchPickerState extends ConsumerState<ClientSearchPicker> {
     final visible = widget.roster.where((c) => !excludeSet.contains(c.id)).where((c) => clientMatchesSearch(name: c.name, email: c.email, query: q, viewerIsOwner: isOwner)).take(20).toList();
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppField(kind: FieldKind.search, controller: _controller, placeholder: "Search clients…", onChanged: (_) => setState(() {})),

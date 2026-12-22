@@ -44,7 +44,7 @@ Future<void> showCreateSessionSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: _CreateSessionBody(initialDate: initialDate, initialLocationName: initialLocationName),
     ),
   );
@@ -199,9 +199,11 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) setState(() => _pickingCoach = false);
         },
-        child: Padding(
+        child: ListView(
+          shrinkWrap: true,
           padding: const EdgeInsets.all(18),
-          child: Column(
+          children: [
+            Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -226,13 +228,16 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
               ),
             ],
           ),
+          ],
         ),
       );
     }
 
-    return SingleChildScrollView(
+    return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.all(18),
-      child: Column(
+      children: [
+        Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -355,7 +360,8 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
             child: Text(_saving ? "Creating…" : "Create session${_dates.length * _times.length == 1 ? '' : 's'}"),
           ),
         ],
-      ),
+        ),
+      ],
     );
   }
 }

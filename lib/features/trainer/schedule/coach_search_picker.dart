@@ -46,6 +46,7 @@ class _CoachSearchPickerState extends State<CoachSearchPicker> {
         .toList();
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppField(kind: FieldKind.search, controller: _controller, placeholder: "Search coaches…", onChanged: (_) => setState(() {})),
