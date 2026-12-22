@@ -78,7 +78,7 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
     if (from != null) MorphFlights.remember(_currentId, armed, from: from);
     _origin = armed;
     _mode = _SwitchMode.expand;
-    _controller.duration = motionMorph;
+    _controller.duration = motionCrisp;
     _controller.forward(from: 0);
   }
 
@@ -101,15 +101,15 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
       MorphFlights.remember(toId, armed, from: fromId);
       _origin = armed;
       _mode = _SwitchMode.expand;
-      _controller.duration = motionMorph;
-      _controller.forward(from: 0);
-      return;
+      _controller.duration = motionCrisp;
+    _controller.forward(from: 0);
+    return;
     }
     if (back != null) {
       MorphFlights.forget(fromId);
       _origin = back;
       _mode = _SwitchMode.shrink;
-      _controller.duration = motionMorph;
+      _controller.duration = motionCrisp;
       _controller.forward(from: 0);
       return;
     }
@@ -147,7 +147,7 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
           return current;
         }
         if (_mode == _SwitchMode.expand && _origin != null) {
-          final t = Curves.easeOutCubic.transform(raw);
+          final t = motionCrispCurve.transform(raw);
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -162,7 +162,7 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
           );
         }
         if (_mode == _SwitchMode.shrink && _origin != null) {
-          final t = Curves.easeOutCubic.transform(raw);
+          final t = motionCrispCurve.transform(raw);
           return Stack(
             fit: StackFit.expand,
             children: [

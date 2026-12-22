@@ -22,6 +22,7 @@ import "../../../data/models/saved_program.dart";
 import "../../../data/models/workout_log.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../core/feature_flags.dart";
+import "../../../core/navigation/local_back_stack.dart";
 import "../../shared/session_logger_view.dart";
 import "../../../data/providers/beep_providers.dart";
 import "../beep/beep_bar.dart";
@@ -57,6 +58,7 @@ class _NoteTarget {
 class _WorkoutTabState extends ConsumerState<WorkoutTab> {
   String? _loggingDayId;
   String? _openDayId;
+  MorphOrigin? _origin;
 
   /// The program list's own scroll. A fresh visit starts at the top instead
   /// of inheriting another screen's offset.
@@ -366,16 +368,25 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
     final client = ref.watch(clientRecordProvider);
     ref.watch(coachLedDaysProvider);
     _followCoachLedDay(client);
-    final Widget page;
-    if (_loggingDayId != null) {
-      page = Column(
+    final Widget? detail = _loggingDayId == null
+        ? null
+        : LocalBackScope(
+            isOpen: true,
+            onBack: () => setState(() {
+              _loggingDayId = null;
+              _origin = null;
+            }),
+            child: Column(
         children: [
           if (_isCoachLed(client.id, _loggingDayId))
             const _CoachLedBanner(),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () => setState(() => _loggingDayId = null),
+              onPressed: () => setState(() {
+                _loggingDayId = null;
+                _origin = null;
+              }),
               icon: Icon(Icons.chevron_left, color: AppColors.txt),
               label: Text(
                 "Program",
@@ -416,15 +427,13 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
             ),
           ),
         ],
-      );
-    } else {
-      page = _programPage(client);
-    }
-    return AnimatedSwitcher(
-      duration: reduceMotionOf(context)
-          ? const Duration(milliseconds: 80)
-          : motionExpand,
-      child: KeyedSubtree(key: ValueKey(_loggingDayId ?? "plan"), child: page),
+            ),
+          );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: _loggingDayId,
+      detail: detail == null ? null : CrispEntrance(child: detail),
+      child: _programPage(client),
     );
   }
 
@@ -468,16 +477,23 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
             liveDays: client.programDays,
           )?.tips,
         ),
-        Text(
-          checked.isEmpty
-              ? "New round"
-              : "${checked.length} of ${days.length} done",
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.mute,
-          ),
-        ),
+        checked.isEmpty
+            ? Text(
+                "New round",
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.mute,
+                ),
+              )
+            : RollingNumber.formatted(
+                "${checked.length} of ${days.length} done",
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.mute,
+                ),
+              ),
         const SizedBox(height: 12),
         for (var i = 0; i < days.length; i++)
           StaggerIn(
@@ -491,7 +507,10 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
               onToggle: () => setState(() {
                 _openDayId = _openDayId == days[i].id ? null : days[i].id;
               }),
-              onStart: () => setState(() => _loggingDayId = days[i].id),
+              onStart: (card) => setState(() {
+                _origin = MorphOrigin.capture(card, radius: BorderRadius.circular(12));
+                _loggingDayId = days[i].id;
+              }),
             ),
           ),
       ],
@@ -514,7 +533,7 @@ class _ProgramDayTile extends StatelessWidget {
   final bool checked;
   final bool open;
   final VoidCallback onToggle;
-  final VoidCallback onStart;
+  final void Function(BuildContext card) onStart;
 
   @override
   Widget build(BuildContext context) {
@@ -522,7 +541,10 @@ class _ProgramDayTile extends StatelessWidget {
     final title = day.title.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
+      child: TactilePress.card(
+        child: FluidHero(
+          tag: fluidHeroTag("client-workout-day", day.id),
+          child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: AppColors.card,
@@ -591,14 +613,16 @@ class _ProgramDayTile extends StatelessWidget {
             AnimatedSize(
               duration: reduce
                   ? const Duration(milliseconds: 80)
-                  : motionExpand,
-              curve: Curves.easeOut,
+                  : motionCrisp,
+              curve: motionCrispCurve,
               alignment: Alignment.topCenter,
               child: open
-                  ? _openBody()
+                  ? CrispEntrance(child: _openBody())
                   : const SizedBox(width: double.infinity),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );
@@ -612,8 +636,10 @@ class _ProgramDayTile extends StatelessWidget {
         children: [
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton(
-              onPressed: onStart,
+            child: TactilePress.button(
+              child: Builder(
+                builder: (card) => OutlinedButton(
+              onPressed: () => onStart(card),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.bg,
                 backgroundColor: AppColors.txt,
@@ -624,11 +650,13 @@ class _ProgramDayTile extends StatelessWidget {
                 "Start workout",
                 style: TextStyle(fontWeight: FontWeight.w800),
               ),
+                ),
+              ),
             ),
           ),
           if (day.exercises.isNotEmpty) const SizedBox(height: 12),
           for (var i = 0; i < day.exercises.length; i++)
-            StaggerIn(
+            CrispEntrance(
               index: i,
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),

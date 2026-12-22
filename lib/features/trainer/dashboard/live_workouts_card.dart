@@ -73,7 +73,7 @@ class _LiveWorkoutsCardState extends ConsumerState<LiveWorkoutsCard> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: AppCard(
-                onTapFrom: (card) => pushMorph<void>(
+                onTapFrom: (card) => pushFluid<void>(
                   card,
                   (_) => LiveWorkoutPage(clientId: c.id, clientName: c.name, dayId: active[c.id]!),
                   radius: AppCard.radius,

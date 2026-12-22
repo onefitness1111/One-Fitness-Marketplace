@@ -2174,6 +2174,7 @@ class _StepThreeState extends State<_StepThree> {
                     );
                     final onWaitlist = onWaitlistMatches.isEmpty ? null : onWaitlistMatches.first;
                     final waitlistBusy = widget.waitlistBusyKeys.contains("${a.trainer.id}|$date|$slot");
+                    final coachHero = fluidHeroTag("client-coach-slot", a.trainer.id, scope: "$date|$slot");
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Column(
@@ -2209,13 +2210,17 @@ class _StepThreeState extends State<_StepThree> {
                                       onTapFrom: (avatar) => CoachProfileScreen.open(
                                         avatar,
                                         a.trainer,
+                                        heroTag: coachHero,
                                         onBook: (a.mine || isFull) ? null : () {
                                           Navigator.of(context).pop();
                                           onSlotTap(a.trainer, chosenType, chosenDisc, slot, a.mine, isFull);
                                         },
                                       ),
                                       borderRadius: BorderRadius.circular(20),
-                                      child: Avatar(src: a.trainer.photo, name: a.trainer.displayTitle, size: 38, active: a.mine),
+                                      child: FluidHero(
+                                        tag: coachHero,
+                                        child: Avatar(src: a.trainer.photo, name: a.trainer.displayTitle, size: 38, active: a.mine),
+                                      ),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -2245,10 +2250,11 @@ class _StepThreeState extends State<_StepThree> {
                                             ),
                                           Padding(
                                             padding: const EdgeInsets.only(top: 3),
-                                            child: TapHighlight(
+                                            child:                                             TapHighlight(
                                               onTapFrom: (name) => CoachProfileScreen.open(
                                                 name,
                                                 a.trainer,
+                                                heroTag: coachHero,
                                                 onBook: (a.mine || isFull) ? null : () {
                                                   Navigator.of(context).pop();
                                                   onSlotTap(a.trainer, chosenType, chosenDisc, slot, a.mine, isFull);

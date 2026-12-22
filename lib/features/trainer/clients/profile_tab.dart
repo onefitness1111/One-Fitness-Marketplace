@@ -495,7 +495,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         children: [
           Row(
             children: [
-              Avatar(src: info.photo, name: info.name, size: 52, active: true),
+              FluidHero(
+                tag: fluidHeroTag("staff-client-profile", info.id),
+                child: Avatar(src: info.photo, name: info.name, size: 52, active: true),
+              ),
               const SizedBox(width: 14),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -965,7 +968,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             memberships: board.others,
             open: _othersOpen,
             onToggle: () => setState(() => _othersOpen = !_othersOpen),
-            onOpen: (membership) => setState(() => _openMembershipKey = membership.key),
+            onOpen: (row, membership) => setState(() => _openMembershipKey = membership.key),
           ),
           if (ref.watch(trainerAuthProvider) == "owner" &&
               slotPlan != null &&

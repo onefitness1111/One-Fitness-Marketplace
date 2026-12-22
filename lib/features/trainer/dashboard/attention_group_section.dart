@@ -115,7 +115,7 @@ class _AttentionGroupSectionState extends State<AttentionGroupSection> {
     if (matches.isEmpty) return const SizedBox.shrink();
     final client = matches.first;
     return AppCard(
-      onTap: () => widget.onOpen(item, client),
+      onTapFrom: (card) => armMorph(card, () => widget.onOpen(item, client), radius: AppCard.radius),
       child: Row(
         children: [
           Avatar(src: client.photo, name: client.name, size: 30),

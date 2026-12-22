@@ -33,8 +33,12 @@ class _ProgramLibraryPageState extends ConsumerState<ProgramLibraryPage> {
   /// Null = the list. Otherwise the builder is open — editing the given
   /// entry, or a fresh program when the id is empty.
   _Edit? _edit;
+  MorphOrigin? _origin;
 
-  void _close() => setState(() => _edit = null);
+  void _close() => setState(() {
+        _edit = null;
+        _origin = null;
+      });
 
   Future<void> _delete(String id, String name) async {
     final ok = await showDialog<bool>(
@@ -70,35 +74,37 @@ class _ProgramLibraryPageState extends ConsumerState<ProgramLibraryPage> {
     final isWorkout = widget.kind == LibraryKind.workout;
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
 
-    if (edit != null) {
-      return LocalBackScope(
-        isOpen: true,
-        onBack: _close,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-              child: BackBar(
-                onBack: _close,
-                title: edit.isNew ? (isWorkout ? "New workout program" : "New nutrition program") : edit.name,
-              ),
+    final Widget? detail = edit == null
+        ? null
+        : LocalBackScope(
+            isOpen: true,
+            onBack: _close,
+            child: CrispEntrance(
+              child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                  child: BackBar(
+                    onBack: _close,
+                    title: edit.isNew ? (isWorkout ? "New workout program" : "New nutrition program") : edit.name,
+                  ),
+                ),
+                Expanded(
+                  child: isWorkout
+                      ? ProgramBuilderScreen(key: ValueKey("w-${edit.id}"), libraryEntry: edit.workout, onSaved: _close)
+                      : NutritionBuilderScreen(key: ValueKey("n-${edit.id}"), existing: edit.nutrition?.plan, libraryEntry: edit.nutrition, onSaved: _close),
+                ),
+              ],
             ),
-            Expanded(
-              child: isWorkout
-                  ? ProgramBuilderScreen(key: ValueKey("w-${edit.id}"), libraryEntry: edit.workout, onSaved: _close)
-                  : NutritionBuilderScreen(key: ValueKey("n-${edit.id}"), existing: edit.nutrition?.plan, libraryEntry: edit.nutrition, onSaved: _close),
             ),
-          ],
-        ),
-      );
-    }
+          );
 
     final workouts = ref.watch(programsLibraryProvider);
     final nutrition = ref.watch(nutritionLibraryProvider);
     final count = isWorkout ? workouts.length : nutrition.length;
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -137,7 +143,10 @@ class _ProgramLibraryPageState extends ConsumerState<ProgramLibraryPage> {
                     "${() { final who = attributionForRole(p.coachName, isOwner: isOwner); return who.isEmpty ? "" : " · by $who"; }()}"
                     "${p.modifiedAt != null ? ' · ${p.modifiedAt}' : ''}",
                 icon: LucideIcons.dumbbell,
-                onTap: () => setState(() => _edit = _Edit.workout(p)),
+                onTap: (card) => setState(() {
+                  _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                  _edit = _Edit.workout(p);
+                }),
                 onDelete: () => _delete(p.id, p.name),
               )
           else
@@ -147,11 +156,20 @@ class _ProgramLibraryPageState extends ConsumerState<ProgramLibraryPage> {
                 subtitle: "${(e.plan.trainingTargets.calories ?? '').isNotEmpty ? '${e.plan.trainingTargets.calories} kcal training days' : 'No calorie target'}"
                     " · ${[e.plan.breakfast, e.plan.lunch, e.plan.dinner, e.plan.snacks, e.plan.smoothies].where((m) => m.isNotEmpty).length} meal groups",
                 icon: LucideIcons.utensils,
-                onTap: () => setState(() => _edit = _Edit.nutrition(e)),
+                onTap: (card) => setState(() {
+                  _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                  _edit = _Edit.nutrition(e);
+                }),
                 onDelete: () => _delete(e.id, e.name),
               ),
         ],
       ),
+    );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: edit?.id,
+      detail: detail,
+      child: list,
     );
   }
 }
@@ -173,13 +191,13 @@ class _Row extends StatelessWidget {
   final String title;
   final String subtitle;
   final IconData icon;
-  final VoidCallback onTap;
+  final void Function(BuildContext card) onTap;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      onTap: onTap,
+      onTapFrom: onTap,
       child: Row(
         children: [
           Icon(icon, size: 16, color: AppColors.gold),

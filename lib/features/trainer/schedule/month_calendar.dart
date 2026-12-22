@@ -1,4 +1,5 @@
 import "../../../core/widgets/tap_highlight.dart";
+import "../../../core/motion/tactile_press.dart";
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/theme/app_colors.dart";
@@ -28,6 +29,7 @@ class MonthCalendar extends StatelessWidget {
     this.availableDates = const {},
     this.dayFills = const {},
     required this.onSelectDay,
+    this.onSelectDayFrom,
     required this.onChangeMonth,
   });
 
@@ -48,6 +50,7 @@ class MonthCalendar extends StatelessWidget {
   /// that painted every working day the same color.
   final Map<String, ScheduleDayFill> dayFills;
   final ValueChanged<String> onSelectDay;
+  final void Function(BuildContext cell, String date)? onSelectDayFrom;
   final void Function(int direction) onChangeMonth;
 
   @override
@@ -70,9 +73,12 @@ class MonthCalendar extends StatelessWidget {
       // says there's more without the cell growing into the next row.
       final shown = slots.take(4).toList();
       final overflow = slots.length - shown.length;
-      cells.add(TapHighlight(
-        onTap: () => onSelectDay(date),
+      cells.add(TactilePress.card(
+        child: TapHighlight(
+        onTap: onSelectDayFrom == null ? () => onSelectDay(date) : null,
+        onTapFrom: onSelectDayFrom == null ? null : (cell) => onSelectDayFrom!(cell, date),
         borderRadius: BorderRadius.circular(9),
+        scaleOnPress: false,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
@@ -102,6 +108,7 @@ class MonthCalendar extends StatelessWidget {
               if (blocked) Positioned(top: 0, right: 2, child: Icon(LucideIcons.lock, size: 8, color: AppColors.mute)),
             ],
           ),
+        ),
         ),
       ));
     }

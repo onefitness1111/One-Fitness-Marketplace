@@ -116,7 +116,11 @@ class _CoachChallengesScreenState extends ConsumerState<CoachChallengesScreen> {
         ],
       ),
     );
-    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
+    return FluidDetailSwitch(
+      origin: _origin,
+      detail: detail == null ? null : CrispEntrance(child: detail),
+      child: list,
+    );
   }
 }
 
@@ -171,7 +175,7 @@ class _ChallengeRow extends ConsumerWidget {
               children: [
                 Text(challenge.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 2),
-                Text(
+                RollingNumber.formatted(
                   "${tpl.typeLabel} · ${challenge.participantIds.length} registered",
                   style: TextStyle(fontSize: 11, color: AppColors.mute),
                 ),

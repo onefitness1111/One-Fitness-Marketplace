@@ -42,6 +42,7 @@ class ScheduleScreen extends ConsumerStatefulWidget {
 class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month, 1);
   String? _selectedDate;
+  MorphOrigin? _origin;
 
   void _openClient(String clientId) {
     ref.read(trainerModeProvider.notifier).openClient(clientId);
@@ -146,9 +147,42 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         Expanded(
           child: LocalBackScope(
             isOpen: _selectedDate != null,
-            onBack: () => setState(() => _selectedDate = null),
-            child: _selectedDate == null
-                ? SingleChildScrollView(
+            onBack: () => setState(() {
+              _selectedDate = null;
+              _origin = null;
+            }),
+            child: FluidDetailSwitch(
+              origin: _origin,
+              token: _selectedDate,
+              detail: _selectedDate == null
+                  ? null
+                  : CrispEntrance(
+                      child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+                        child: TextButton.icon(
+                          onPressed: () => setState(() {
+                            _selectedDate = null;
+                            _origin = null;
+                          }),
+                          icon: Icon(LucideIcons.chevronLeft, size: 15, color: AppColors.mute),
+                          label: Text("Month", style: TextStyle(color: AppColors.mute, fontSize: 12)),
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+                        ),
+                      ),
+                      Expanded(
+                        child: DayView(
+                          date: _selectedDate!,
+                          onOpenClient: _openClient,
+                          onPickDate: (d) => setState(() => _selectedDate = d),
+                        ),
+                      ),
+                    ],
+                  ),
+                    ),
+              child: SingleChildScrollView(
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,6 +194,10 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                           availableDates: const {},
                           dayFills: _dayFills(relevantTrainers, bookings, blocked, cap),
                           onSelectDay: (d) => _handleSelectDay(d, _bookingsByDate(bookings)),
+                          onSelectDayFrom: (cell, d) {
+                            _origin = MorphOrigin.capture(cell, radius: BorderRadius.circular(9));
+                            _handleSelectDay(d, _bookingsByDate(bookings));
+                          },
                           onChangeMonth: (dir) => setState(() => _month = DateTime(_month.year, _month.month + dir, 1)),
                         ),
                         if (isOwner) ...[
@@ -175,31 +213,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                         ],
                       ],
                     ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-                        child: TextButton.icon(
-                          onPressed: () => setState(() => _selectedDate = null),
-                          icon: Icon(LucideIcons.chevronLeft, size: 15, color: AppColors.mute),
-                          label: Text("Month", style: TextStyle(color: AppColors.mute, fontSize: 12)),
-                          style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
-                        ),
-                      ),
-                      Expanded(
-                        child: DayView(
-                          date: _selectedDate!,
-                          onOpenClient: _openClient,
-                          // The day view's date strip doubles as day-to-day
-                          // navigation, so it doesn't cost a trip back to
-                          // the month grid to look at tomorrow.
-                          onPickDate: (d) => setState(() => _selectedDate = d),
-                        ),
-                      ),
-                    ],
                   ),
+            ),
           ),
         ),
       ],

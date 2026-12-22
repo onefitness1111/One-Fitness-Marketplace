@@ -77,6 +77,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
   bool _catalog = false;
   bool _othersOpen = false;
   String? _openEntryKey;
+  MorphOrigin? _membershipOrigin;
 
   /// The held plan (other than the primary one) being cancelled / kept.
   String? _heldBusyPlanId;
@@ -993,17 +994,24 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
       );
     }
 
+    Widget? membershipDetail;
     final openKey = _openEntryKey;
     if (openKey != null) {
       final opened = board.all.where((membership) => membership.key == openKey).toList();
       if (opened.isNotEmpty) {
         final membership = opened.first;
-        return LocalBackScope(
+        membershipDetail = LocalBackScope(
           isOpen: true,
-          onBack: () => setState(() => _openEntryKey = null),
+          onBack: () => setState(() {
+            _openEntryKey = null;
+            _membershipOrigin = null;
+          }),
           child: MembershipDetailsView(
             membership: membership,
-            onBack: () => setState(() => _openEntryKey = null),
+            onBack: () => setState(() {
+              _openEntryKey = null;
+              _membershipOrigin = null;
+            }),
             onKeep: membership.entry.cancelsAt != null ? () => _keepHeld(membership.plan, entryKey: membership.key) : null,
             onCancel: membership.entry.cancelsAt == null ? () => _cancelHeld(membership.plan, entryKey: membership.key) : null,
             busy: _heldBusyPlanId != null || _cancelBusy,
@@ -1012,7 +1020,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
       }
     }
 
-    return LocalBackScope(
+    final hub = LocalBackScope(
       isOpen: _browsing,
       onBack: () => setState(() => _browsing = false),
       child: SingleChildScrollView(
@@ -1226,7 +1234,10 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
               memberships: board.others,
               open: _othersOpen,
               onToggle: () => setState(() => _othersOpen = !_othersOpen),
-              onOpen: (membership) => setState(() => _openEntryKey = membership.key),
+              onOpen: (row, membership) => setState(() {
+                _membershipOrigin = MorphOrigin.capture(row, radius: AppCard.radius);
+                _openEntryKey = membership.key;
+              }),
             ),
             _HeldProgramsSection(
               programs: programs,
@@ -1287,7 +1298,10 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 memberships: board.all,
                 open: _othersOpen,
                 onToggle: () => setState(() => _othersOpen = !_othersOpen),
-                onOpen: (membership) => setState(() => _openEntryKey = membership.key),
+                onOpen: (row, membership) => setState(() {
+                _membershipOrigin = MorphOrigin.capture(row, radius: AppCard.radius);
+                _openEntryKey = membership.key;
+              }),
               ),
               const HintBox(text: "No recurring membership right now — your packages above still work. Add a membership below whenever you like."),
             ] else if (plan == null)
@@ -1550,6 +1564,12 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
         ],
       ),
       ),
+    );
+    return FluidDetailSwitch(
+      origin: _membershipOrigin,
+      token: _openEntryKey,
+      detail: membershipDetail == null ? null : CrispEntrance(child: membershipDetail),
+      child: hub,
     );
   }
 }

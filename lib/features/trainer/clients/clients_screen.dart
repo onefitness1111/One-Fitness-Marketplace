@@ -41,10 +41,14 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
       children: [
         const RosterBar(),
         Expanded(
-          child: MorphDetailSwitch(
+          child: FluidDetailSwitch(
             origin: _origin,
             token: activeId,
-            detail: activeId == null ? null : TrainerView(key: ValueKey(activeId), clientId: activeId),
+            detail: activeId == null
+                ? null
+                : CrispEntrance(
+                    child: TrainerView(key: ValueKey(activeId), clientId: activeId),
+                  ),
             child: const Padding(
               padding: EdgeInsets.all(18),
               child: HintBox(text: "Select a client above to view their profile."),

@@ -147,12 +147,11 @@ class _PlansTabState extends ConsumerState<PlansTab> {
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: BtnGold(
         full: true,
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => LiveWorkoutPage(
-              clientId: widget.clientId,
-              clientName: ref.read(trainerRosterProvider).where((c) => c.id == widget.clientId).map((c) => c.name).firstOrNull ?? "Client",
-            ),
+        onPressed: () => pushFluid<void>(
+          context,
+          (_) => LiveWorkoutPage(
+            clientId: widget.clientId,
+            clientName: ref.read(trainerRosterProvider).where((c) => c.id == widget.clientId).map((c) => c.name).firstOrNull ?? "Client",
           ),
         ),
         child: const Row(

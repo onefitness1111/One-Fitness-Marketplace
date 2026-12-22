@@ -23,11 +23,9 @@ Future<MealDef?> showClientMealPicker(
   required String label,
   required SlotBudget budget,
 }) {
-  return showModalBottomSheet<MealDef>(
+  return showFluidSheet<MealDef>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: _ClientMealPickerBody(category: category, label: label, budget: budget),
@@ -144,7 +142,7 @@ class _ClientMealPickerBodyState extends ConsumerState<_ClientMealPickerBody> {
                                   children: [
                                     Text(m.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                                     const SizedBox(height: 2),
-                                    Text(
+                                    RollingNumber.formatted(
                                       "${m.calories} kcal · P ${m.protein.toInt()} · C ${m.carbs.toInt()} · F ${m.fats.toInt()}",
                                       style: TextStyle(fontSize: 11.5, color: AppColors.mute),
                                     ),

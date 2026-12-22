@@ -26,6 +26,7 @@ class ManageCouponsScreen extends ConsumerStatefulWidget {
 class _ManageCouponsScreenState extends ConsumerState<ManageCouponsScreen> {
   Coupon? _editing;
   bool _creating = false;
+  MorphOrigin? _origin;
 
   Future<void> _delete(Coupon c) async {
     final confirmed = await showDialog<bool>(
@@ -59,13 +60,15 @@ class _ManageCouponsScreenState extends ConsumerState<ManageCouponsScreen> {
   Widget build(BuildContext context) {
     final coupons = ref.watch(couponsProvider);
 
+    Widget? editor;
     if (_editing != null || _creating) {
       final editing = _editing;
-      return LocalBackScope(
+      editor = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() {
           _editing = null;
           _creating = false;
+          _origin = null;
         }),
         child: _CouponEditForm(
           initial: editing,
@@ -96,7 +99,7 @@ class _ManageCouponsScreenState extends ConsumerState<ManageCouponsScreen> {
       );
     }
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,7 +113,10 @@ class _ManageCouponsScreenState extends ConsumerState<ManageCouponsScreen> {
           if (coupons.isEmpty) const HintBox(text: "No coupon codes yet — add one below."),
           ...coupons.map((c) {
             return AppCard(
-              onTap: () => setState(() => _editing = c),
+              onTapFrom: (card) => setState(() {
+                _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                _editing = c;
+              }),
               child: Opacity(
                 opacity: c.archived ? 0.55 : 1,
                 child: Row(
@@ -168,6 +174,12 @@ class _ManageCouponsScreenState extends ConsumerState<ManageCouponsScreen> {
           ],
         ],
       ),
+    );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: _editing?.id ?? (_creating ? "new" : null),
+      detail: editor == null ? null : CrispEntrance(child: editor),
+      child: list,
     );
   }
 }

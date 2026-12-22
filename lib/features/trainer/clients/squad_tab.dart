@@ -301,7 +301,10 @@ class _SquadTabState extends ConsumerState<SquadTab> {
                       children: [
                         Text(squad.membership!.planName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                         const SizedBox(height: 4),
-                        Text("${squad.membership!.sessionsRemaining} / ${squad.membership!.sessionsTotal} sessions remaining", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                        RollingNumber.formatted(
+                          "${squad.membership!.sessionsRemaining} / ${squad.membership!.sessionsTotal} sessions remaining",
+                          style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        ),
                       ],
                     ),
                   ),

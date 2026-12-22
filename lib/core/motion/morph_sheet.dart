@@ -21,6 +21,8 @@ Future<T?> showMorphSheet<T>({
   required WidgetBuilder builder,
   BorderRadius radius = const BorderRadius.all(Radius.circular(12)),
   Color? background,
+  Duration? duration,
+  Curve? curve,
 }) {
   final reduce = MediaQuery.disableAnimationsOf(context);
   final origin = reduce ? null : MorphOrigin.capture(context, radius: radius);
@@ -29,6 +31,8 @@ Future<T?> showMorphSheet<T>({
     origin: origin,
     background: background ?? AppColors.card,
     reducedMotion: reduce,
+    duration: duration,
+    curve: curve,
   ));
 }
 
@@ -38,15 +42,23 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
     required this.origin,
     required this.background,
     required this.reducedMotion,
+    this.duration,
+    this.curve,
   });
 
   final WidgetBuilder builder;
   final MorphOrigin? origin;
   final Color background;
   final bool reducedMotion;
+  final Duration? duration;
+  final Curve? curve;
 
   @override
-  Duration get transitionDuration => reducedMotion || origin == null ? const Duration(milliseconds: 120) : motionMorph;
+  Duration get transitionDuration => reducedMotion
+      ? Duration.zero
+      : origin == null
+          ? const Duration(milliseconds: 120)
+          : (duration ?? motionMorph);
 
   @override
   Duration get reverseTransitionDuration => transitionDuration;
@@ -67,6 +79,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
       origin: origin,
       background: background,
       reducedMotion: reducedMotion,
+      curve: curve,
       onEdgeDragEnd: (velocity) {
         if (velocity > 500 && isCurrent) navigator?.pop();
       },
@@ -112,6 +125,7 @@ class _MorphSheetHost extends StatefulWidget {
     required this.origin,
     required this.background,
     required this.reducedMotion,
+    this.curve,
     required this.onEdgeDragEnd,
     required this.child,
   });
@@ -120,6 +134,7 @@ class _MorphSheetHost extends StatefulWidget {
   final MorphOrigin? origin;
   final Color background;
   final bool reducedMotion;
+  final Curve? curve;
   final ValueChanged<double> onEdgeDragEnd;
   final Widget child;
 
@@ -135,7 +150,8 @@ class _MorphSheetHostState extends State<_MorphSheetHost> {
     final framed = _sheetFrame(context, widget.child);
     final reduce = widget.reducedMotion || MediaQuery.disableAnimationsOf(context);
     final source = widget.origin;
-    final curved = CurvedAnimation(parent: widget.animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeOutCubic);
+    final motionCurve = widget.curve ?? Curves.easeOutCubic;
+    final curved = CurvedAnimation(parent: widget.animation, curve: motionCurve, reverseCurve: motionCurve);
 
     if (reduce || source == null) {
       return FadeTransition(opacity: curved, child: framed);

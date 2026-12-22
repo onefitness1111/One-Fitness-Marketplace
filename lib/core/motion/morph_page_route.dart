@@ -14,6 +14,8 @@ Future<T?> pushMorph<T>(
   WidgetBuilder builder, {
   BorderRadius radius = const BorderRadius.all(Radius.circular(12)),
   Color? background,
+  Duration? duration,
+  Curve? curve,
 }) {
   final reduce = MediaQuery.disableAnimationsOf(context);
   final origin = reduce ? null : MorphOrigin.capture(context, radius: radius);
@@ -23,6 +25,8 @@ Future<T?> pushMorph<T>(
       origin: origin,
       background: background ?? AppColors.bg,
       reducedMotion: reduce,
+      duration: duration,
+      curve: curve,
     ),
   );
 }
@@ -47,6 +51,8 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
     this.origin,
     required this.background,
     this.reducedMotion = false,
+    this.duration,
+    this.curve,
     super.settings,
   });
 
@@ -54,6 +60,8 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
   final MorphOrigin? origin;
   final Color background;
   final bool reducedMotion;
+  final Duration? duration;
+  final Curve? curve;
 
   @override
   bool get opaque => false;
@@ -71,9 +79,11 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
   bool get maintainState => true;
 
   @override
-  Duration get transitionDuration => reducedMotion || origin == null
-      ? const Duration(milliseconds: 120)
-      : motionMorph;
+  Duration get transitionDuration => reducedMotion
+      ? Duration.zero
+      : origin == null
+          ? const Duration(milliseconds: 120)
+          : (duration ?? motionMorph);
 
   @override
   Duration get reverseTransitionDuration => transitionDuration;
@@ -135,10 +145,11 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
     final size = MediaQuery.sizeOf(context);
     final source = origin;
     final canMorph = !reduce && source != null && source.usableWithin(size);
+    final motionCurve = curve ?? Curves.easeOutCubic;
     final curved = CurvedAnimation(
       parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeOutCubic,
+      curve: motionCurve,
+      reverseCurve: motionCurve,
     );
     final page = ColoredBox(color: background, child: child);
     final Widget body;

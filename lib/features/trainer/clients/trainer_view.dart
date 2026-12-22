@@ -1,6 +1,7 @@
 import "../../../core/widgets/animated_screen_switcher.dart";
 import "../../../core/widgets/segmented_toggle.dart";
 import "../../../core/widgets/tap_highlight.dart";
+import "../../../core/widgets/widgets.dart";
 import "visits_tab.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -198,11 +199,9 @@ class _TrainerViewState extends ConsumerState<TrainerView> {
         .read(trainerRosterProvider)
         .where((c) => c.id == widget.clientId);
     final name = matches.isEmpty ? "Client" : matches.first.name;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            LiveWorkoutPage(clientId: widget.clientId, clientName: name),
-      ),
+    pushFluid<void>(
+      context,
+      (_) => LiveWorkoutPage(clientId: widget.clientId, clientName: name),
     );
   }
 

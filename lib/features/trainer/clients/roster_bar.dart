@@ -110,7 +110,8 @@ class _RosterBarState extends ConsumerState<RosterBar> {
                       : ClientStatus.newClient;
                   return Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: TapHighlight(
+                    child: TactilePress.card(
+                      child: TapHighlight(
                       // Through the shell's history, so back returns to the
                       // client that was open before this one. From another
                       // tab the profile grows out of this card.
@@ -120,7 +121,10 @@ class _RosterBarState extends ConsumerState<RosterBar> {
                         radius: BorderRadius.circular(14),
                       ),
                       borderRadius: BorderRadius.circular(14),
-                      child: Container(
+                      scaleOnPress: false,
+                      child: FluidHero(
+                        tag: fluidHeroTag("staff-roster-client", c.id),
+                        child: Container(
                         width: 180,
                         padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
                         decoration: BoxDecoration(
@@ -182,6 +186,8 @@ class _RosterBarState extends ConsumerState<RosterBar> {
                             ),
                           ],
                         ),
+                        ),
+                      ),
                       ),
                     ),
                   );

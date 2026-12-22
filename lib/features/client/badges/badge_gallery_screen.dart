@@ -294,7 +294,11 @@ class _BadgeGalleryScreenState extends ConsumerState<BadgeGalleryScreen> {
         ],
       ),
     );
-    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
+    return FluidDetailSwitch(
+      origin: _origin,
+      detail: detail == null ? null : CrispEntrance(child: detail),
+      child: list,
+    );
   }
 
   /// Mirrors GymCitizenProgressRing.jsx `gymCitizenProgressMessage` — staged

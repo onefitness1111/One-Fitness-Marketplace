@@ -145,7 +145,11 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
         ],
       ),
     );
-    return MorphDetailSwitch(origin: _origin, detail: detail, child: list);
+    return FluidDetailSwitch(
+      origin: _origin,
+      detail: detail == null ? null : CrispEntrance(child: detail),
+      child: list,
+    );
   }
 }
 
