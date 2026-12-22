@@ -1,3 +1,4 @@
+import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
 
 /// Shared timing. Effects stay short so the app never feels like it is waiting.
@@ -26,5 +27,51 @@ const motionSkeletonHandoff = Duration(milliseconds: 360);
 /// across this window, then finishes when the backend returns.
 const programBuildExpected = Duration(minutes: 2);
 
+/// Crisp luxury baseline — Apple Fitness+ ease, zero bounce.
+const motionLuxuryCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+const motionLuxury = Duration(milliseconds: 320);
+const motionLuxuryFast = Duration(milliseconds: 220);
+
+/// Snappy athletic punch for workout and fast-tracking moments.
+const motionAthleticCurve = Cubic(0.2, 0.9, 0.25, 1.0);
+const motionAthletic = Duration(milliseconds: 160);
+
+/// Press feedback. Buttons compress a little more than cards.
+const motionTactilePress = Duration(milliseconds: 110);
+const motionPressScaleButton = 0.95;
+const motionPressScaleCard = 0.97;
+
 bool reduceMotionOf(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
+
+/// Instant when Reduce Motion is on; otherwise [duration].
+Duration motionDurationOf(BuildContext context, Duration duration) =>
+    reduceMotionOf(context) ? Duration.zero : duration;
+
+bool _hapticsAllowed(BuildContext? context) {
+  if (context == null) return true;
+  if (!context.mounted) return false;
+  return !reduceMotionOf(context);
+}
+
+void _runHaptic(Future<void> Function() haptic) {
+  try {
+    haptic();
+  } catch (_) {
+    // Tests and platforms without a haptic engine should stay silent.
+  }
+}
+
+/// Light selection tick. No-ops under Reduce Motion and in tests that
+/// have no haptic engine.
+void motionHapticSelection([BuildContext? context]) {
+  if (!_hapticsAllowed(context)) return;
+  _runHaptic(HapticFeedback.selectionClick);
+}
+
+/// Light impact. No-ops under Reduce Motion and in tests that have no
+/// haptic engine.
+void motionHapticLight([BuildContext? context]) {
+  if (!_hapticsAllowed(context)) return;
+  _runHaptic(HapticFeedback.lightImpact);
+}

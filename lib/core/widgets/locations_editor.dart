@@ -6,6 +6,7 @@ import "../utils/gym_location_link.dart";
 import "../utils/nearest_location.dart";
 import "../../data/providers/platform_settings_provider.dart";
 import "../../data/models/trainer.dart";
+import "../motion/smooth_collapse.dart";
 import "address_fields.dart";
 import "app_buttons.dart";
 import "app_text_field.dart";
@@ -197,39 +198,48 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.value.isEmpty) Padding(padding: EdgeInsets.only(bottom: 8), child: Text("No locations yet.", style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic))),
-        ...shown.map((loc) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+        SmoothListColumn(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final loc in shown)
+              SmoothListEntry(
+                id: loc.id,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(LucideIcons.mapPin, size: 13, color: AppColors.gold),
-                              const SizedBox(width: 6),
-                              Expanded(child: Text(loc.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                              Row(
+                                children: [
+                                  Icon(LucideIcons.mapPin, size: 13, color: AppColors.gold),
+                                  const SizedBox(width: 6),
+                                  Expanded(child: Text(loc.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                                ],
+                              ),
+                              if ((loc.address ?? "").isNotEmpty)
+                                Padding(padding: const EdgeInsets.only(top: 3), child: Text(loc.address!, style: TextStyle(fontSize: 12, color: AppColors.mute))),
+                              if ((loc.hint ?? "").isNotEmpty)
+                                Padding(padding: const EdgeInsets.only(top: 5), child: Text(loc.hint!, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic, height: 1.4))),
                             ],
                           ),
-                          if ((loc.address ?? "").isNotEmpty)
-                            Padding(padding: const EdgeInsets.only(top: 3), child: Text(loc.address!, style: TextStyle(fontSize: 12, color: AppColors.mute))),
-                          if ((loc.hint ?? "").isNotEmpty)
-                            Padding(padding: const EdgeInsets.only(top: 5), child: Text(loc.hint!, style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic, height: 1.4))),
-                        ],
-                      ),
+                        ),
+                        if (!isGymLocation(loc))
+                          IconButton(onPressed: () => _startEdit(loc), icon: Icon(LucideIcons.pencil, size: 14, color: AppColors.mute), padding: EdgeInsets.zero, constraints: const BoxConstraints(minWidth: 30, minHeight: 30)),
+                        IconButton(onPressed: () => _remove(loc.id), icon: Icon(LucideIcons.trash2, size: 14, color: AppColors.danger), padding: EdgeInsets.zero, constraints: BoxConstraints(minWidth: 30, minHeight: 30)),
+                      ],
                     ),
-                    if (!isGymLocation(loc))
-                      IconButton(onPressed: () => _startEdit(loc), icon: Icon(LucideIcons.pencil, size: 14, color: AppColors.mute), padding: EdgeInsets.zero, constraints: const BoxConstraints(minWidth: 30, minHeight: 30)),
-                    IconButton(onPressed: () => _remove(loc.id), icon: Icon(LucideIcons.trash2, size: 14, color: AppColors.danger), padding: EdgeInsets.zero, constraints: BoxConstraints(minWidth: 30, minHeight: 30)),
-                  ],
+                  ),
                 ),
               ),
-            )),
+          ],
+        ),
         Wrap(
           spacing: 8,
           runSpacing: 8,

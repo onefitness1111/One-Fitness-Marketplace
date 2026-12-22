@@ -142,7 +142,9 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text("${macros.calories} kcal",
+                        RollingNumber(
+                            value: macros.calories,
+                            suffix: " kcal",
                             style: TextStyle(
                                 fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.gold)),
                         if (budget != null && budget > 0)
@@ -151,7 +153,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    RollingNumber.formatted(
                       "Protein ${macros.protein}g · Carbs ${macros.carbs}g · Fat ${macros.fats}g",
                       style: TextStyle(fontSize: 12.5, color: AppColors.mute),
                     ),

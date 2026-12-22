@@ -262,12 +262,20 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
             if (ref.watch(trainerAuthProvider) != "owner")
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  plan.priceCents > 0
-                      ? "Price: \$${(plan.priceCents / 100).toStringAsFixed(2)}${plan.kind == PlanKind.membership ? " / month" : ""}"
-                      : "This plan is free.",
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                ),
+                child: plan.priceCents > 0
+                    ? Row(
+                        children: [
+                          const Text("Price: ", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                          RollingNumber(
+                            value: plan.priceCents / 100,
+                            fractionDigits: 2,
+                            prefix: "\$",
+                            suffix: plan.kind == PlanKind.membership ? " / month" : "",
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                        ],
+                      )
+                    : const Text("This plan is free.", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
               ),
             Row(
               children: [

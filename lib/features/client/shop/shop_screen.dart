@@ -197,8 +197,10 @@ class _ProductCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.25),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    "\$${(product.priceCents / 100).toStringAsFixed(2)}",
+                  RollingNumber(
+                    value: product.priceCents / 100,
+                    fractionDigits: 2,
+                    prefix: "\$",
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.gold),
                   ),
                 ],
@@ -324,8 +326,10 @@ class _ProductDetailState extends ConsumerState<_ProductDetail> {
           ],
           Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.2)),
           const SizedBox(height: 4),
-          Text(
-            "\$${(p.priceCents / 100).toStringAsFixed(2)}",
+          RollingNumber(
+            value: p.priceCents / 100,
+            fractionDigits: 2,
+            prefix: "\$",
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.gold),
           ),
           if ((p.description ?? "").isNotEmpty) ...[

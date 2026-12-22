@@ -247,29 +247,44 @@ class AddIngredientFormState extends State<AddIngredientForm> {
           ),
           if (_lines.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(ingredientTotalLabel(totals), key: const Key("ingredient-meal-total"), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt)),
+            RollingNumber.formatted(
+              ingredientTotalLabel(totals),
+              key: const Key("ingredient-meal-total"),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
+            ),
             const SizedBox(height: 6),
-            for (final line in _lines)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(line.label, style: TextStyle(fontSize: 13, color: AppColors.txt)),
+            SmoothListColumn(
+              children: [
+                for (final line in _lines)
+                  SmoothListEntry(
+                    id: line.id,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(line.label, style: TextStyle(fontSize: 13, color: AppColors.txt)),
+                        ),
+                        RollingNumber(
+                          value: line.calories,
+                          suffix: " kcal",
+                          style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        ),
+                        IconButton(
+                          key: Key("ingredient-edit-${line.name}"),
+                          onPressed: () => _edit(line),
+                          icon: Icon(Icons.edit, size: 16, color: AppColors.mute),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          key: Key("ingredient-remove-${line.name}"),
+                          onPressed: () => setState(() => _lines.removeWhere((item) => item.id == line.id)),
+                          icon: Icon(Icons.close, size: 16, color: AppColors.mute),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
                   ),
-                  Text("${line.calories} kcal", style: TextStyle(fontSize: 12, color: AppColors.mute)),
-                  IconButton(
-                    key: Key("ingredient-edit-${line.name}"),
-                    onPressed: () => _edit(line),
-                    icon: Icon(Icons.edit, size: 16, color: AppColors.mute),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  IconButton(
-                    key: Key("ingredient-remove-${line.name}"),
-                    onPressed: () => setState(() => _lines.removeWhere((item) => item.id == line.id)),
-                    icon: Icon(Icons.close, size: 16, color: AppColors.mute),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ),
+              ],
+            ),
             TextButton(
               key: const Key("add-another-ingredient"),
               onPressed: () => setState(_clearForm),

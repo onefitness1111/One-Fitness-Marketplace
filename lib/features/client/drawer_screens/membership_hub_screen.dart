@@ -1413,7 +1413,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                           Row(
                             children: [
                               Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
-                              Text(
+                              RollingNumber.formatted(
                                 planPriceLabel(p, _agreed(info, p).cents),
                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
                               ),
@@ -1479,11 +1479,25 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                                     if (fee > 0)
                                       Padding(
                                         padding: const EdgeInsets.only(top: 2),
-                                        child: Text(
-                                          quote == null
-                                              ? "Card fee ${money(fee)}."
-                                              : "Card fee ${money(fee)} on today's prorated amount. Later bills fee the full price.",
-                                          style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
+                                        child: Text.rich(
+                                          TextSpan(
+                                            style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
+                                            children: [
+                                              const TextSpan(text: "Card fee "),
+                                              WidgetSpan(
+                                                alignment: PlaceholderAlignment.middle,
+                                                child: RollingNumber.formatted(
+                                                  money(fee),
+                                                  style: TextStyle(fontSize: 11.5, color: AppColors.mute, height: 1.4),
+                                                ),
+                                              ),
+                                              TextSpan(
+                                                text: quote == null
+                                                    ? "."
+                                                    : " on today's prorated amount. Later bills fee the full price.",
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                   ],
@@ -1756,7 +1770,7 @@ class _HeldProgramsSection extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(child: Text(held.plan.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
-                      Text(
+                      RollingNumber.formatted(
                         planPriceLabel(held.plan, held.entry.priceCents ?? held.plan.priceCents),
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
                       ),
@@ -1871,7 +1885,7 @@ class _CatalogCard extends StatelessWidget {
             children: [
               Expanded(child: Text(plan.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
               const SizedBox(width: 8),
-              Text(
+              RollingNumber.formatted(
                 planPriceLabel(plan, displayCents ?? plan.priceCents),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.gold),
               ),

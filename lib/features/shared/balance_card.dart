@@ -218,14 +218,23 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
                               letterSpacing: 1,
                             ),
                           ),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: color,
-                            ),
-                          ),
+                          cents == null
+                              ? Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: color,
+                                  ),
+                                )
+                              : RollingNumber.formatted(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: color,
+                                  ),
+                                ),
                           if (owes && !widget.editable)
                             Text(
                               "Pay this to book sessions again.",

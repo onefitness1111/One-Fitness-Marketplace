@@ -613,7 +613,6 @@ class _CalorieRingState extends State<_CalorieRing>
 
   @override
   Widget build(BuildContext context) {
-    final number = _shown(_fromNumber.toDouble(), _toNumber.toDouble()).round();
     final caption = widget.target <= 0
         ? "logged"
         : (_showOver ? "over" : "left");
@@ -637,9 +636,12 @@ class _CalorieRingState extends State<_CalorieRing>
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  _commas(number),
+                RollingNumber(
                   key: const Key("calorie-ring-center"),
+                  value: _toNumber,
+                  groupThousands: true,
+                  snap: MediaQuery.disableAnimationsOf(context) ||
+                      (_fromNumber == _toNumber && _move.value >= 1),
                   style: TextStyle(
                     fontSize: numberSize,
                     fontWeight: FontWeight.w800,
@@ -759,6 +761,7 @@ class _MacroBar extends StatelessWidget {
         ? "${fmtQty(grams)}g"
         : "${fmtQty(grams)} / ${fmtQty(target)}g";
     final size = compact ? 11.0 : 12.0;
+    final detailStyle = TextStyle(fontSize: size, color: AppColors.mute);
     return Padding(
       padding: EdgeInsets.only(bottom: compact ? 6 : 10),
       child: Column(
@@ -773,12 +776,14 @@ class _MacroBar extends StatelessWidget {
                 ),
               ),
               Flexible(
-                child: Text(
-                  detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: size, color: AppColors.mute),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: RollingNumber.formatted(
+                    detail,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: detailStyle,
+                  ),
                 ),
               ),
             ],
@@ -869,17 +874,19 @@ class _MealRow extends StatelessWidget {
         ),
         body: lines.isEmpty
             ? const SizedBox.shrink()
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            : SmoothListColumn(
                 children: [
                   for (final line in lines)
-                    SwipeToDelete(
-                      onDelete: () => onRemove(line.id),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          _loggedLineLabel(line, showCalories: showCalories),
-                          style: TextStyle(fontSize: 13, color: AppColors.txt),
+                    SmoothListEntry(
+                      id: line.id,
+                      child: SwipeToDelete(
+                        onDelete: () => onRemove(line.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            _loggedLineLabel(line, showCalories: showCalories),
+                            style: TextStyle(fontSize: 13, color: AppColors.txt),
+                          ),
                         ),
                       ),
                     ),
@@ -954,20 +961,22 @@ class _CompactMealSlot extends StatelessWidget {
         ),
         body: lines.isEmpty
             ? Text("Nothing logged", style: TextStyle(fontSize: 11, color: AppColors.mute))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            : SmoothListColumn(
                 children: [
                   for (final line in lines)
-                    SwipeToDelete(
-                      onDelete: () => onRemove(line.id),
-                      child: Padding(
-                        key: Key("meal-logged-${line.id}"),
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          customIngredientTitle(line),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, height: 1.2, color: AppColors.txt),
+                    SmoothListEntry(
+                      id: line.id,
+                      child: SwipeToDelete(
+                        onDelete: () => onRemove(line.id),
+                        child: Padding(
+                          key: Key("meal-logged-${line.id}"),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            customIngredientTitle(line),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.2, color: AppColors.txt),
+                          ),
                         ),
                       ),
                     ),
