@@ -365,8 +365,8 @@ Future<void> performSessionMove(
   );
 }
 
-/// Edits a session's date, time, duration, type, or location. Every client
-/// in the group moves together; nobody is cancelled or rebooked.
+/// Edits a session's date, time, duration, type, location, or coach. Every
+/// client in the group moves together; nobody is cancelled or rebooked.
 Future<void> performSessionEdit(
   BuildContext context,
   WidgetRef ref, {
@@ -377,6 +377,7 @@ Future<void> performSessionEdit(
   required String toSessionType,
   required String toDiscipline,
   String? toLocationName,
+  String? toTrainerId,
   String? successLabel,
 }) async {
   if (group.isEmpty) return;
@@ -384,6 +385,7 @@ Future<void> performSessionEdit(
   final settings = ref.read(platformSettingsProvider);
   final isOwner = ref.read(trainerAuthProvider) == "owner";
   final first = group.first;
+  final trainerId = toTrainerId ?? first.trainerId;
   final check = checkSessionEdit(
     all: ref.read(allBookingsProvider),
     group: group,
@@ -392,6 +394,7 @@ Future<void> performSessionEdit(
     toSessionType: toSessionType,
     today: isoToday(),
     isOwner: isOwner,
+    toTrainerId: trainerId,
     semiPrivateCap: settings.semiPrivateCap,
   );
 
@@ -400,7 +403,8 @@ Future<void> performSessionEdit(
     case MoveNoop():
       if (toDurationMin == first.durationMin &&
           toLocationName == first.locationName &&
-          toDiscipline == first.discipline) {
+          toDiscipline == first.discipline &&
+          trainerId == first.trainerId) {
         return;
       }
     case MoveRefused(:final reason):
@@ -414,7 +418,7 @@ Future<void> performSessionEdit(
     ):
       if (conflict != null) {
         final message = ownerOverlapOverrideMessage(
-          coachName: _coachTitle(ref, first.trainerId),
+          coachName: _coachTitle(ref, trainerId),
           conflictSlot: conflict.slot,
           clientName: _rosterName(ref, conflict.clientId),
         );
@@ -442,10 +446,10 @@ Future<void> performSessionEdit(
       }
   }
 
-  if (toDate != first.date || toSlot != first.slot) {
+  if (toDate != first.date || toSlot != first.slot || trainerId != first.trainerId) {
     await _ensureOneOffSession(
       ref,
-      trainerId: first.trainerId,
+      trainerId: trainerId,
       date: toDate,
       slot: toSlot,
       sessionType: toSessionType,
@@ -460,7 +464,7 @@ Future<void> performSessionEdit(
     for (final b in group) {
       var draft = bookingAfterMove(
         b,
-        trainerId: b.trainerId,
+        trainerId: trainerId,
         date: toDate,
         slot: toSlot,
         sessionType: toSessionType,
@@ -488,18 +492,22 @@ Future<void> performSessionEdit(
   for (final s in saved) {
     bookings.upsert(s);
   }
-  if (toDate != first.date || toSlot != first.slot) {
+  if (toDate != first.date || toSlot != first.slot || trainerId != first.trainerId) {
     await bookingMoveStore.offerFreedSlot(
       trainerId: first.trainerId,
       date: first.date,
       slot: first.slot,
     );
   }
+  final coachChanged = trainerId != first.trainerId;
+  final coachName = _coachTitle(ref, trainerId);
   for (final b in saved) {
     notifyPush(
       profileId: b.clientId,
       title: "Session moved",
-      body: "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)}.",
+      body: coachChanged
+          ? "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)} with $coachName."
+          : "Your session is now ${niceDate(toDate)} at ${fmtSlot(toSlot)}.",
       sms: true,
       data: notificationFields("session-moved", {
         "booking_id": b.id,
