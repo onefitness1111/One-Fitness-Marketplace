@@ -1,10 +1,23 @@
 /// One manual progress entry a client logs against a challenge (e.g. a new
 /// heaviest lift, or a weigh-in) — mirrors challengeHelpers.js's
 /// `client.challengeProgress[challengeId]` entries.
+///
+/// [exercise], [startWeight] and [currentWeight] are optional extras stored
+/// on the same JSONB list, so a progressive-overload or PR board can show
+/// the lift and the actual pounds without a schema change.
 class ChallengeProgressEntry {
-  const ChallengeProgressEntry({required this.value, required this.loggedAt});
+  const ChallengeProgressEntry({
+    required this.value,
+    required this.loggedAt,
+    this.exercise,
+    this.startWeight,
+    this.currentWeight,
+  });
   final double value;
   final String loggedAt;
+  final String? exercise;
+  final double? startWeight;
+  final double? currentWeight;
 }
 
 /// A badge awarded for a challenge — either the actual winner's badge
@@ -22,10 +35,30 @@ class ChallengeBadge {
 /// A named competitor's precomputed score, for leaderboard flavor without
 /// modeling every other client's full record.
 class LeaderboardEntry {
-  const LeaderboardEntry({required this.clientId, required this.name, required this.score});
+  const LeaderboardEntry({
+    required this.clientId,
+    required this.name,
+    required this.score,
+    this.photo,
+    this.exerciseName,
+    this.startWeight,
+    this.currentWeight,
+    this.delta,
+    this.metricLabel,
+    this.rank,
+    this.isNewPr = false,
+  });
   final String clientId;
   final String name;
   final double score;
+  final String? photo;
+  final String? exerciseName;
+  final double? startWeight;
+  final double? currentWeight;
+  final double? delta;
+  final String? metricLabel;
+  final int? rank;
+  final bool isNewPr;
 }
 
 /// A challenge type the gym defined itself, offered in the "choose a type"
@@ -86,6 +119,7 @@ class Challenge {
     this.trainerId,
     this.emoji,
     this.scoringBasis,
+    this.exerciseName,
   });
 
   /// Rewards points offered to the winner (1, 2, 3 or 5), on top of any
@@ -108,9 +142,13 @@ class Challenge {
   final String? emoji;
 
   /// Which scorer ranks this challenge, for one built from a gym-defined
-  /// type. Null for the eight built-in types, which score from [template] as
+  /// type. Null for the built-in types, which score from [template] as
   /// they always have. Copied at creation for the same reason as [emoji].
   final String? scoringBasis;
+
+  /// The single lift a PR challenge is locked to. Everyone on that board
+  /// is ranked on this exercise only. Null for every other type.
+  final String? exerciseName;
 
   final String id;
   final String name;
@@ -148,5 +186,6 @@ class Challenge {
         trainerId: trainerId,
         emoji: emoji,
         scoringBasis: scoringBasis,
+        exerciseName: exerciseName,
       );
 }

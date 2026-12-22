@@ -10,6 +10,7 @@ import "../../../core/widgets/widgets.dart";
 import "../../../data/models/challenge.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
+import "../../client/challenges/challenge_leaderboard.dart";
 
 /// Mirrors CoachChallengesPage.jsx + CreateChallengeForm + CoachChallengeDetail.jsx
 /// — the coach side of the client-facing Challenges feature: create/manage
@@ -331,7 +332,6 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
     final isActive = challenge.startDate.compareTo(now) <= 0 && !isEnded;
     final ranked = rankChallengeParticipants(challenge, roster, records, bookings);
     final showPickWinner = (isEnded || isActive) && challenge.winnerMode == "coach";
-    final showPercent = scoreIsPercent(challenge);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
@@ -477,43 +477,24 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
           if (ranked.isEmpty)
             const HintBox(text: "No clients registered yet.")
           else
-            ...ranked.map(
-              (e) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: AppCard(
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 30,
-                        child: Text(
-                          "#${e.rank}",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            color: e.rank <= 3 ? AppColors.gold : AppColors.mute,
-                          ),
-                        ),
-                      ),
-                      Avatar(
-                              src: roster
-                                  .where((c) => c.id == e.clientId)
-                                  .map((c) => c.photo)
-                                  .firstOrNull,
-                              name: e.name,
-                              size: 32,
-                            ),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                      if (e.isWinner)
-                        const Padding(padding: EdgeInsets.only(right: 8), child: Text("\u{1F3C6}", style: TextStyle(fontSize: 16))),
-                      Text(
-                        "${_fmtScore(e.score)}${showPercent ? "%" : ""}",
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.txt),
-                      ),
-                    ],
+            ChallengeLeaderboardView(
+              challenge: challenge,
+              rows: [
+                for (final e in ranked)
+                  ChallengeLeaderboardRow(
+                    clientId: e.clientId,
+                    name: e.name,
+                    rank: e.rank,
+                    score: e.score,
+                    photo: e.photo,
+                    statLabel: e.stat?.display ?? formatChallengeNumber(e.score),
+                    isWinner: e.isWinner,
+                    isNewPr: e.stat?.isNewPr ?? false,
                   ),
-                ),
-              ),
+              ],
+              signedInClientId: "",
+              registered: false,
+              revealAllStats: true,
             ),
           const SizedBox(height: 20),
           Container(
@@ -533,8 +514,6 @@ class _CoachChallengeDetailState extends ConsumerState<_CoachChallengeDetail> {
     );
   }
 }
-
-String _fmtScore(double score) => score % 1 == 0 ? score.toInt().toString() : score.toString();
 
 class _InfoLine extends StatelessWidget {
   _InfoLine({required this.label, required this.value, this.labelColor});
@@ -586,6 +565,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _prize = TextEditingController();
+  final _exercise = TextEditingController();
   DateTime? _startDate;
   DateTime? _endDate;
   String _winnerMode = "auto";
@@ -602,6 +582,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     _name.dispose();
     _description.dispose();
     _prize.dispose();
+    _exercise.dispose();
     super.dispose();
   }
 
@@ -711,6 +692,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
     }
     setState(() => _error = null);
     final custom = _customType;
+    final lockedLift = tplKey == "pr" && _exercise.text.trim().isNotEmpty ? _exercise.text.trim() : null;
     widget.onSave(
       Challenge(
         id: "challenge-${DateTime.now().microsecondsSinceEpoch}",
@@ -718,7 +700,11 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
         name: _name.text.trim(),
         description: _description.text.trim().isEmpty ? null : _description.text.trim(),
         prize: _prize.text.trim().isEmpty ? null : _prize.text.trim(),
-        metric: custom?.metric ?? templateMeta(tplKey).metric,
+        // A named lift is stored in metric so the board stays locked even
+        // before exercise_name is applied live. Blank means each client
+        // picks one lift when they join.
+        metric: lockedLift ?? custom?.metric ?? templateMeta(tplKey).metric,
+        exerciseName: lockedLift,
         // Only Transformation is judged — every other type, built-in or
         // gym-defined, has a measurable score, so the winner is always the
         // top of the board.
@@ -852,6 +838,13 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
           const SizedBox(height: 16),
           FieldLabeled(label: "Challenge name *", child: AppField(kind: FieldKind.name, controller: _name)),
           const SizedBox(height: 10),
+          if (tplKey == "pr") ...[
+            FieldLabeled(
+              label: "Exercise — leave blank to let each client pick one lift",
+              child: AppField(controller: _exercise, placeholder: "e.g. Deadlift, or leave blank for open choice"),
+            ),
+            const SizedBox(height: 10),
+          ],
           FieldLabeled(
             label: "Description — clients will see this when registering *",
             child: AppField(

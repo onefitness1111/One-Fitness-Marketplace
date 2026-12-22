@@ -157,3 +157,14 @@ final freeAssessmentIntentProvider =
     NotifierProvider<FreeAssessmentIntentNotifier, bool>(
       FreeAssessmentIntentNotifier.new,
     );
+
+/// Challenge the invite pop-up asked the Challenges screen to open.
+class PendingChallengeIdNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? id) => state = id;
+}
+
+final pendingChallengeIdProvider =
+    NotifierProvider<PendingChallengeIdNotifier, String?>(PendingChallengeIdNotifier.new);

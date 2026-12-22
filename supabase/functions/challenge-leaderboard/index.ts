@@ -81,22 +81,50 @@ serve(async (req) => {
     const challengeForScoring = { ...row, startDate: row.start_date, endDate: row.end_date };
     const ranked = rankParticipants(challengeForScoring, recordsByClient, bookingRows ?? []);
 
-    const { data: profileRows } = await admin.from("profiles").select("id, name").in("id", participants);
+    const { data: profileRows } = await admin.from("profiles").select("id, name, photo_url").in("id", participants);
     const nameById = new Map((profileRows ?? []).map((p: { id: string; name: string | null }) => [p.id, p.name]));
+    const photoById = new Map((profileRows ?? []).map((p: { id: string; photo_url: string | null }) => [p.id, p.photo_url]));
 
     return new Response(
       JSON.stringify({
         ok: true,
         participantCount: participants.length,
-        entries: ranked.map((e: { clientId: string; score: number; rank: number }) => ({
-          clientId: e.clientId,
-          // A participant whose profile was deleted still holds a place on a
-          // finished board; dropping the row would silently renumber everyone
-          // below them.
-          name: nameById.get(e.clientId) ?? "Former member",
-          score: e.score,
-          rank: e.rank,
-        })),
+        entries: ranked.map((e: {
+          clientId: string;
+          score: number;
+          rank: number;
+          exerciseName?: string | null;
+          startWeight?: number | null;
+          currentWeight?: number | null;
+          delta?: number | null;
+          metricLabel?: string | null;
+          isNewPr?: boolean;
+        }) => {
+          // Places 1-5 are public. Place 6+ stats go only to that client
+          // (or staff). A client payload must not include another #6+
+          // competitor's score, start, current, delta, or exercise.
+          const revealStats = isStaff || e.rank <= 5 || e.clientId === user.id;
+          return {
+            clientId: e.clientId,
+            // A participant whose profile was deleted still holds a place on a
+            // finished board; dropping the row would silently renumber everyone
+            // below them.
+            name: nameById.get(e.clientId) ?? "Former member",
+            photo: photoById.get(e.clientId) ?? null,
+            rank: e.rank,
+            ...(revealStats
+              ? {
+                  score: e.score,
+                  exerciseName: e.exerciseName ?? null,
+                  startWeight: e.startWeight ?? null,
+                  currentWeight: e.currentWeight ?? null,
+                  delta: e.delta ?? null,
+                  metricLabel: e.metricLabel ?? null,
+                  isNewPr: e.isNewPr ?? false,
+                }
+              : {}),
+          };
+        }),
       }),
       { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } },
     );

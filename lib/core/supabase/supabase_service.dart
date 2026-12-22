@@ -18,6 +18,7 @@ import "../coach/review_prompt.dart";
 import "../programs/client_tips.dart";
 import "../programs/program_edit.dart";
 import "../calendar/calendar_sync_hooks.dart";
+import "../utils/challenge_utils.dart";
 import "../utils/date_utils.dart";
 import "../utils/merge_token_utils.dart";
 import "../utils/open_spots.dart";
@@ -2024,6 +2025,8 @@ class SupabaseService {
     trainerId: row["trainer_id"] as String?,
     emoji: _emptyToNull(row["emoji"]),
     scoringBasis: _emptyToNull(row["scoring_basis"]),
+    exerciseName: _emptyToNull(row["exercise_name"]) ??
+        ((row["template"] as String?) == "pr" ? _emptyToNull(row["metric"]) : null),
   );
 
   /// The gym's own challenge types. Only staff screens read these — a
@@ -3908,6 +3911,11 @@ class SupabaseService {
   /// is empty here), but it's a simple, single-shape field — unlike the
   /// program/logs vs savedPrograms/workoutLogs ambiguity that held up Part
   /// 1, there's no competing second system for this one in the JS source.
+  static Future<void> updateClientChallengeTargets(
+    String profileId,
+    Map<String, String> targets,
+  ) => upsertClientRecordPatch(profileId, {"challengeTargets": targets});
+
   static Future<void> updateClientChallengeProgress(
     String profileId,
     Map<String, List<ChallengeProgressEntry>> progress,
@@ -3915,7 +3923,15 @@ class SupabaseService {
     "challengeProgress": progress.map(
       (k, v) => MapEntry(
         k,
-        v.map((e) => {"value": e.value, "loggedAt": e.loggedAt}).toList(),
+        v
+            .map((e) => {
+                  "value": e.value,
+                  "loggedAt": e.loggedAt,
+                  if (e.exercise != null && e.exercise!.isNotEmpty) "exercise": e.exercise,
+                  if (e.startWeight != null) "startWeight": e.startWeight,
+                  if (e.currentWeight != null) "currentWeight": e.currentWeight,
+                })
+            .toList(),
       ),
     ),
   });
@@ -4413,17 +4429,31 @@ class SupabaseService {
   /// names, scores and places, never the records behind them.
   ///
   /// Empty for a client who hasn't joined, and for a challenge nobody has.
-  static Future<List<LeaderboardEntry>> loadChallengeLeaderboard(String challengeId) async {
+  static Future<List<LeaderboardEntry>> loadChallengeLeaderboard(
+    String challengeId, {
+    String? viewerId,
+    bool staff = false,
+  }) async {
     final res = await _invokeFunction("challenge-leaderboard", {"challengeId": challengeId});
-    return [
+    final parsed = [
       for (final e in (res["entries"] as List?) ?? const [])
         if (e is Map)
           LeaderboardEntry(
             clientId: e["clientId"] as String? ?? "",
             name: e["name"] as String? ?? "Former member",
             score: (e["score"] as num?)?.toDouble() ?? 0,
+            photo: e["photo"] as String?,
+            exerciseName: e["exerciseName"] as String?,
+            startWeight: (e["startWeight"] as num?)?.toDouble(),
+            currentWeight: (e["currentWeight"] as num?)?.toDouble(),
+            delta: (e["delta"] as num?)?.toDouble(),
+            metricLabel: e["metricLabel"] as String?,
+            rank: (e["rank"] as num?)?.toInt(),
+            isNewPr: e["isNewPr"] == true,
           ),
     ];
+    if (viewerId == null || viewerId.isEmpty) return parsed;
+    return redactLeaderboardPayload(parsed, viewerId: viewerId, staff: staff);
   }
 
   /// Body sent to generate-ai-nutrition-program. Tips are not included.
@@ -7973,6 +8003,9 @@ class SupabaseService {
           awardedAt: m["awardedAt"] as String? ?? "",
         ),
       ),
+      challengeTargets: j["challengeTargets"] is Map
+          ? (j["challengeTargets"] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
       challengeProgress: j["challengeProgress"] is Map
           ? (j["challengeProgress"] as Map).map(
               (k, v) => MapEntry(
@@ -7982,6 +8015,9 @@ class SupabaseService {
                   (m) => ChallengeProgressEntry(
                     value: (m["value"] as num?)?.toDouble() ?? 0,
                     loggedAt: m["loggedAt"] as String? ?? "",
+                    exercise: m["exercise"] as String?,
+                    startWeight: (m["startWeight"] as num?)?.toDouble(),
+                    currentWeight: (m["currentWeight"] as num?)?.toDouble(),
                   ),
                 ),
               ),

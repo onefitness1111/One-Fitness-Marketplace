@@ -40,6 +40,7 @@ import "session_rating_host.dart";
 import "../booking/advanced_booking_screen.dart";
 import "../booking/booking_screen.dart";
 import "../booking/day_detail_screen.dart";
+import "../challenges/challenge_invite_host.dart";
 import "../challenges/challenges_screen.dart";
 import "../chat/chat_screen.dart";
 import "../sms/sms_opt_in_prompt.dart";
@@ -674,7 +675,12 @@ class _ClientShellState extends ConsumerState<ClientShell> {
           child: BackSwipeListener(
           onBack: _handleBack,
           ignored: () => _swipeOwnedByScreen.contains(ref.read(clientScreenProvider)),
-          child: Stack(
+          child: ChallengeInviteHost(
+            onOpenChallenge: (id) {
+              ref.read(pendingChallengeIdProvider.notifier).set(id);
+              go("challenges");
+            },
+            child: Stack(
             children: [
               SafeArea(
                 bottom: false,
@@ -946,6 +952,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
               const ClientMoments(),
               const DeviceCalendarSyncHost(),
             ],
+          ),
           ),
         ),
         ),
