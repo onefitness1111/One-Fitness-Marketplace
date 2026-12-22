@@ -7,6 +7,7 @@ import "../../data/providers/trainer_providers.dart";
 import "../chat/chat_entry.dart";
 import "../legal/sms_consent.dart";
 import "../supabase/supabase_service.dart";
+import "../motion/fluid_sheet.dart";
 import "../theme/app_colors.dart";
 import "../utils/phone_guard.dart";
 
@@ -120,13 +121,9 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
   }
 
   Future<void> _addPhone() async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showFluidSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      enableDrag: false,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: const _OwnPhoneSheet(),

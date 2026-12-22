@@ -11,13 +11,9 @@ Future<BoxingProgram?> showSessionTimerSetup(
   BuildContext context, {
   required BoxingProgram initial,
 }) {
-  return showModalBottomSheet<BoxingProgram>(
+  return showFluidSheet<BoxingProgram>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(

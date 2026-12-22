@@ -71,14 +71,12 @@ class _ManageMembershipsScreenState
     final all = ref.read(membershipPlansProvider);
     final candidates = all.where((p) => planAssignableByStaff(p) && (p.category ?? "").trim() != category).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final picked = await showModalBottomSheet<Object>(
+    final picked = await showFluidSheet<Object>(
       context: context,
-      backgroundColor: AppColors.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
+      background: AppColors.card,
       builder: (ctx) => SafeArea(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          constraints: BoxConstraints(maxHeight: sheetFillHeight(ctx, fraction: 0.75)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -103,7 +101,8 @@ class _ManageMembershipsScreenState
                   child: Text("Every plan is already in this category.", style: TextStyle(fontSize: 13, color: AppColors.mute)),
                 )
               else
-                Flexible(
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: sheetFillHeight(ctx, fraction: 0.55)),
                   child: ListView(
                     shrinkWrap: true,
                     children: [

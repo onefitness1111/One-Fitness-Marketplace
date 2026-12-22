@@ -3,6 +3,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../supabase/supabase_service.dart";
+import "../motion/fluid_sheet.dart";
 import "../theme/app_colors.dart";
 
 /// Report and Block, as required by Apple guideline 1.2: every piece of
@@ -34,26 +35,14 @@ Future<void> showReportBlockSheet(
   String? excerpt,
   VoidCallback? onBlocked,
 }) async {
-  await showModalBottomSheet<void>(
+  await showFluidSheet<void>(
     context: context,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.card,
     builder: (sheetCtx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.line,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           ListTile(
             leading: Icon(LucideIcons.flag, size: 20, color: AppColors.gold),
             title: const Text("Report", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
@@ -111,13 +100,9 @@ Future<void> _showReportReasons(
   final noteCtrl = TextEditingController();
   var busy = false;
 
-  await showModalBottomSheet<void>(
+  await showFluidSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.card,
     builder: (sheetCtx) => StatefulBuilder(
       builder: (sheetCtx, setSheetState) => Padding(
         // Lifts the sheet clear of the keyboard when the note field is open.

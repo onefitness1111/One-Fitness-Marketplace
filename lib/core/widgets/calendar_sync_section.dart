@@ -129,10 +129,9 @@ class _CalendarSyncSectionState extends ConsumerState<CalendarSyncSection> {
 
     var useApple = false;
     if (_offersAppleCalendar && mounted) {
-      final choice = await showModalBottomSheet<String>(
+      final choice = await showFluidSheet<String>(
         context: context,
-        backgroundColor: AppColors.card,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+        background: AppColors.card,
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),

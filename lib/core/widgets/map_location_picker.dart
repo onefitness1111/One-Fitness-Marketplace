@@ -38,13 +38,9 @@ Future<PickedPoint?> showMapLocationPicker(
   String? subtitle,
   PickedPoint? initial,
 }) {
-  return showModalBottomSheet<PickedPoint>(
+  return showFluidSheet<PickedPoint>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.bg,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.bg,
     builder: (ctx) => _MapPickerSheet(title: title, subtitle: subtitle, initial: initial),
   );
 }
@@ -192,7 +188,7 @@ class _MapPickerSheetState extends State<_MapPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.of(context).size.height * 0.8;
+    final height = sheetFillHeight(context, fraction: 0.8);
     return SizedBox(
       height: height,
       child: Column(

@@ -6,11 +6,9 @@ import "../../../data/models/exercise_prescription.dart";
 /// Sets, reps, weight, rest, and notes for one exercise, opened after an
 /// exchange so the old numbers are already filled in.
 Future<ExercisePrescription?> showExercisePrescriptionEditor(BuildContext context, ExercisePrescription exercise) {
-  return showModalBottomSheet<ExercisePrescription>(
+  return showFluidSheet<ExercisePrescription>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: _Editor(exercise: exercise),

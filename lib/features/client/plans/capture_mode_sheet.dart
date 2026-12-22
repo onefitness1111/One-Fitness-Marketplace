@@ -14,26 +14,14 @@ class CaptureModeSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
     return Material(
       color: AppColors.card,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + bottom),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.line,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
             Text(
               "Take a photo",
               style: TextStyle(

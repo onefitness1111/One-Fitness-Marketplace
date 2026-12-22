@@ -121,11 +121,9 @@ Future<void> showBalanceBreakdownSheet(
   required String title,
   required Future<BalanceBreakdown> Function() load,
 }) {
-  return showModalBottomSheet<void>(
+  return showFluidSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) {
       final height = keyboardSheetHeight(ctx, preferred: 560);
       return SizedBox(

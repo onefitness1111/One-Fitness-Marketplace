@@ -246,11 +246,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     required List<Trainer> realCandidates,
     required String businessName,
   }) {
-    return showModalBottomSheet(
+    return showFluidSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: _RecipientSetup(
@@ -699,12 +697,11 @@ String _timeOnly(DateTime d) {
 /// keeps the "record you control" explanation available without a
 /// permanent card taking up the top of the thread.
 void showChatInfoSheet(BuildContext context) {
-  showModalBottomSheet(
+  showFluidSheet(
     context: context,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -930,11 +927,9 @@ class _RecipientSetupState extends ConsumerState<_RecipientSetup> {
                 if (widget.realCandidates.length > 1)
                   TapHighlight(
                     onTap: () async {
-                      final picked = await showModalBottomSheet<Trainer>(
+                      final picked = await showFluidSheet<Trainer>(
                         context: context,
-                        isScrollControlled: true,
-                        backgroundColor: AppColors.card,
-                        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+                        background: AppColors.card,
                         builder: (_) => _CoachSearchSheet(candidates: widget.realCandidates, selectedId: current.id),
                       );
                       if (picked != null) setState(() => _recipientId = picked.id);
@@ -1064,7 +1059,7 @@ class _CoachSearchSheetState extends State<_CoachSearchSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.7,
+        height: sheetFillHeight(context, fraction: 0.7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

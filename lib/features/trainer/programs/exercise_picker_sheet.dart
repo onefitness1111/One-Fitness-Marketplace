@@ -25,11 +25,9 @@ Future<ExerciseDef?> showExercisePickerSheet(
   String? excludeName,
   String? note,
 }) {
-  return showModalBottomSheet<ExerciseDef>(
+  return showFluidSheet<ExerciseDef>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(

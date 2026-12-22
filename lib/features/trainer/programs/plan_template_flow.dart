@@ -105,16 +105,14 @@ Future<PlanTemplate?> pickPlanTemplate({
   final failure = await refreshPlanTemplates(ref);
   if (!context.mounted) return null;
   final templates = ref.read(planTemplatesProvider);
-  return showModalBottomSheet<PlanTemplate>(
+  return showFluidSheet<PlanTemplate>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SafeArea(
         child: SizedBox(
-          height: MediaQuery.sizeOf(ctx).height * 0.6,
+          height: sheetFillHeight(ctx, fraction: 0.6),
           child: _TemplatePicker(templates: templates, failure: failure),
         ),
       ),

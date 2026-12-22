@@ -21,13 +21,9 @@ Future<NutritionMeal?> showMealIngredientEditor(
   required NutritionMeal meal,
   int? budget,
 }) {
-  return showModalBottomSheet<NutritionMeal>(
+  return showFluidSheet<NutritionMeal>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.bg,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.bg,
     builder: (ctx) => _MealEditorSheet(meal: meal, budget: budget),
   );
 }
@@ -104,7 +100,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.85,
+          height: sheetFillHeight(context, fraction: 0.85),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

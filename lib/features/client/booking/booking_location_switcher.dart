@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 
+import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/booking_places.dart";
 
@@ -63,10 +64,9 @@ class BookingLocationSwitcher extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFluidSheet<String>(
       context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      background: AppColors.card,
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,

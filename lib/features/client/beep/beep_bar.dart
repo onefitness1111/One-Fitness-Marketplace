@@ -7,6 +7,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 
 import "../../../core/feature_flags.dart";
 import "../../../core/supabase/supabase_service.dart";
+import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/widgets/app_buttons.dart";
@@ -124,12 +125,9 @@ class _BeepBarState extends ConsumerState<BeepBar> {
   }
 
   Future<void> _openOptions(LiveSession run) async {
-    await showModalBottomSheet<void>(
+    await showFluidSheet<void>(
       context: context,
-      backgroundColor: AppColors.bg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.bg,
       builder: (ctx) => _BeepOptionsSheet(
         remaining: _remaining,
         fullView: widget.fullView,

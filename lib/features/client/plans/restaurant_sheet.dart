@@ -193,17 +193,13 @@ Future<FoodLogItem?> showRestaurantSheet(
   double? homeLat,
   double? homeLng,
 }) {
-  return showModalBottomSheet<FoodLogItem>(
+  return showFluidSheet<FoodLogItem>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.card,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    background: AppColors.card,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SizedBox(
-        height: MediaQuery.sizeOf(ctx).height * 0.78,
+        height: sheetFillHeight(ctx, fraction: 0.78),
         child: _RestaurantBody(
           slot: slot,
           label: label,

@@ -234,9 +234,9 @@ class _StarBreakdown extends StatelessWidget {
   final StarCounts counts;
 
   static Future<void> show(BuildContext context, StarCounts counts) {
-    return showModalBottomSheet<void>(
+    return showFluidSheet<void>(
       context: context,
-      backgroundColor: AppColors.card,
+      background: AppColors.card,
       builder: (_) => _StarBreakdown(counts: counts),
     );
   }

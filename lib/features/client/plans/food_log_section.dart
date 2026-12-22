@@ -308,13 +308,9 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
         ...record.myMeals["smoothies"] ?? const <NutritionMeal>[],
       ],
     ];
-    final item = await showModalBottomSheet<LoggedSelection>(
+    final item = await showFluidSheet<LoggedSelection>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.card,
       builder: (ctx) => AddFoodSheet(
         mealLabel: label,
         mealSlot: slot == "smoothies" ? "snacks" : slot,
@@ -353,12 +349,9 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
   };
 
   Future<FoodLogItem?> _snap(BuildContext context) async {
-    final source = await showModalBottomSheet<bool>(
+    final source = await showFluidSheet<bool>(
       context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.card,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -382,13 +375,9 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     }
     final bytes = await pickPlatePhotoBytes(camera: source);
     if (bytes == null || !context.mounted) return null;
-    final submission = await showModalBottomSheet<PlatePhotoSubmission>(
+    final submission = await showFluidSheet<PlatePhotoSubmission>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.card,
       builder: (ctx) => PlatePhotoSheet(bytes: bytes),
     );
     if (submission == null || !context.mounted) return null;
@@ -427,13 +416,9 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     }
     if (!context.mounted) return null;
     final plate = settlePlateEstimate(res, targetGrams: submission.grams);
-    return showModalBottomSheet<FoodLogItem>(
+    return showFluidSheet<FoodLogItem>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.card,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: PlateEstimateConfirm(
@@ -1123,12 +1108,9 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   /// camera flow this tab already had. A barcode is looked up, confirmed,
   /// and logged through the same pop this sheet uses for a typed food.
   Future<void> _openCaptureMode() async {
-    final mode = await showModalBottomSheet<CaptureMode>(
+    final mode = await showFluidSheet<CaptureMode>(
       context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      background: AppColors.card,
       builder: (ctx) => const CaptureModeSheet(),
     );
     if (!mounted || mode == null) return;
@@ -1170,7 +1152,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
       color: AppColors.card,
       child: SafeArea(
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.78,
+        height: sheetFillHeight(context, fraction: 0.78),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1388,7 +1370,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.7,
+          height: sheetFillHeight(context, fraction: 0.7),
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
