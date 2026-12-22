@@ -19,12 +19,16 @@ class MorphDetailSwitch extends StatefulWidget {
     this.origin,
     this.background,
     this.token,
+    this.duration,
+    this.curve,
   });
 
   final Widget child;
   final Widget? detail;
   final MorphOrigin? origin;
   final Color? background;
+  final Duration? duration;
+  final Curve? curve;
 
   /// When this changes while [detail] stays open and a new [origin] is set,
   /// the detail plays again from that rectangle. Used when a chip or row
@@ -39,7 +43,7 @@ class _MorphDetailSwitchState extends State<MorphDetailSwitch>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: motionMorph,
+    duration: widget.duration ?? motionMorph,
   );
   Widget? _detail;
   MorphOrigin? _origin;
@@ -117,7 +121,7 @@ class _MorphDetailSwitchState extends State<MorphDetailSwitch>
         return AnimatedBuilder(
           animation: _controller,
           builder: (context, _) {
-            final t = Curves.easeOutCubic.transform(_controller.value);
+            final t = (widget.curve ?? Curves.easeOutCubic).transform(_controller.value);
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -125,10 +129,16 @@ class _MorphDetailSwitchState extends State<MorphDetailSwitch>
                 // it stays visible while the detail is still growing. Once
                 // the detail covers it, it leaves the hit-test and finder
                 // tree so it is not a second copy of the same controls.
+                // Heroes on the list turn off while the detail is open so a
+                // matching tag on the detail cannot throw a duplicate-Hero
+                // exception during the next route flight.
                 Offstage(
                   offstage: t >= 0.999,
                   child: IgnorePointer(
-                    child: TickerMode(enabled: false, child: widget.child),
+                    child: TickerMode(
+                      enabled: false,
+                      child: HeroMode(enabled: false, child: widget.child),
+                    ),
                   ),
                 ),
                 MorphingClip(

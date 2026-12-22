@@ -299,7 +299,8 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(18),
-            child: Column(
+            child: CrispEntrance(
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SectionLabel(_sectionTitle(_tab)),
@@ -738,6 +739,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   child: Text(_saving ? "Saving…" : (_dirty ? "Save Changes" : "Save")),
                 ),
               ],
+            ),
             ),
           ),
         ),

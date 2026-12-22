@@ -1,4 +1,5 @@
 import "../../../core/widgets/tap_highlight.dart";
+import "../../../core/widgets/widgets.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../core/theme/app_colors.dart";
@@ -58,7 +59,10 @@ class _UpcomingSessionCardState extends ConsumerState<UpcomingSessionCard> {
 
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15)),
-      child: Container(
+      child: TactilePress.card(
+        child: FluidHero(
+          tag: fluidHeroTag("client-upcoming-session", b.id),
+          child: Container(
         decoration: BoxDecoration(
           color: AppColors.card,
           border: Border.all(color: charged ? const Color(0xFFA8632F) : AppColors.line),
@@ -94,7 +98,8 @@ class _UpcomingSessionCardState extends ConsumerState<UpcomingSessionCard> {
                   // itself, already say a fee applies — a label on top of
                   // that only crowded a deliberately small tile.
                   if (_expanded)
-                    Padding(
+                    CrispEntrance(
+                      child: Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Container(
                         padding: const EdgeInsets.only(top: 6),
@@ -123,6 +128,7 @@ class _UpcomingSessionCardState extends ConsumerState<UpcomingSessionCard> {
                           ],
                         ),
                       ),
+                    ),
                     ),
                 ],
               ),
@@ -195,6 +201,8 @@ class _UpcomingSessionCardState extends ConsumerState<UpcomingSessionCard> {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );

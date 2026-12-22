@@ -37,7 +37,7 @@ Future<void> showSessionDetailSheet(
   required int slot,
   required void Function(String clientId) onOpenClient,
 }) {
-  return showMorphSheet(
+  return showFluidSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(

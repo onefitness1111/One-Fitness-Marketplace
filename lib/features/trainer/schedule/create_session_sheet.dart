@@ -40,7 +40,7 @@ Future<void> showCreateSessionSheet(
   /// schedule's Advanced settings for a specific location.
   String? initialLocationName,
 }) {
-  return showMorphSheet(
+  return showFluidSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(

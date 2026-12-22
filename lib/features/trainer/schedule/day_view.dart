@@ -131,7 +131,10 @@ class DayView extends ConsumerWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text("$sessionCount session${sessionCount == 1 ? '' : 's'} · $clientCount client${clientCount == 1 ? '' : 's'}", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  RollingNumber.formatted(
+                    "$sessionCount session${sessionCount == 1 ? '' : 's'} · $clientCount client${clientCount == 1 ? '' : 's'}",
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                 ],
               ),
             ),

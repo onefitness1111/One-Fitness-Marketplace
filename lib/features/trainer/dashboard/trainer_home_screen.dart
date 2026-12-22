@@ -1477,7 +1477,7 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       ),
     );
     if (liveSession == null) return dashboard;
-    return MorphDetailSwitch(
+    return FluidDetailSwitch(
       origin: _sessionOrigin,
       detail: liveSession,
       child: dashboard,
@@ -1521,9 +1521,11 @@ class _StatBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: TapHighlight(
+      child: TactilePress.card(
+        child: TapHighlight(
         onTapFrom: (card) => armMorph(card, onTap, radius: BorderRadius.circular(10)),
         borderRadius: BorderRadius.circular(10),
+        scaleOnPress: false,
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
@@ -1533,7 +1535,7 @@ class _StatBox extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Text(
+              RollingNumber.formatted(
                 value,
                 style: TextStyle(
                   fontSize: 22,
@@ -1551,6 +1553,7 @@ class _StatBox extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

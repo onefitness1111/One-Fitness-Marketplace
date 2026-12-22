@@ -87,7 +87,7 @@ class OtherMembershipsFolder extends StatelessWidget {
   final List<HeldMembership> memberships;
   final bool open;
   final VoidCallback onToggle;
-  final ValueChanged<HeldMembership> onOpen;
+  final void Function(BuildContext row, HeldMembership membership) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -116,9 +116,10 @@ class OtherMembershipsFolder extends StatelessWidget {
             for (final membership in memberships) ...[
               const SizedBox(height: 10),
               Container(height: 1, color: AppColors.line),
-              InkWell(
-                onTap: () => onOpen(membership),
-                child: Padding(
+              TactilePress.card(
+                child: TapHighlight(
+                  onTapFrom: (row) => onOpen(row, membership),
+                  child: Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,6 +143,7 @@ class OtherMembershipsFolder extends StatelessWidget {
                       Icon(LucideIcons.chevronRight, size: 16, color: AppColors.mute),
                     ],
                   ),
+                ),
                 ),
               ),
             ],

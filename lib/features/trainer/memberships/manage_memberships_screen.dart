@@ -53,6 +53,7 @@ class ManageMembershipsScreen extends ConsumerStatefulWidget {
 
 class _ManageMembershipsScreenState
     extends ConsumerState<ManageMembershipsScreen> {
+  MorphOrigin? _origin;
   MembershipPlan? _editing;
   bool _creating = false;
   /// Pre-selects the category when adding a plan from inside a category
@@ -410,14 +411,16 @@ class _ManageMembershipsScreenState
     final plans = ref.watch(membershipPlansProvider);
     final products = ref.watch(productsProvider);
 
+    Widget? editor;
     if (_editing != null || _creating) {
       final editingPlan = _editing;
-      return LocalBackScope(
+      editor = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() {
           _editing = null;
           _creating = false;
           _creatingInCategory = null;
+          _origin = null;
         }),
         child: _PlanEditForm(
           initial: editingPlan,
@@ -446,6 +449,7 @@ class _ManageMembershipsScreenState
             setState(() {
               _editing = null;
               _creating = false;
+              _origin = null;
             });
           },
           onDelete: editingPlan == null
@@ -456,7 +460,7 @@ class _ManageMembershipsScreenState
       );
     }
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,6 +558,12 @@ class _ManageMembershipsScreenState
         ],
       ),
     );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: _editing?.id ?? (_creating ? "new" : null),
+      detail: editor == null ? null : CrispEntrance(child: editor),
+      child: list,
+    );
   }
 
   /// Plans bucketed by category, categories in the owner's own order, with
@@ -582,7 +592,10 @@ class _ManageMembershipsScreenState
             return Opacity(
               opacity: p.status == PlanStatus.archived ? 0.55 : 1,
               child: AppCard(
-                onTap: () => setState(() => _editing = p),
+                onTapFrom: (card) => setState(() {
+                  _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                  _editing = p;
+                }),
                 child: Row(
                   children: [
                     Expanded(
@@ -613,8 +626,8 @@ class _ManageMembershipsScreenState
                                 ),
                             ],
                           ),
-                          Text(
-                            "${_kindLabel(p.kind)} · ${planPriceLabel(p, p.priceCents)} · ${p.maxSessions ?? 0} sessions · $inUse member${inUse != 1 ? "s" : ""}${p.category != null && p.category!.isNotEmpty ? ' · ${p.category}' : ''}",
+                          RollingNumber.formatted(
+                            "${_kindLabel(p.kind)} · ${planPriceLabel(p, p.priceCents)} · ${p.maxSessions ?? 0} sessions · $inUse member${inUse != 1 ? "s" : ""}${p.category != null && p.category!.isNotEmpty ? " · ${p.category}" : ""}",
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.mute,

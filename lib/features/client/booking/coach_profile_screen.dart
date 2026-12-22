@@ -18,18 +18,24 @@ import "../../../data/providers/trainer_providers.dart";
 
 /// Full coach profile. There is no coach search or list.
 class CoachProfileScreen extends ConsumerStatefulWidget {
-  const CoachProfileScreen({super.key, required this.trainer, this.onBook});
+  const CoachProfileScreen({super.key, required this.trainer, this.onBook, this.heroTag});
 
   final Trainer trainer;
   final VoidCallback? onBook;
+  final Object? heroTag;
 
-  static Future<void> open(BuildContext context, Trainer trainer, {VoidCallback? onBook}) {
+  static Future<void> open(
+    BuildContext context,
+    Trainer trainer, {
+    VoidCallback? onBook,
+    Object? heroTag,
+  }) {
     // An owner profile never opens as a profile for a client.
     final owners = ProviderScope.containerOf(context, listen: false).read(ownerDirectoryProvider);
     if (isOwnerProfileId(trainer.id, owners.map((o) => o.id))) return Future<void>.value();
-    return pushMorph<void>(
+    return pushFluid<void>(
       context,
-      (_) => CoachProfileScreen(trainer: trainer, onBook: onBook),
+      (_) => CoachProfileScreen(trainer: trainer, onBook: onBook, heroTag: heroTag),
       radius: BorderRadius.circular(20),
     );
   }
@@ -106,7 +112,8 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen> {
         child: Column(
           children: [
             Expanded(
-              child: ListView(
+              child: CrispEntrance(
+                child: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
                 children: [
                   Row(
@@ -115,7 +122,10 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen> {
                         onPressed: () => Navigator.of(context).pop(),
                         icon: Icon(Icons.chevron_left, color: AppColors.txt),
                       ),
-                      Avatar(src: trainer.photo, name: trainer.displayTitle, size: 64, active: true),
+                      FluidHero(
+                        tag: widget.heroTag ?? fluidHeroTag("client-coach-profile", trainer.id),
+                        child: Avatar(src: trainer.photo, name: trainer.displayTitle, size: 64, active: true),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -201,6 +211,7 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen> {
                     Text("${frames.length} photo ${frames.length == 1 ? "pair" : "pairs"}", style: TextStyle(color: AppColors.txt)),
                   ],
                 ],
+              ),
               ),
             ),
             Padding(

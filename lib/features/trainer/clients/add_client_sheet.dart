@@ -25,7 +25,7 @@ import "../../../core/utils/phone_guard.dart";
 /// shows the credentials once so they can be passed on.
 ///
 /// Returns true if an account was created.
-Future<bool?> showAddClientSheet(BuildContext context) => pushMorph<bool>(
+Future<bool?> showAddClientSheet(BuildContext context) => pushFluid<bool>(
       context,
       (_) => const _AddClientPage(),
       radius: BorderRadius.circular(14),

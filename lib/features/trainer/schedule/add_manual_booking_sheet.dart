@@ -42,7 +42,7 @@ Future<void> showAddManualBookingSheet(
   String? initialDiscipline,
   String? initialClientId,
 }) {
-  return showMorphSheet(
+  return showFluidSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(

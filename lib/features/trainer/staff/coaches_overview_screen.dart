@@ -390,7 +390,10 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                 children: [
                   Row(
                     children: [
-                      Avatar(src: t.photo, name: cardName.headline, size: 36),
+                      FluidHero(
+                        tag: fluidHeroTag("owner-coach-roster", t.id),
+                        child: Avatar(src: t.photo, name: cardName.headline, size: 36),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -423,7 +426,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppColors.mute),
                                 overflow: TextOverflow.ellipsis,
                               ),
-                            Text("${myRoster.length} client${myRoster.length == 1 ? '' : 's'}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
+                            RollingNumber.formatted("${myRoster.length} client${myRoster.length == 1 ? '' : 's'}", style: TextStyle(fontSize: 11, color: AppColors.mute)),
                           ],
                         ),
                       ),
@@ -436,7 +439,7 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                             children: [
                               Icon(LucideIcons.flag, size: 11, color: AppColors.danger),
                               const SizedBox(width: 4),
-                              Text("${flags.length}", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.danger)),
+                              RollingNumber(value: flags.length, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.danger)),
                             ],
                           ),
                         ),
@@ -449,6 +452,10 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                     ],
                   ),
                   if (open) ...[
+                    CrispEntrance(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                     const SizedBox(height: 12),
                     Divider(height: 1, color: AppColors.line),
                     const SizedBox(height: 12),
@@ -559,6 +566,9 @@ class _CoachesOverviewScreenState extends ConsumerState<CoachesOverviewScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [Icon(LucideIcons.trash2, size: 13), SizedBox(width: 6), Text("Remove coach", style: TextStyle(fontSize: 12))],
                         ),
+                      ),
+                    ),
+                        ],
                       ),
                     ),
                   ] else if (flags.isNotEmpty) ..._coachAttention(t.id, flags, roster),

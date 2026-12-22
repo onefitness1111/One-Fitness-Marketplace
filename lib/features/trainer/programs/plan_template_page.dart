@@ -23,6 +23,7 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
   String? _openId;
   String? _error;
   bool _loading = true;
+  MorphOrigin? _origin;
 
   @override
   void initState() {
@@ -96,28 +97,37 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
     final open = _open;
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
     final viewerId = SupabaseService.currentUser?.id;
+    Widget? detail;
     if (open != null) {
       final canManage = canManagePlanTemplate(
         templateCoachId: open.coachId,
         viewerId: viewerId,
         isOwner: isOwner,
       );
-      return LocalBackScope(
+      detail = LocalBackScope(
         isOpen: true,
-        onBack: () => setState(() => _openId = null),
-        child: _Detail(
+        onBack: () => setState(() {
+          _openId = null;
+          _origin = null;
+        }),
+        child: CrispEntrance(
+          child: _Detail(
           template: open,
           isOwner: isOwner,
           canManage: canManage,
-          onBack: () => setState(() => _openId = null),
+          onBack: () => setState(() {
+            _openId = null;
+            _origin = null;
+          }),
           onRename: canManage ? () => _rename(open) : null,
           onDelete: canManage ? () => _delete(open) : null,
+        ),
         ),
       );
     }
 
     final templates = ref.watch(planTemplatesProvider);
-    return ListView(
+    final list = ListView(
       padding: const EdgeInsets.all(18),
       children: [
         const SectionLabel("Workout templates"),
@@ -136,7 +146,10 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
         else
           for (final template in templates)
             AppCard(
-              onTap: () => setState(() => _openId = template.id),
+              onTapFrom: (card) => setState(() {
+                _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                _openId = template.id;
+              }),
               child: Row(
                 children: [
                   Icon(LucideIcons.clipboardList, size: 16, color: AppColors.gold),
@@ -162,6 +175,12 @@ class _PlanTemplatePageState extends ConsumerState<PlanTemplatePage> {
               ),
             ),
       ],
+    );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: _openId,
+      detail: detail,
+      child: list,
     );
   }
 

@@ -7,6 +7,8 @@ import "../utils/nearest_location.dart";
 import "../../data/providers/platform_settings_provider.dart";
 import "../../data/models/trainer.dart";
 import "../motion/smooth_collapse.dart";
+import "../motion/tactile_press.dart";
+import "../motion/fluid_hero.dart";
 import "address_fields.dart";
 import "app_buttons.dart";
 import "app_text_field.dart";
@@ -206,7 +208,10 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
                 id: loc.id,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Container(
+                  child: TactilePress.card(
+                    child: FluidHero(
+                    tag: fluidHeroTag("studio-location", loc.id),
+                    child: Container(
                     padding: const EdgeInsets.all(11),
                     decoration: BoxDecoration(border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
                     child: Row(
@@ -234,6 +239,8 @@ class _LocationsEditorState extends ConsumerState<LocationsEditor> {
                           IconButton(onPressed: () => _startEdit(loc), icon: Icon(LucideIcons.pencil, size: 14, color: AppColors.mute), padding: EdgeInsets.zero, constraints: const BoxConstraints(minWidth: 30, minHeight: 30)),
                         IconButton(onPressed: () => _remove(loc.id), icon: Icon(LucideIcons.trash2, size: 14, color: AppColors.danger), padding: EdgeInsets.zero, constraints: BoxConstraints(minWidth: 30, minHeight: 30)),
                       ],
+                    ),
+                    ),
                     ),
                   ),
                 ),

@@ -41,6 +41,18 @@ const motionTactilePress = Duration(milliseconds: 110);
 const motionPressScaleButton = 0.95;
 const motionPressScaleCard = 0.97;
 
+/// PR 2 fluid card and screen transitions. Same Apple Fitness+ cubic as
+/// [motionLuxuryCurve], ~320ms, zero bounce.
+const motionCrispCurve = motionLuxuryCurve;
+const motionCrisp = motionLuxury;
+
+/// Detail-screen content glide. Inside the 12–16px band.
+const motionCrispReveal = 14.0;
+
+/// Stagger between revealed blocks. Capped so a long page never feels slow.
+const motionCrispStagger = Duration(milliseconds: 36);
+const motionCrispStaggerCap = Duration(milliseconds: 144);
+
 bool reduceMotionOf(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
 

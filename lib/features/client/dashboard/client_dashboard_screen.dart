@@ -253,7 +253,7 @@ class _ClientDashboardScreenState extends ConsumerState<ClientDashboardScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text("Habits — $done/${habits.length} done today",
+                        RollingNumber.formatted("Habits — $done/${habits.length} done today",
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                         const SizedBox(height: 1),
                         Text(

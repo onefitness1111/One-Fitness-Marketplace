@@ -11,7 +11,7 @@ import "../../../data/providers/trainer_providers.dart";
 /// Mirrors BlockTimeForm.jsx — blocking never fails or force-cancels
 /// existing bookings; overlapping bookings are shown as a non-blocking FYI.
 Future<void> showBlockTimeSheet(BuildContext context, WidgetRef ref, {required String date, required String trainerId}) {
-  return showMorphSheet(
+  return showFluidSheet(
     context: context,
     background: AppColors.card,
     builder: (ctx) => Padding(

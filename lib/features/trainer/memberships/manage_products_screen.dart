@@ -27,6 +27,7 @@ class ManageProductsScreen extends ConsumerStatefulWidget {
 class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
   Product? _editing;
   bool _creating = false;
+  MorphOrigin? _origin;
   // Orders live here rather than as their own hamburger entry: the owner
   // menu is a fixed 13-item list, and orders are what the product catalogue
   // produces, so they belong beside it.
@@ -122,13 +123,15 @@ class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
   Widget build(BuildContext context) {
     final products = ref.watch(productsProvider);
 
+    Widget? editor;
     if (_editing != null || _creating) {
       final editingProduct = _editing;
-      return LocalBackScope(
+      editor = LocalBackScope(
         isOpen: true,
         onBack: () => setState(() {
           _editing = null;
           _creating = false;
+          _origin = null;
         }),
         child: _ProductEditForm(
           initial: editingProduct,
@@ -168,7 +171,7 @@ class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
       );
     }
 
-    if (_showOrders) {
+    if (_showOrders && editor == null) {
       return Column(
         children: [
           _ProductsOrdersToggle(
@@ -180,7 +183,7 @@ class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
       );
     }
 
-    return SingleChildScrollView(
+    final list = SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -202,7 +205,10 @@ class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
           ...products.map((p) {
             final inUse = _inUseBy(p.id);
             return AppCard(
-              onTap: () => setState(() => _editing = p),
+              onTapFrom: (card) => setState(() {
+                _origin = MorphOrigin.capture(card, radius: AppCard.radius);
+                _editing = p;
+              }),
               child: Opacity(
                 opacity: p.archived ? 0.55 : 1,
                 child: Row(
@@ -282,6 +288,12 @@ class _ManageProductsScreenState extends ConsumerState<ManageProductsScreen> {
           ),
         ],
       ),
+    );
+    return FluidDetailSwitch(
+      origin: _origin,
+      token: _editing?.id ?? (_creating ? "new" : null),
+      detail: editor == null ? null : CrispEntrance(child: editor),
+      child: list,
     );
   }
 }

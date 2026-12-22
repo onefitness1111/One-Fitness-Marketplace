@@ -220,10 +220,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab> {
       _doesNotFit();
       return;
     }
-    final created = await Navigator.of(context).push<MealDef>(
-      MaterialPageRoute(
-        builder: (_) => AddMealScreen(mealType: category, label: label),
-      ),
+    final created = await pushFluid<MealDef>(
+      context,
+      (_) => AddMealScreen(mealType: category, label: label),
     );
     if (created == null || !mounted) return;
     await _addPicked(category, created);

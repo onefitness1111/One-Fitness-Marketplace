@@ -66,9 +66,11 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
             : LocalBackScope(
                 isOpen: true,
                 onBack: () => setState(() => _openProductId = null),
-                child: _ProductDetail(
+                child: CrispEntrance(
+                  child: _ProductDetail(
                   product: open,
                   onBack: () => setState(() => _openProductId = null),
+                ),
                 ),
               );
 
@@ -111,7 +113,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
         Expanded(child: _grid(products)),
       ],
     );
-    return MorphDetailSwitch(origin: _origin, detail: detail, child: catalog);
+    return FluidDetailSwitch(origin: _origin, detail: detail, child: catalog);
   }
 
   Widget _grid(List<Product> products) {
@@ -154,10 +156,14 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final soldOut = !product.inStock;
-    return TapHighlight(
+    return TactilePress.card(
+      child: TapHighlight(
       onTapFrom: onTap,
       borderRadius: BorderRadius.circular(12),
-      child: Container(
+      scaleOnPress: false,
+      child: FluidHero(
+        tag: fluidHeroTag("client-shop-product", product.id),
+        child: Container(
         decoration: BoxDecoration(
           color: AppColors.card,
           border: Border.all(color: AppColors.line),
@@ -208,6 +214,8 @@ class _ProductCard extends StatelessWidget {
             ),
           ],
         ),
+        ),
+      ),
       ),
     );
   }
