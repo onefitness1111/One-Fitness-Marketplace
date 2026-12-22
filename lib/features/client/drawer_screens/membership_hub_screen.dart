@@ -1188,10 +1188,12 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
             ),
             if (cashUnpaid) ...[
               const SizedBox(height: 10),
-              BtnGold(
-                full: true,
-                onPressed: _busyPlanId != null ? null : () => _buy(info.id, plan),
-                child: const Text("Choose this plan"),
+              SwipeToConfirmSlider(
+                label: "Choose this plan",
+                successLabel: "Confirmed",
+                enabled: _busyPlanId == null,
+                busy: _busyPlanId != null,
+                onConfirmed: _busyPlanId != null ? null : () => _buy(info.id, plan),
               ),
             ],
             if (purchasesReady && purchases.isNotEmpty) ...[
@@ -1539,18 +1541,41 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                               ),
                             )
                           else
-                            BtnGold(
-                              full: true,
-                              onPressed: _busyPlanId != null ? null : () => _choosePlan(info, plan, p),
-                              child: Text(
-                                _busyPlanId == p.id
+                            Builder(
+                              builder: (context) {
+                                final switching = plan != null && _isSwitch(info, plan, p);
+                                final paid = p.priceCents > 0 && !(switching && p.priceCents == 0);
+                                final label = _busyPlanId == p.id
                                     ? "Working…"
-                                    : plan != null && _isSwitch(info, plan, p)
+                                    : switching
                                         ? (p.priceCents > 0 ? "Switch to this plan" : "Switch — no charge")
                                         : p.kind == PlanKind.package
                                             ? (p.priceCents > 0 ? "Buy package" : "Add free package")
-                                            : (p.priceCents > 0 ? "Subscribe" : "Start free plan"),
-                              ),
+                                            : (p.priceCents > 0 ? "Subscribe" : "Start free plan");
+                                if (paid) {
+                                  return SwipeToConfirmSlider(
+                                    label: switching
+                                        ? "Switch to this plan"
+                                        : p.kind == PlanKind.package
+                                            ? "Buy package"
+                                            : "Subscribe",
+                                    successLabel: "Confirmed",
+                                    enabled: _busyPlanId == null,
+                                    busy: _busyPlanId == p.id,
+                                    onConfirmed: _busyPlanId != null
+                                        ? null
+                                        : () => _choosePlan(info, plan, p),
+                                  );
+                                }
+                                return FluidActionButton(
+                                  full: true,
+                                  busy: _busyPlanId == p.id,
+                                  onPressed: _busyPlanId != null
+                                      ? null
+                                      : () => _choosePlan(info, plan, p),
+                                  child: Text(label),
+                                );
+                              },
                             ),
                         ],
                       ),
@@ -1960,19 +1985,29 @@ class _CatalogCard extends StatelessWidget {
               ),
             )
           else
-            BtnGold(
-              full: true,
-              onPressed: busy ? null : onSelect,
-              child: Text(
-                // Everything is bought in addition to what the client already
-                // holds, so "Add" once they hold something — "Choose" would
-                // imply giving up their current plan, which it doesn't.
-                isProgram
+            Builder(
+              builder: (context) {
+                final label = isProgram
                     ? "Add this program"
                     : addsToExisting
                         ? (plan.priceCents > 0 ? "Add this plan" : "Add free plan")
-                        : (plan.priceCents > 0 ? "Choose this plan" : "Start free plan"),
-              ),
+                        : (plan.priceCents > 0 ? "Choose this plan" : "Start free plan");
+                if (plan.priceCents > 0) {
+                  return SwipeToConfirmSlider(
+                    label: label,
+                    successLabel: "Confirmed",
+                    enabled: !busy,
+                    busy: busy,
+                    onConfirmed: busy ? null : onSelect,
+                  );
+                }
+                return FluidActionButton(
+                  full: true,
+                  busy: busy,
+                  onPressed: busy ? null : onSelect,
+                  child: Text(label),
+                );
+              },
             ),
         ],
       ),

@@ -135,32 +135,12 @@ class BookingPickingScreen extends StatelessWidget {
               child: Text(error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
             ),
           ],
-          BtnGold(
-            onPressed: busy ? null : onConfirm,
-            full: true,
-            child: busy
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(AppColors.onGold)),
-                      ),
-                      SizedBox(width: 8),
-                      Text("Booking…"),
-                    ],
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(LucideIcons.check, size: 15, color: AppColors.onGold),
-                      SizedBox(width: 6),
-                      Text("Confirm booking"),
-                    ],
-                  ),
+          SwipeToConfirmSlider(
+            label: "Confirm booking",
+            successLabel: "Booked",
+            enabled: !busy,
+            busy: busy,
+            onConfirmed: onConfirm,
           ),
         ],
       ),

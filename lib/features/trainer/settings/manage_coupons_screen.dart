@@ -349,7 +349,7 @@ class _CouponEditFormState extends State<_CouponEditForm> {
           Row(
             children: [
               Expanded(
-                child: BtnGold(
+                child: FluidActionButton(
                   onPressed: !canSave
                       ? null
                       : () => widget.onSave(

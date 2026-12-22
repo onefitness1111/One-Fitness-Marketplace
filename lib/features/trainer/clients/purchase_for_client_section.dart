@@ -476,20 +476,35 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
             ),
-          BtnGold(
-            full: true,
-            onPressed: plan == null || _busy
-                ? null
-                : () => _submit(plan, isOwner ? coupon?.code : _couponTyped.text.trim()),
-            child: Text(
-              _busy
-                  ? "Working…"
-                  : (_cash && plan != null && saleCents > 0
-                      ? "Record cash"
-                      : (plan != null && (_priceOverrideCents ?? plan.priceCents) > 0
-                          ? "Take payment"
-                          : "Assign plan")),
-            ),
+          Builder(
+            builder: (context) {
+              final label = _cash && plan != null && saleCents > 0
+                  ? "Record cash"
+                  : (plan != null && (_priceOverrideCents ?? plan.priceCents) > 0
+                      ? "Take payment"
+                      : "Assign plan");
+              final canSubmit = plan != null && !_busy;
+              if (label == "Assign plan") {
+                return FluidActionButton(
+                  full: true,
+                  busy: _busy,
+                  failed: _error != null,
+                  onPressed: canSubmit
+                      ? () => _submit(plan, isOwner ? coupon?.code : _couponTyped.text.trim())
+                      : null,
+                  child: Text(label),
+                );
+              }
+              return SwipeToConfirmSlider(
+                label: label,
+                successLabel: "Confirmed",
+                enabled: canSubmit,
+                busy: _busy,
+                onConfirmed: canSubmit
+                    ? () => _submit(plan, isOwner ? coupon?.code : _couponTyped.text.trim())
+                    : null,
+              );
+            },
           ),
         ],
       ),

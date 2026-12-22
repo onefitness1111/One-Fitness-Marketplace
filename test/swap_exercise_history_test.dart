@@ -493,7 +493,15 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), "30");
     await tester.pump();
     await tester.ensureVisible(find.text("Save session log"));
-    await tester.tap(find.text("Save session log"));
+    final saveSlider = find.byKey(const Key("swipe-to-confirm"));
+    final saveRect = tester.getRect(saveSlider);
+    await tester.timedDrag(
+      saveSlider,
+      Offset(saveRect.width, 0),
+      const Duration(milliseconds: 280),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
     expect(saved, isNotNull);

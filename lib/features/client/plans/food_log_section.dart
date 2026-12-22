@@ -1490,7 +1490,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                       const SizedBox(width: 8),
                       Text(_picked!.unit, style: TextStyle(color: AppColors.mute)),
                       const Spacer(),
-                      BtnGold(
+                      FluidActionButton(
                         onPressed: qty <= 0
                             ? null
                             : () => Navigator.pop(
@@ -2235,9 +2235,11 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
             ),
           ],
           const SizedBox(height: 12),
-          BtnGold(
+          FluidActionButton(
             full: true,
-            onPressed: _busy ? null : (_review ? _logReviewed : _submit),
+            busy: _busy,
+            failed: _failed,
+            onPressed: _review ? _logReviewed : _submit,
             child: Text(_review ? "Log this estimate" : "Log"),
           ),
           if (_failed && !_busy) ...[
@@ -2330,7 +2332,7 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
             const SizedBox(height: 10),
             _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f),
             const SizedBox(height: 12),
-            BtnGold(
+            FluidActionButton(
               full: true,
               onPressed: () {
                 final calories = int.tryParse(_cal.text.trim());

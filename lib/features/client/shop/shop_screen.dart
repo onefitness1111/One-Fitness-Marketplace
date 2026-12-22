@@ -398,18 +398,12 @@ class _ProductDetailState extends ConsumerState<_ProductDetail> {
             Text("⚠ $_error", style: TextStyle(color: AppColors.errorText, fontSize: 12)),
           ],
           const SizedBox(height: 20),
-          BtnGold(
-            full: true,
-            onPressed: (_busy || !p.inStock) ? null : _buy,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(LucideIcons.creditCard, size: 15),
-                const SizedBox(width: 8),
-                Text(_busy ? "Working…" : (p.inStock ? "Buy now" : "Sold out")),
-              ],
-            ),
+          SwipeToConfirmSlider(
+            label: p.inStock ? "Buy now" : "Sold out",
+            successLabel: "Purchased",
+            enabled: !_busy && p.inStock,
+            busy: _busy,
+            onConfirmed: (_busy || !p.inStock) ? null : _buy,
           ),
           const SizedBox(height: 24),
         ],

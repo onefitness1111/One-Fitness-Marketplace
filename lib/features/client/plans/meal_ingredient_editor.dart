@@ -251,7 +251,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
                     ],
                     Expanded(
                       flex: 2,
-                      child: BtnGold(
+                      child: FluidActionButton(
                         full: true,
                         onPressed: () => Navigator.of(context).pop(_working),
                         child: const Text("Save changes"),

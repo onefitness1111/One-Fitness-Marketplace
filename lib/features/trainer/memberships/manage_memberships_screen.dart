@@ -1572,7 +1572,7 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
           ],
 
           const SizedBox(height: 16),
-          BtnGold(
+          FluidActionButton(
             full: true,
             onPressed: _name.text.trim().isEmpty
                 ? null

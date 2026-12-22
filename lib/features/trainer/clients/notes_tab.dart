@@ -699,7 +699,7 @@ class _NoteFormState extends State<_NoteForm> {
           Row(
             children: [
               Expanded(
-                child: BtnGold(
+                child: FluidActionButton(
                   onPressed: _details.text.trim().isEmpty
                       ? null
                       : () => widget.onSave(

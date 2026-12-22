@@ -859,18 +859,23 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.card,
         title: const Text("End this workout?"),
-        content: const Text("Anything already logged stays saved."),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text("Anything already logged stays saved."),
+            const SizedBox(height: 14),
+            SwipeToConfirmSlider(
+              label: hasSets ? "Save & end" : "End workout",
+              successLabel: "Ended",
+              onConfirmed: () => Navigator.pop(ctx, hasSets ? "save" : "end"),
+            ),
+          ],
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
           if (hasSets)
-            TextButton(onPressed: () => Navigator.pop(ctx, "end"), child: const Text("End without saving"))
-          else
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, "end"),
-              child: Text("End workout", style: TextStyle(color: AppColors.danger)),
-            ),
-          if (hasSets)
-            TextButton(onPressed: () => Navigator.pop(ctx, "save"), child: const Text("Save & end")),
+            TextButton(onPressed: () => Navigator.pop(ctx, "end"), child: const Text("End without saving")),
         ],
       ),
     );
@@ -1830,23 +1835,14 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                       },
                     ),
                   if (_sessionData.isNotEmpty)
-                    BtnGold(
-                      onPressed: _saving
+                    SwipeToConfirmSlider(
+                      label: "Save session log",
+                      successLabel: "Saved",
+                      enabled: !_saving,
+                      busy: _saving,
+                      onConfirmed: _saving
                           ? null
                           : () => _saveSession(prog, activeDay),
-                      full: true,
-                      child: _saving
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation(
-                                  AppColors.onGold,
-                                ),
-                              ),
-                            )
-                          : const Text("Save session log"),
                     ),
                 ],
               ),

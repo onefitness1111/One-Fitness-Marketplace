@@ -551,7 +551,7 @@ class _ProductEditFormState extends ConsumerState<_ProductEditForm> {
           Row(
             children: [
               Expanded(
-                child: BtnGold(
+                child: FluidActionButton(
                   onPressed: _name.text.trim().isEmpty
                       ? null
                       : () => widget.onSave(

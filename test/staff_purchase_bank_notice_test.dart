@@ -6,9 +6,9 @@ import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:onefitness/core/motion/swipe_to_confirm_slider.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/theme/app_theme.dart";
-import "package:onefitness/core/widgets/app_buttons.dart";
 import "package:onefitness/data/models/client_info.dart";
 import "package:onefitness/data/models/client_plan.dart";
 import "package:onefitness/data/models/membership_plan.dart";
@@ -95,11 +95,8 @@ void main() {
     expect(noticeWidget.style?.color, AppColors.gold);
     expect(noticeWidget.style?.color, isNot(AppColors.errorText));
 
-    final button = tester.widget<ElevatedButton>(find.descendant(
-      of: find.widgetWithText(BtnGold, "Take payment"),
-      matching: find.byType(ElevatedButton),
-    ));
-    expect(button.onPressed, isNotNull);
+    expect(find.text("Take payment"), findsOneWidget);
+    expect(find.byType(SwipeToConfirmSlider), findsOneWidget);
 
     await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -1400));
     await tester.pump();

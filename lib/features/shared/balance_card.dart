@@ -272,13 +272,19 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
                 onPressed: cents == null || _saving ? null : _edit,
                 child: const Text("Edit"),
               ),
-            ] else if (owes && widget.canPay)
-              FilledButton(
-                onPressed: _busy ? null : _pay,
-                child: Text(_busy ? "…" : "Pay now"),
-              ),
+            ],
           ],
             ),
+            if (!widget.editable && owes && widget.canPay) ...[
+              const SizedBox(height: 10),
+              SwipeToConfirmSlider(
+                label: "Pay now",
+                successLabel: "Paid",
+                enabled: !_busy,
+                busy: _busy,
+                onConfirmed: _busy ? null : _pay,
+              ),
+            ],
             if (owes && widget.canCollect) ...[
               const SizedBox(height: 8),
               TextButton(

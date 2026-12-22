@@ -207,7 +207,12 @@ class _AddMealScreenState extends State<AddMealScreen> {
               Text(_err!, style: TextStyle(color: AppColors.danger, fontSize: 12.5)),
             ],
             const SizedBox(height: 16),
-            BtnGold(full: true, onPressed: _save, child: const Text("Save meal")),
+            FluidActionButton(
+              full: true,
+              failed: _err != null,
+              onPressed: _save,
+              child: const Text("Save meal"),
+            ),
           ],
         ),
       ),

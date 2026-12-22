@@ -956,9 +956,11 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
           Row(
             children: [
               Expanded(
-                child: BtnGold(
-                  onPressed: _saving ? null : _save,
-                  child: Text(_saving ? "Saving…" : "Save"),
+                child: FluidActionButton(
+                  busy: _saving,
+                  failed: _error != null,
+                  onPressed: _save,
+                  child: const Text("Save"),
                 ),
               ),
               const SizedBox(width: 8),

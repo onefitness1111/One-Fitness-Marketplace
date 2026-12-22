@@ -332,16 +332,18 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
           Text("⚠ $_error", style: TextStyle(color: AppColors.errorText, fontSize: 12)),
         ],
         const SizedBox(height: 18),
-        BtnGold(
+        FluidActionButton(
           full: true,
-          onPressed: _busy ? null : _submit,
-          child: Row(
+          busy: _busy,
+          failed: _error != null,
+          onPressed: _submit,
+          child: const Row(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(LucideIcons.userPlus, size: 15),
-              const SizedBox(width: 6),
-              Text(_busy ? "Creating…" : "Create their profile"),
+              Icon(LucideIcons.userPlus, size: 15),
+              SizedBox(width: 6),
+              Text("Create their profile"),
             ],
           ),
         ),

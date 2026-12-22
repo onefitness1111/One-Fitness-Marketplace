@@ -354,10 +354,12 @@ class _CreateSessionBodyState extends ConsumerState<_CreateSessionBody> {
           if (_error != null)
             Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12))),
           const SizedBox(height: 16),
-          BtnGold(
+          FluidActionButton(
             full: true,
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? "Creating…" : "Create session${_dates.length * _times.length == 1 ? '' : 's'}"),
+            busy: _saving,
+            failed: _error != null,
+            onPressed: _save,
+            child: Text("Create session${_dates.length * _times.length == 1 ? '' : 's'}"),
           ),
         ],
         ),

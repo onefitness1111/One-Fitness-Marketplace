@@ -57,9 +57,10 @@ class _UpdateAnnouncementCardState extends State<UpdateAnnouncementCard> {
           const SizedBox(height: 10),
           AppField(controller: _text, kind: FieldKind.text, minLines: 3, maxLines: 5),
           const SizedBox(height: 10),
-          BtnGold(
-            onPressed: _busy ? null : _send,
-            child: Text(_busy ? "Sending…" : "Send update notice"),
+          FluidActionButton(
+            busy: _busy,
+            onPressed: _send,
+            child: const Text("Send update notice"),
           ),
           if (_note != null) ...[
             const SizedBox(height: 8),

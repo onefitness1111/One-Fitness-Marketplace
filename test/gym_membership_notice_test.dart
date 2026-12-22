@@ -298,7 +298,13 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.tap(find.text("Send"));
+      final sendSlider = find.byKey(const Key("swipe-to-confirm"));
+      final sendRect = tester.getRect(sendSlider);
+      await tester.timedDrag(
+        sendSlider,
+        Offset(sendRect.width, 0),
+        const Duration(milliseconds: 280),
+      );
       await tester.pump();
       expect(sent, 1);
       expect(closed, 2);

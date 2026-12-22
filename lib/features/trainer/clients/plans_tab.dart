@@ -785,9 +785,17 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: BtnGold(onPressed: _busy ? null : () => _editWorkout(p), child: const Text("Review & Edit"))),
+                    Expanded(child: FluidActionButton(busy: _busy, onPressed: () => _editWorkout(p), child: const Text("Review & Edit"))),
                     const SizedBox(width: 6),
-                    Expanded(child: BtnGold(onPressed: _busy ? null : () => _approveWorkoutDraft(p), child: const Text("Approve & Assign"))),
+                    Expanded(
+                      child: SwipeToConfirmSlider(
+                        label: "Approve & Assign",
+                        successLabel: "Assigned",
+                        enabled: !_busy,
+                        busy: _busy,
+                        onConfirmed: _busy ? null : () => _approveWorkoutDraft(p),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -884,9 +892,17 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: BtnGold(onPressed: _busy ? null : () => widget.onEditNutrition(), child: const Text("Review & Edit"))),
+                    Expanded(child: FluidActionButton(busy: _busy, onPressed: () => widget.onEditNutrition(), child: const Text("Review & Edit"))),
                     const SizedBox(width: 6),
-                    Expanded(child: BtnGold(onPressed: _busy ? null : () => _approveNutritionDraft(p), child: const Text("Approve & Assign"))),
+                    Expanded(
+                      child: SwipeToConfirmSlider(
+                        label: "Approve & Assign",
+                        successLabel: "Assigned",
+                        enabled: !_busy,
+                        busy: _busy,
+                        onConfirmed: _busy ? null : () => _approveNutritionDraft(p),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -1613,11 +1629,13 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
                   style: TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.txt),
                 ),
                 const SizedBox(height: 10),
-                BtnGold(
+                SwipeToConfirmSlider(
                   key: const Key("approve-assign-live-draft"),
-                  full: true,
-                  onPressed: _busy ? null : () => _approveDraft(draftLive),
-                  child: const Text("Approve & Assign"),
+                  label: "Approve & Assign",
+                  successLabel: "Assigned",
+                  enabled: !_busy,
+                  busy: _busy,
+                  onConfirmed: _busy ? null : () => _approveDraft(draftLive),
                 ),
               ],
             ),

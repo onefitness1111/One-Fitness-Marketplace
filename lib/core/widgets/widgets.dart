@@ -57,6 +57,8 @@ export "tap_highlight.dart";
 export "../motion/tactile_press.dart";
 export "../motion/rolling_number.dart";
 export "../motion/smooth_collapse.dart";
+export "../motion/fluid_action_button.dart";
+export "../motion/swipe_to_confirm_slider.dart";
 export "reorderable_column.dart";
 export "section_label.dart";
 export "segmented_toggle.dart";

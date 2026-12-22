@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 
+import "package:onefitness/core/motion/swipe_to_confirm_slider.dart";
 import "package:onefitness/core/utils/merge_token_utils.dart";
 import "package:onefitness/data/models/membership_plan.dart";
 import "package:onefitness/data/models/signature.dart";
@@ -91,8 +92,22 @@ void main() {
       if (f.evaluate().isEmpty) continue;
       await tester.ensureVisible(f.first);
       await tester.pumpAndSettle();
-      await tester.tap(f.first);
-      await tester.pumpAndSettle();
+      final slider = find.ancestor(
+        of: f.first,
+        matching: find.byType(SwipeToConfirmSlider),
+      );
+      if (slider.evaluate().isNotEmpty) {
+        final rect = tester.getRect(slider.first);
+        await tester.timedDrag(
+          slider.first,
+          Offset(rect.width, 0),
+          const Duration(milliseconds: 280),
+        );
+      } else {
+        await tester.tap(f.first);
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       // A purchase that gets past the contract gate calls Supabase, which
       // isn't wired up here — drain it so it can't mask the real assertion.
       tester.takeException();

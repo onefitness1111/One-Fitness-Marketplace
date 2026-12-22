@@ -502,7 +502,7 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
                   Row(
                     children: [
                       Expanded(
-                        child: BtnGold(onPressed: _saving ? null : () => _applyNutritionDraft(p), child: const Text("Apply to this plan")),
+                        child: FluidActionButton(busy: _saving, onPressed: () => _applyNutritionDraft(p), child: const Text("Apply to this plan")),
                       ),
                       if (isOwner) ...[
                         const SizedBox(width: 6),
@@ -722,12 +722,14 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
             ),
           ),
           const SizedBox(height: 12),
-          BtnGhost(
+          FluidActionButton(
             full: true,
-            onPressed: _saving ? null : _save,
-            child: Row(
+            ghost: true,
+            busy: _saving,
+            onPressed: _save,
+            child: const Row(
               mainAxisSize: MainAxisSize.min,
-              children: [const Icon(LucideIcons.save, size: 14), const SizedBox(width: 7), Text(_saving ? "Saving…" : "Save nutrition program")],
+              children: [Icon(LucideIcons.save, size: 14), SizedBox(width: 7), Text("Save nutrition program")],
             ),
           ),
         ],

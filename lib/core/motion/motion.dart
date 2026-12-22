@@ -53,8 +53,25 @@ const motionCrispReveal = 14.0;
 const motionCrispStagger = Duration(milliseconds: 36);
 const motionCrispStaggerCap = Duration(milliseconds: 144);
 
+/// Pill button morphing into a compact loading / success state.
+const motionFluidButton = Duration(milliseconds: 280);
+
+/// How long a success check stays visible before the control settles.
+const motionFluidSuccessHold = Duration(milliseconds: 720);
+
+/// Swipe thumb gliding home after a short drag. Crisp ease-out, zero bounce.
+const motionSwipeSnap = Duration(milliseconds: 240);
+
+/// Fraction of the track the thumb must cross before a release confirms.
+const swipeConfirmThreshold = 0.82;
+
 bool reduceMotionOf(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
+
+/// Reduce Motion or a screen reader. Instant transitions, and swipe
+/// sliders expose a tap-to-confirm fallback so nobody is blocked.
+bool reduceMotionOrAccessibleOf(BuildContext context) =>
+    reduceMotionOf(context) || MediaQuery.accessibleNavigationOf(context);
 
 /// Instant when Reduce Motion is on; otherwise [duration].
 Duration motionDurationOf(BuildContext context, Duration duration) =>
@@ -84,6 +101,13 @@ void motionHapticSelection([BuildContext? context]) {
 /// Light impact. No-ops under Reduce Motion and in tests that have no
 /// haptic engine.
 void motionHapticLight([BuildContext? context]) {
+  if (!_hapticsAllowed(context)) return;
+  _runHaptic(HapticFeedback.lightImpact);
+}
+
+/// Success confirmation. No-ops under Reduce Motion and in tests that
+/// have no haptic engine.
+void motionHapticSuccess([BuildContext? context]) {
   if (!_hapticsAllowed(context)) return;
   _runHaptic(HapticFeedback.lightImpact);
 }

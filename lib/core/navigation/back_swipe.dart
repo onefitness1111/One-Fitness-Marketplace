@@ -1,6 +1,7 @@
 import "package:flutter/gestures.dart";
 import "package:flutter/widgets.dart";
 
+import "../motion/swipe_to_confirm_slider.dart";
 import "../widgets/signature_pad.dart";
 import "../widgets/slide_to_confirm_tile.dart";
 import "../widgets/swipeable_tab_view.dart";
@@ -54,6 +55,7 @@ class _BackSwipeListenerState extends State<BackSwipeListener> {
     // Still true on this pointer-up. The tile releases the claim on a
     // microtask, after this listener has decided.
     if (SlideToConfirmTile.ownsHorizontalSwipe) return;
+    if (SwipeToConfirmSlider.ownsHorizontalSwipe) return;
     final delta = e.position - start;
     // Ignore drags starting inside the Drawer's own left-edge-swipe-to-
     // open hitbox (Scaffold's default drawerEdgeDragWidth) so the two

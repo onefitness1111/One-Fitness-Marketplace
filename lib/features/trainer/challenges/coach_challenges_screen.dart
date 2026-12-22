@@ -1026,7 +1026,7 @@ class _CreateChallengeFormState extends ConsumerState<_CreateChallengeForm> {
               child: Text(_error!, style: TextStyle(color: AppColors.danger, fontSize: 13)),
             ),
           const SizedBox(height: 16),
-          BtnGold(full: true, onPressed: _save, child: const Text("Create Challenge")),
+          FluidActionButton(full: true, onPressed: _save, child: const Text("Create Challenge")),
         ],
       ),
     );
@@ -1353,10 +1353,11 @@ class _CreateChallengeTypeFormState extends ConsumerState<_CreateChallengeTypeFo
               child: Text(_error!, style: TextStyle(color: AppColors.danger, fontSize: 13)),
             ),
           const SizedBox(height: 16),
-          BtnGold(
+          FluidActionButton(
             full: true,
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? "Saving…" : "Create type"),
+            busy: _saving,
+            onPressed: _save,
+            child: const Text("Create type"),
           ),
         ],
       ),

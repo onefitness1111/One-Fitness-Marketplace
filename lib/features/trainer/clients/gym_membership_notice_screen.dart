@@ -167,10 +167,12 @@ class _GymMembershipNoticeScreenState extends State<GymMembershipNoticeScreen> {
             ),
           ],
           const SizedBox(height: 16),
-          BtnGold(
-            full: true,
-            onPressed: missingGym || _busy ? null : _send,
-            child: Text(_busy ? "Sending…" : "Send"),
+          SwipeToConfirmSlider(
+            label: "Send",
+            successLabel: "Sent",
+            enabled: !missingGym && !_busy,
+            busy: _busy,
+            onConfirmed: missingGym || _busy ? null : _send,
           ),
           const SizedBox(height: 8),
           BtnGhost(
