@@ -9,6 +9,8 @@
 // Snack slots ask for snack-sized items, sides, and smoothies.
 // Dishes over the caps are dropped. The rest are ordered by how close
 // they land to the meal's protein target. Lower protein stays in the list.
+// An optional fullMenu flag asks for popular items even when they go over
+// those caps. Older phones that omit the flag keep the budget filter.
 // Not deployed until this function is deployed. Snacks stay unavailable
 // on the phone until that happens.
 //
@@ -89,7 +91,7 @@ async function suggestItems(place: Place, slot: string, body: Record<string, unk
   const text = await askModel({
     model: "claude-opus-5",
     max_tokens: 900,
-    system: suggestionSystem(),
+    system: suggestionSystem(body),
     messages: [{ role: "user", content: suggestionUser(place, slot, body) }],
   });
   const parsed = parseModelJson(text);

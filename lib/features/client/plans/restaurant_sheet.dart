@@ -24,6 +24,14 @@ String restaurantRoomMessage(DateTime day) {
 const restaurantEmptyMenuMessage =
     "Nothing from that menu fit this meal's budget.";
 
+/// Shown when Full menu came back with no dishes to log.
+const restaurantEmptyFullMenuMessage =
+    "No menu items came back for that restaurant.";
+
+/// Gold cue on a Full menu dish that is over this meal's calorie or macro
+/// budget. The dish can still be tapped and logged.
+const restaurantOverBudgetLabel = "Over meal budget";
+
 /// Same rule as fits() in supabase/functions/recommend-restaurant/menu.mjs.
 /// Over the calorie cap, or over a macro by more than half a gram, is out.
 /// A cap of 0 means none of that macro is left. Low protein is kept.
@@ -44,11 +52,14 @@ bool restaurantItemFits(FoodLogItem item, SlotBudget budget) {
 /// Body fields for the restaurant function. A macro cap of 0 is sent on
 /// purpose: it means none of that macro is left. [proteinTarget] is only
 /// for ordering and is omitted when the meal has no protein allotment.
+/// [fullMenu] is omitted unless it is true, so older function builds keep
+/// the budget filter.
 @visibleForTesting
 Map<String, dynamic> restaurantBudgetBody({
   required String slot,
   required SlotBudget budget,
   double? proteinTarget,
+  bool fullMenu = false,
 }) => {
   "slot": slot,
   if (budget.calories != null) "calories": budget.calories,
@@ -57,6 +68,7 @@ Map<String, dynamic> restaurantBudgetBody({
   if (budget.fats != null) "fats": budget.fats,
   if (proteinTarget != null && proteinTarget > 0)
     "proteinTarget": proteinTarget,
+  if (fullMenu) "fullMenu": true,
 };
 
 /// Closest to [proteinTarget] first. The same distance prefers the higher
@@ -116,7 +128,9 @@ bool _pointOk(double? lat, double? lng) {
 }
 
 /// Lat and lng for one search, or nothing. A half point is never sent.
-Map<String, dynamic> restaurantLocationFields(({double lat, double lng})? origin) {
+Map<String, dynamic> restaurantLocationFields(
+  ({double lat, double lng})? origin,
+) {
   if (origin == null) return const {};
   return {"lat": origin.lat, "lng": origin.lng};
 }
@@ -147,7 +161,11 @@ List<T> sortByMiles<T>(List<T> items, double? Function(T item) miles) {
 /// so a screenshot does not call the restaurant search.
 @visibleForTesting
 class RestaurantPlacePreview {
-  const RestaurantPlacePreview({required this.name, this.address = "", this.miles});
+  const RestaurantPlacePreview({
+    required this.name,
+    this.address = "",
+    this.miles,
+  });
 
   final String name;
   final String address;
@@ -162,7 +180,8 @@ class RestaurantPlacePreview {
 /// grams, used only to order the list.
 ///
 /// When [nothingLeft] is set, the sheet explains that the day's calories
-/// are already used and does not search.
+/// are already used. "Fits my budget" does not search. "Full menu" still
+/// lets the client search and log an off-plan meal.
 Future<FoodLogItem?> showRestaurantSheet(
   BuildContext context, {
   required String slot,
@@ -248,7 +267,12 @@ class RestaurantSheetPreview extends StatelessWidget {
 }
 
 class _Place {
-  const _Place({required this.id, required this.name, required this.address, this.miles});
+  const _Place({
+    required this.id,
+    required this.name,
+    required this.address,
+    this.miles,
+  });
   final String id;
   final String name;
   final String address;
@@ -293,6 +317,9 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   List<_Place> _places = const [];
   _Place? _picked;
   List<FoodLogItem> _items = const [];
+  var _fullMenu = false;
+
+  bool get _budgetLocked => widget.nothingLeft && !_fullMenu;
 
   @override
   void initState() {
@@ -329,7 +356,12 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
     return null;
   }
 
-  List<FoodLogItem> get _shown => sortRestaurantItems(_items, _sortTarget);
+  List<FoodLogItem> get _shown {
+    final visible = _fullMenu
+        ? _items.where((item) => item.name.isNotEmpty && item.calories > 0)
+        : _items.where((item) => restaurantItemFits(item, widget.budget));
+    return sortRestaurantItems(visible.toList(), _sortTarget);
+  }
 
   List<_Place> get _shownPlaces => sortByMiles(_places, (place) => place.miles);
 
@@ -337,6 +369,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
     slot: widget.slot,
     budget: widget.budget,
     proteinTarget: widget.proteinTarget,
+    fullMenu: _fullMenu,
   );
 
   String _safe(Object e) {
@@ -352,12 +385,27 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
     if (places.isEmpty) {
       _error = "No restaurant matched that name.";
     } else if (picked != null && items.isEmpty) {
-      _error = restaurantEmptyMenuMessage;
+      _error = _fullMenu
+          ? restaurantEmptyFullMenuMessage
+          : restaurantEmptyMenuMessage;
     }
   }
 
+  Future<void> _setFullMenu(bool next) async {
+    if (_fullMenu == next) return;
+    setState(() {
+      _fullMenu = next;
+      _error = null;
+    });
+    final picked = _picked;
+    if (picked == null || widget.previewPlace != null || _budgetLocked) {
+      return;
+    }
+    await _choose(picked);
+  }
+
   Future<void> _search() async {
-    if (widget.nothingLeft) return;
+    if (_budgetLocked) return;
     final name = _query.text.trim();
     if (name.length < 2) {
       setState(() => _error = "Type the restaurant's name.");
@@ -398,7 +446,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   }
 
   Future<void> _choose(_Place place) async {
-    if (widget.nothingLeft) return;
+    if (_budgetLocked) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -458,20 +506,30 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(place.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(
+                  place.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
               if (miles.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 Text(
                   miles,
                   key: Key("restaurant-miles-${place.name}-${place.address}"),
-                  style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.gold,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ],
           ),
           if (place.address.isNotEmpty)
-            Text(place.address, style: TextStyle(fontSize: 12, color: AppColors.mute)),
+            Text(
+              place.address,
+              style: TextStyle(fontSize: 12, color: AppColors.mute),
+            ),
         ],
       ),
     );
@@ -480,27 +538,56 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
   List<FoodLogItem> _itemsFrom(dynamic raw) {
     if (raw is! List) return const [];
     return [
-          for (final row in raw)
-            if (row is Map) restaurantFoodLogItem(row),
-        ]
-        .where(
-          (item) =>
-              item.name.isNotEmpty && restaurantItemFits(item, widget.budget),
-        )
-        .toList();
+      for (final row in raw)
+        if (row is Map) restaurantFoodLogItem(row),
+    ].where((item) {
+      if (item.name.isEmpty) return false;
+      if (_fullMenu) return item.calories > 0;
+      return restaurantItemFits(item, widget.budget);
+    }).toList();
+  }
+
+  Widget _modeToggle() {
+    return SegmentedToggle(
+      key: const Key("restaurant-menu-toggle"),
+      labels: const ["Fits my budget", "Full menu"],
+      itemKeys: const [
+        Key("restaurant-mode-budget"),
+        Key("restaurant-mode-full"),
+      ],
+      index: _fullMenu ? 1 : 0,
+      onChanged: (value) => _setFullMenu(value == 1),
+    );
+  }
+
+  Widget _overBudgetBadge(FoodLogItem item) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        restaurantOverBudgetLabel,
+        key: Key("restaurant-over-budget-${item.name}"),
+        style: TextStyle(
+          fontSize: 11,
+          color: AppColors.gold,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.nothingLeft) {
-      final message =
-          widget.nothingLeftMessage ?? restaurantRoomMessage(DateTime.now());
+    final message =
+        widget.nothingLeftMessage ?? restaurantRoomMessage(DateTime.now());
+    if (_budgetLocked) {
       return Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SectionLabel("Restaurant · ${widget.label}"),
+            _modeToggle(),
+            const SizedBox(height: 12),
             Text(
               "No room left",
               style: TextStyle(
@@ -522,16 +609,23 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
 
     final budget = widget.budget.calories;
     final shown = _shown;
+    final hint = _fullMenu
+        ? (budget == null
+              ? "Search the restaurant by its map name. The full menu for this meal is shown."
+              : "Search the restaurant by its map name. The full menu for this meal is shown, including items over $budget kcal.")
+        : (budget == null
+              ? "Search the restaurant by its map name."
+              : "Search the restaurant by its map name. Suggestions stay around $budget kcal.");
     return Padding(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionLabel("Restaurant · ${widget.label}"),
+          _modeToggle(),
+          const SizedBox(height: 10),
           Text(
-            budget == null
-                ? "Search the restaurant by its map name."
-                : "Search the restaurant by its map name. Suggestions stay around $budget kcal.",
+            hint,
             style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -629,6 +723,9 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
                               color: AppColors.mute,
                             ),
                           ),
+                          if (_fullMenu &&
+                              !restaurantItemFits(item, widget.budget))
+                            _overBudgetBadge(item),
                         ],
                       ),
                     ),
