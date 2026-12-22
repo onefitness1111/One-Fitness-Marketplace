@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
@@ -547,6 +549,23 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant BookingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final reschedule = widget.initialReschedule;
+    if (reschedule != null && reschedule != oldWidget.initialReschedule) {
+      _rescheduling = reschedule;
+      _chosenType = reschedule.sessionType;
+      _chosenDisc = reschedule.discipline;
+      _date = reschedule.date;
+      return;
+    }
+    final date = widget.initialDate;
+    if (date != null && date != oldWidget.initialDate) {
+      _date = date;
+    }
+  }
+
   String _coverageLine(ClientInfo info, List<MembershipPlan> held, List<Booking> bookings, PendingPick pick) {
     if (_freeAssessment) return "This is your free first session. It does not come off a plan.";
     if (_pickPlanId != null && _pickPlanId!.startsWith("single:")) {
@@ -1039,6 +1058,18 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<PendingSingleResume?>(pendingSingleResumeProvider, (previous, next) {
+      if (next != null) unawaited(_resumePending());
+    });
+    ref.listen<bool>(freeAssessmentIntentProvider, (previous, next) {
+      if (!next || _freeAssessment) return;
+      final stands = _freeOfferStands(
+        ref.read(clientInfoProvider),
+        ref.read(clientBookingsProvider),
+        ref.read(clientRecordProvider),
+      );
+      if (stands) setState(() => _freeAssessment = true);
+    });
     final info = ref.watch(clientInfoProvider);
     final bookings = ref.watch(clientBookingsProvider);
     final trainers = ref.watch(trainersProvider);

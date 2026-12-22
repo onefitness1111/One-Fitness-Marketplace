@@ -7,8 +7,6 @@ import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/chat/unread_dot.dart";
 import "../../../core/live_log/live_log_store.dart";
-import "../../../core/motion/morph_clip.dart";
-import "../../../core/motion/motion.dart";
 import "../../../core/navigation/back_swipe.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/notification_handoff.dart";
@@ -22,6 +20,7 @@ import "../../../core/web/portal_sidebar.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../../data/models/tour_step.dart";
 import "../../../data/providers/client_providers.dart";
+import "../../../data/providers/dashboard_load.dart";
 import "../../../data/providers/supabase_bootstrap_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../challenges/coach_challenges_screen.dart";
@@ -176,6 +175,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
   bool _homeTourArmed = true;
   bool _homeTourChecking = false;
   bool _wideMenuTourChecking = false;
+  bool _prewarmed = false;
 
   // Closes the drawer directly (bypassing Navigator.pop) so it doesn't get
   // swallowed by the PopScope below, which intercepts pop attempts whenever
@@ -232,6 +232,19 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
     _homeTourEntry?.remove();
     _wideMenuTourEntry?.remove();
     super.dispose();
+  }
+
+  void _prewarmAdjacentTabs(String mode, bool isOwner) {
+    if (_prewarmed || mode != "dashboard") return;
+    _prewarmed = true;
+    // Microtask, not an idle timer: the dashboard frame has already been
+    // scheduled, and widget tests cannot flush Priority.idle tasks.
+    Future<void>(() {
+      if (!mounted) return;
+      for (final tab in staffTabsToPrewarm(isOwner: isOwner)) {
+        unawaited(ensureStaffSections(ref, tab));
+      }
+    });
   }
 
   Future<void> _runFirstTap() async {
@@ -346,10 +359,18 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
       unawaited(ensureStaffSections(ref, key));
     }
 
+    void goTab(String key) {
+      MorphFlights.markTabSwitch();
+      go(key);
+    }
+
     if (!isOwner && LoginPrompts.armed && mode == "dashboard") {
       LoginPrompts.attach(_runFirstTap);
     }
     unawaited(ensureStaffSections(ref, mode));
+    ref.listen<String>(trainerModeProvider, (previous, next) {
+      if (previous != next) LiveLogStore.instance.flush();
+    });
     final openClient = ref.watch(selectedClientIdProvider);
     if (mode == "clients" && openClient != null && openClient.isNotEmpty) {
       unawaited(ensureFullClientRecord(ref, openClient));
@@ -370,10 +391,12 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
     final showBack = mode != "dashboard" || canGoBack || hasLocalBack;
     final wide = portalIsWide(context);
     final newCoachCount = ref.watch(trainersProvider).where((t) => !t.reviewedByOwner).length;
+    final pendingReportKey = ref.read(trainerModeProvider.notifier).pendingReportKey;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncHomeTour(mode, isOwner, trainerAuth);
+      _prewarmAdjacentTabs(mode, isOwner);
     });
 
     return PopScope(
@@ -396,11 +419,18 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                   entry.id,
                   entry.label,
                   entry.icon,
-                  showUnread: entry.id == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                  showUnread: entry.id == "chat" && ref.watch(unreadChatKeysProvider.select((keys) => keys.isNotEmpty)),
                 ),
             ],
             selected: mode,
-            onSelect: go,
+            onSelect: (key) {
+              const kept = {"dashboard", "clients", "chat", "schedule", "staff"};
+              if (kept.contains(key)) {
+                goTab(key);
+              } else {
+                go(key);
+              }
+            },
             footer: PortalSignOutButton(
               onTap: () {
                 SupabaseService.signOut();
@@ -482,10 +512,26 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                   ),
                 ),
                 Expanded(
-                  child: _KeptTabs(
+                  child: KeptTabStack(
                     mode: mode,
-                    isOwner: isOwner,
-                    other: AnimatedScreenSwitcher(
+                    tabIds: [
+                      "dashboard",
+                      "clients",
+                      "chat",
+                      "schedule",
+                      if (isOwner) "staff",
+                    ],
+                    tabBuilder: (id) => switch (id) {
+                      "dashboard" => const TrainerHomeScreen(),
+                      "clients" => const ClientsScreen(),
+                      "chat" => const CoachChatScreen(),
+                      "schedule" => const ScheduleScreen(),
+                      "staff" when isOwner => const StaffScreen(),
+                      _ => const SizedBox.expand(),
+                    },
+                    other: const {"dashboard", "clients", "chat", "schedule", "staff"}.contains(mode)
+                        ? const SizedBox.expand()
+                        : AnimatedScreenSwitcher(
                       screenKey: mode,
                       child: switch (mode) {
                       "waitlist" => const WaitlistScreen(),
@@ -508,7 +554,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                       // The owner's reports, or a coach's reports scoped to
                       // their own sessions and clients.
                       "reports" => ReportsHubScreen(
-                        initialReportKey: ref.read(trainerModeProvider.notifier).pendingReportKey,
+                        initialReportKey: pendingReportKey,
                       ),
                       "collect" when isOwner => const CollectPaymentsScreen(),
                       "memberships" when isOwner => const ManageMembershipsScreen(),
@@ -549,13 +595,13 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
                       return Expanded(
                         key: kStaffTourKeys["staff-nav-${item.key}"],
                         child: TapHighlight(
-                          onTap: () => go(item.key),
+                          onTap: () => goTab(item.key),
                           child: Padding(
                             padding: const EdgeInsets.only(top: 9, bottom: 11),
                             child: AnimatedTabIcon(
                               icon: item.icon,
                               label: item.label,
-                              showDot: item.key == "chat" && ref.watch(unreadChatKeysProvider).isNotEmpty,
+                              showDot: item.key == "chat" && ref.watch(unreadChatKeysProvider.select((keys) => keys.isNotEmpty)),
                               selected: on,
                               size: 20,
                             ),
@@ -571,161 +617,6 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Bottom tabs stay mounted, so a live session is still there when the
-/// coach comes back from Chat or Schedule. Drawer screens sit on top.
-class _KeptTabs extends StatefulWidget {
-  const _KeptTabs({required this.mode, required this.isOwner, required this.other});
-  final String mode;
-  final bool isOwner;
-  final Widget other;
-
-  @override
-  State<_KeptTabs> createState() => _KeptTabsState();
-}
-
-class _KeptTabsState extends State<_KeptTabs> with SingleTickerProviderStateMixin {
-  final Map<String, GlobalKey> _tabKeys = {};
-  late final AnimationController _morph = AnimationController(vsync: this, duration: motionMorph, value: 1);
-  String? _fromMode;
-  String? _toMode;
-  MorphOrigin? _origin;
-  bool _shrinking = false;
-  int _generation = 0;
-
-  GlobalKey _tabKey(String id) => _tabKeys.putIfAbsent(id, GlobalKey.new);
-
-  @override
-  void dispose() {
-    _morph.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(covariant _KeptTabs old) {
-    super.didUpdateWidget(old);
-    if (old.mode == widget.mode) return;
-    LiveLogStore.instance.flush();
-    final kept = _keptIds(old.isOwner);
-    final bothKept = kept.contains(old.mode) && kept.contains(widget.mode);
-    if (!bothKept) {
-      MorphFlights.handoff(old.mode);
-      _endMorph();
-      return;
-    }
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    final armed = reduce ? null : MorphFlights.takeArmed();
-    final back = reduce ? null : MorphFlights.matchReturn(from: old.mode, to: widget.mode);
-    if (armed != null) {
-      MorphFlights.forget(old.mode);
-      MorphFlights.remember(widget.mode, armed, from: old.mode);
-      _play(from: old.mode, to: widget.mode, origin: armed, shrinking: false);
-      return;
-    }
-    if (back != null) {
-      MorphFlights.forget(old.mode);
-      _play(from: old.mode, to: widget.mode, origin: back, shrinking: true);
-      return;
-    }
-    MorphFlights.forget(old.mode);
-    _endMorph();
-  }
-
-  Set<String> _keptIds(bool isOwner) => {
-        "dashboard",
-        "clients",
-        "chat",
-        "schedule",
-        if (isOwner) "staff",
-      };
-
-  void _play({
-    required String from,
-    required String to,
-    required MorphOrigin origin,
-    required bool shrinking,
-  }) {
-    final generation = ++_generation;
-    setState(() {
-      _fromMode = from;
-      _toMode = to;
-      _origin = origin;
-      _shrinking = shrinking;
-    });
-    _morph.forward(from: 0).whenComplete(() {
-      if (!mounted || generation != _generation) return;
-      setState(_endMorph);
-    });
-  }
-
-  void _endMorph() {
-    _fromMode = null;
-    _toMode = null;
-    _origin = null;
-    _shrinking = false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tabs = <String, Widget>{
-      "dashboard": const TrainerHomeScreen(),
-      "clients": const ClientsScreen(),
-      "chat": const CoachChatScreen(),
-      "schedule": const ScheduleScreen(),
-      if (widget.isOwner) "staff": const StaffScreen(),
-    };
-    final keys = tabs.keys.toList();
-    final moving = _origin == null ? null : (_shrinking ? _fromMode : _toMode);
-    final underneath = _origin == null ? null : (_shrinking ? _toMode : _fromMode);
-    final shown = underneath ?? widget.mode;
-    final index = keys.indexOf(shown);
-    final onTab = keys.contains(widget.mode);
-    // Hidden tabs are Offstage, which reports a size of zero. A loose
-    // stack shrinks to that, so the drawer page (Positioned.fill) becomes
-    // a zero-width strip: the title stays up and the page under it is
-    // just the black background. Expand so menu pages fill the body.
-    //
-    // A card that opens another kept tab lifts that tab out of the stack
-    // for one expansion, then drops it back on the same global key so its
-    // state is not rebuilt. A bottom-bar tap never arms a flight, so those
-    // switches stay an instant index change.
-    return AnimatedBuilder(
-      animation: _morph,
-      builder: (context, _) {
-        final curved = Curves.easeOutCubic.transform(_morph.value);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Offstage(
-              offstage: !onTab && moving == null,
-              child: IndexedStack(
-                index: index < 0 ? 0 : index,
-                sizing: StackFit.expand,
-                children: [
-                  for (final k in keys)
-                    if (k == moving)
-                      const SizedBox.expand()
-                    else
-                      KeyedSubtree(key: _tabKey(k), child: tabs[k]!),
-                ],
-              ),
-            ),
-            if (!onTab && moving == null) Positioned.fill(child: widget.other),
-            if (moving != null && _origin != null && tabs.containsKey(moving))
-              Positioned.fill(
-                child: MorphingClip(
-                  t: _shrinking ? 1 - curved : curved,
-                  origin: _origin!,
-                  background: AppColors.bg,
-                  child: KeyedSubtree(key: _tabKey(moving), child: tabs[moving]!),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }

@@ -488,11 +488,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       );
     }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final sections = <Widget>[
           Row(
             children: [
               FluidHero(
@@ -1190,8 +1186,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             ),
           ),
           ],
-        ],
-      ),
+    ];
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+      itemCount: sections.length,
+      itemBuilder: (context, index) => sections[index],
     );
   }
 

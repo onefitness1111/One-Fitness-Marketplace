@@ -41,7 +41,22 @@ void main() {
     testWidgets("the photo is decoded from the data URL it's stored as", (tester) async {
       await pump(tester, Avatar(src: dataUrl, name: "Chris McCarthy", size: 40));
       // MemoryImage, because a data URL is decoded rather than fetched.
-      expect(imageOf(tester)!.image, isA<MemoryImage>());
+      // ResizeImage keeps the decode at display size so a large photo
+      // does not hitch the list.
+      final image = imageOf(tester)!.image;
+      expect(image, isA<ResizeImage>());
+      expect((image as ResizeImage).imageProvider, isA<MemoryImage>());
+    });
+
+    testWidgets("the same data URL is decoded once and reused", (tester) async {
+      AvatarDecodeCache.reset();
+      await pump(tester, Avatar(src: dataUrl, name: "Chris McCarthy", size: 40));
+      expect(AvatarDecodeCache.decodeCount, 1);
+      await pump(tester, Avatar(src: dataUrl, name: "Chris McCarthy", size: 48));
+      expect(AvatarDecodeCache.decodeCount, 1);
+      final first = AvatarDecodeCache.bytesFor(dataUrl);
+      final second = AvatarDecodeCache.bytesFor(dataUrl);
+      expect(identical(first, second), isTrue);
     });
 
     testWidgets("a photo fills the circle rather than being letterboxed", (tester) async {

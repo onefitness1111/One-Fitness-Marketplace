@@ -72,6 +72,12 @@ class MorphFlights {
   static int _token = 0;
   static final Map<Object, ({MorphOrigin origin, Object from})> _returns = {};
 
+  /// Set for the navigation that a bottom-bar (or wide-sidebar) tab tap is
+  /// about to cause. Card morphs stay reserved for card taps and for Back
+  /// from a card-opened view.
+  static bool _tabSwitch = false;
+  static int _tabToken = 0;
+
   /// Screen we just left, so a route that mounts on the way in can shrink
   /// back to the right place. Cleared on the next frame if nobody claims it.
   static Object? handoffFrom;
@@ -121,6 +127,39 @@ class MorphFlights {
     final from = handoffFrom;
     handoffFrom = null;
     return from;
+  }
+
+  /// Marks the next screen change as a tab tap. Cleared on the next frame
+  /// if nothing navigates, so a tap on the already-open tab cannot leak
+  /// into a later card morph.
+  static void markTabSwitch() {
+    _tabSwitch = true;
+    final token = ++_tabToken;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_tabToken == token) _tabSwitch = false;
+    });
+  }
+
+  static bool takeTabSwitch() {
+    if (!_tabSwitch) return false;
+    _tabSwitch = false;
+    _tabToken++;
+    return true;
+  }
+
+  /// Drops every remembered card-return rect. Used when a tab tap lands so
+  /// a later Back does not replay a shrink into a card the person already
+  /// left through the bottom bar.
+  static void forgetAllReturns() => _returns.clear();
+
+  @visibleForTesting
+  static void resetForTest() {
+    _armed = null;
+    _token++;
+    _returns.clear();
+    handoffFrom = null;
+    _tabSwitch = false;
+    _tabToken++;
   }
 }
 
