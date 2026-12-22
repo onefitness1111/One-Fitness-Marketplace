@@ -1786,7 +1786,7 @@ class _SessionOverrideRowState extends State<_SessionOverrideRow> {
   int get _defaultRemaining =>
       ((widget.plan.maxSessions ?? 0) - _used).clamp(0, 1 << 30);
   bool get _hasOverride =>
-      sessionOverrideIsSet(widget.info, widget.plan, isoToday().substring(0, 7));
+      sessionOverrideIsSet(widget.info, widget.plan, membershipOverrideStamp(widget.info, widget.plan));
   int? get _currentRemaining => _hasOverride
       ? (effectiveMaxSessions(widget.info, widget.plan) - _used).clamp(
           0,
@@ -1817,7 +1817,7 @@ class _SessionOverrideRowState extends State<_SessionOverrideRow> {
       } else {
         final desiredRemaining = int.tryParse(trimmed)?.clamp(0, 1 << 30) ?? 0;
         final month = widget.plan.kind == PlanKind.membership
-            ? isoToday().substring(0, 7)
+            ? membershipOverrideStamp(widget.info, widget.plan)
             : null;
         await widget.onSave(_used + desiredRemaining, month, false);
       }

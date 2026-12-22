@@ -4,6 +4,7 @@ import "../../data/models/client_plan.dart";
 import "../../data/models/membership_plan.dart";
 import "../payments/cash_purchase.dart";
 import "date_utils.dart";
+import "membership_billing_period.dart";
 import "membership_entries.dart";
 import "membership_rollover.dart";
 
@@ -179,19 +180,19 @@ Iterable<Booking> _planBookings(ClientInfo info, MembershipPlan plan, List<Booki
       (b.planId == null ? plan.allowedTypes.contains(b.sessionType) : b.planId == plan.id) &&
       (b.planId == null || !b.planId!.startsWith("single:")));
   if (plan.kind == PlanKind.membership) {
-    final today = isoToday();
-    final thisMonth = today.substring(0, 7);
+    final today = isoTodayPacific();
     // After a freeze, sessions held from it are used from its end day until
     // the next billing day, and only bookings in that window count. Outside
-    // it the monthly count leaves those bookings out, so the normal
+    // it the paid-period count leaves those bookings out, so the normal
     // allowance starts fresh on the billing day. Same rule as
     // sessions_toward_booking_limit on the server.
     final enrollment = activeEnrollment(info, plan.id);
     if (enrollment != null && enrollment.holdActiveOn(today)) {
       return mine.where((b) => enrollment.inHoldWindow(b.date));
     }
+    final period = membershipPeriodFor(info, enrollment, today: today);
     return mine.where((b) =>
-        b.date.substring(0, 7) == thisMonth && !(enrollment != null && enrollment.inHoldWindow(b.date)));
+        period.contains(b.date) && !(enrollment != null && enrollment.inHoldWindow(b.date)));
   }
   return mine;
 }
@@ -230,38 +231,53 @@ int sessionsLeftToBook(ClientInfo info, MembershipPlan plan, List<Booking> booki
 /// back to the plan's own count. Sessions rolled into this month are added
 /// on top and are not themselves an override.
 int effectiveMaxSessions(ClientInfo info, MembershipPlan plan) {
-  final today = isoToday();
-  final month = today.substring(0, 7);
-  // Sessions held through a freeze replace the monthly count until the next
-  // billing day. Rolled-over sessions for this month still count on top
-  // and still expire with the month.
+  final today = isoTodayPacific();
   final enrollment = activeEnrollment(info, plan.id);
+  final period = plan.kind == PlanKind.membership
+      ? membershipPeriodFor(info, enrollment, today: today)
+      : null;
+  final month = period?.key ?? today.substring(0, 7);
+  // Sessions held through a freeze replace the period count until the next
+  // billing day. Rolled-over sessions for this period still count on top
+  // and still expire with it.
   if (plan.kind == PlanKind.membership && enrollment != null && enrollment.holdActiveOn(today)) {
     final held = enrollment.heldSessions ?? 0;
     return (held < 0 ? 0 : held) + rolloverSessionsFor(info, plan);
   }
   return sessionAllowance(
     plan: plan,
-    enrollment: activeEnrollment(info, plan.id),
+    enrollment: enrollment,
     month: month,
     legacyOverride: info.sessionCountOverride,
     legacyMonth: info.sessionCountOverrideMonth,
     legacyApplies: info.membershipPlanId == plan.id,
+    today: today,
+    periodStart: period?.start,
   );
 }
 
-/// Sessions carried into THIS month from last month's leftovers. Written by
-/// the month-end job for that month only, so an unused carry-over never
-/// compounds past the rollover limit.
+/// Sessions carried into THIS paid period from the previous period's
+/// leftovers. Written when the period opens, so an unused carry-over never
+/// compounds past the rollover limit. A legacy "YYYY-MM" stamp still counts
+/// through the period that overlaps that month.
 int rolloverSessionsFor(ClientInfo info, MembershipPlan plan) {
   if (plan.kind != PlanKind.membership) return 0;
-  final thisMonth = isoToday().substring(0, 7);
+  final today = isoTodayPacific();
   for (final e in info.plans) {
-    if (e.planId == plan.id && e.status == "active" && e.rolloverMonth == thisMonth) {
+    if (e.planId != plan.id || e.status != "active") continue;
+    final period = membershipPeriodFor(info, e, today: today);
+    if (periodStampApplies(e.rolloverMonth, periodKey: period.key, today: today, periodStart: period.start)) {
       return e.rolloverSessions;
     }
   }
   return 0;
+}
+
+/// Period key used when saving a membership override. Packages keep a null
+/// month so the override stays until it is cleared.
+String membershipOverrideStamp(ClientInfo info, MembershipPlan plan) {
+  if (plan.kind != PlanKind.membership) return isoTodayPacific().substring(0, 7);
+  return membershipPeriodFor(info, activeEnrollment(info, plan.id)).key;
 }
 
 const _months = [

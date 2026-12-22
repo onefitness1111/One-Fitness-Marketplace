@@ -2,6 +2,8 @@ import "../../data/models/booking.dart";
 import "../../data/models/client_info.dart";
 import "../../data/models/client_plan.dart";
 import "../../data/models/membership_plan.dart";
+import "date_utils.dart";
+import "membership_billing_period.dart";
 
 /// Session rollover and per-plan overrides.
 ///
@@ -63,10 +65,12 @@ int rolloverCap(MembershipPlan plan, ClientPlanEnrollment? enrollment) {
   return plan.rolloverMaxVisits < 0 ? 0 : plan.rolloverMaxVisits;
 }
 
-/// Base allowance for [month] ("YYYY-MM"): the plan count, or this client's
-/// override for this plan. Sessions already rolled into that month are not
-/// included — those expire with the month and must not be counted again
-/// when deciding what rolls into the next month.
+/// Base allowance for [month]: the plan count, or this client's override
+/// for this plan. [month] is the period key — a paid-period start
+/// ("YYYY-MM-DD") or, on older rows and tests, a calendar month ("YYYY-MM").
+/// Sessions already rolled into that period are not included — those expire
+/// with the period and must not be counted again when deciding what rolls
+/// into the next one.
 ///
 /// [legacyOverride] is the old client-wide column. It counts only when
 /// [legacyApplies] is true, which callers set for the plan currently in the
@@ -79,6 +83,8 @@ int baseSessionAllowance({
   int? legacyOverride,
   String? legacyMonth,
   bool legacyApplies = false,
+  String? today,
+  String? periodStart,
 }) {
   var base = plan.maxSessions ?? 0;
   if (base < 0) base = 0;
@@ -89,10 +95,17 @@ int baseSessionAllowance({
     overrideMonth = legacyMonth;
   }
   if (override != null) {
+    final day = today ?? (month.length >= 10 ? month : "$month-01");
     final stale = plan.kind == PlanKind.membership &&
         overrideMonth != null &&
         overrideMonth.isNotEmpty &&
-        overrideMonth != month;
+        !overrideStampApplies(
+          overrideMonth,
+          membership: true,
+          periodKey: month,
+          today: day,
+          periodStart: periodStart ?? (month.length >= 10 ? month : null),
+        );
     if (!stale) base = override < 0 ? 0 : override;
   }
   return base;
@@ -109,6 +122,8 @@ int sessionAllowance({
   int? legacyOverride,
   String? legacyMonth,
   bool legacyApplies = false,
+  String? today,
+  String? periodStart,
 }) {
   var base = baseSessionAllowance(
     plan: plan,
@@ -117,22 +132,37 @@ int sessionAllowance({
     legacyOverride: legacyOverride,
     legacyMonth: legacyMonth,
     legacyApplies: legacyApplies,
+    today: today,
+    periodStart: periodStart,
   );
-  if (plan.kind == PlanKind.membership && enrollment?.rolloverMonth == month) {
+  if (plan.kind == PlanKind.membership &&
+      periodStampApplies(
+        enrollment?.rolloverMonth,
+        periodKey: month,
+        today: today ?? (month.length >= 7 ? (month.length >= 10 ? month : "$month-01") : month),
+        periodStart: periodStart ?? (month.length >= 10 ? month : null),
+      )) {
     final extra = enrollment!.rolloverSessions;
     base += extra < 0 ? 0 : extra;
   }
   return base;
 }
 
-bool sessionOverrideIsSet(ClientInfo info, MembershipPlan plan, String month) {
+bool sessionOverrideIsSet(ClientInfo info, MembershipPlan plan, String month, {String? today, String? periodStart}) {
+  final day = today ?? isoTodayPacific();
   final enrollment = activeEnrollment(info, plan.id);
   final onPlan = enrollment?.maxSessionsOverride;
   if (onPlan != null) {
     final stale = plan.kind == PlanKind.membership &&
         enrollment!.maxSessionsOverrideMonth != null &&
         enrollment.maxSessionsOverrideMonth!.isNotEmpty &&
-        enrollment.maxSessionsOverrideMonth != month;
+        !overrideStampApplies(
+          enrollment.maxSessionsOverrideMonth,
+          membership: true,
+          periodKey: month,
+          today: day,
+          periodStart: periodStart,
+        );
     if (!stale) return true;
   }
   if (info.membershipPlanId == plan.id && info.sessionCountOverride != null) {
@@ -140,22 +170,40 @@ bool sessionOverrideIsSet(ClientInfo info, MembershipPlan plan, String month) {
     final stale = plan.kind == PlanKind.membership &&
         monthStamp != null &&
         monthStamp.isNotEmpty &&
-        monthStamp != month;
+        !overrideStampApplies(
+          monthStamp,
+          membership: true,
+          periodKey: month,
+          today: day,
+          periodStart: periodStart,
+        );
     if (!stale) return true;
   }
   return false;
 }
 
-/// Checked-in and no-show sessions on [planId] in [month]. A booking that
-/// was never attended does not use a session. Cancels do not either.
-int consumedSessions(List<Booking> bookings, String planId, String month) {
+/// Checked-in and no-show sessions on [planId] in [month] or [period].
+/// A booking that was never attended does not use a session. Cancels do
+/// not either. [month] may be "YYYY-MM" (legacy) or a period start.
+int consumedSessions(
+  List<Booking> bookings,
+  String planId,
+  String month, {
+  MembershipPeriod? period,
+}) {
   var n = 0;
   for (final b in bookings) {
     final id = b.planId;
     if (id == null || id != planId || id.startsWith("single:")) continue;
     if (b.status == "cancelled" || b.isPhysicalAssessment) continue;
     if (!_consumed.contains(b.attendanceStatus)) continue;
-    if (!b.date.startsWith(month)) continue;
+    if (period != null) {
+      if (!period.contains(b.date)) continue;
+    } else if (month.length >= 10) {
+      if (b.date.compareTo(month) < 0) continue;
+    } else if (!b.date.startsWith(month)) {
+      continue;
+    }
     n++;
   }
   return n;
@@ -200,6 +248,10 @@ bool monthTouchedByFreeze(String month, ClientPlanEnrollment? enrollment, Client
 /// One membership's rollover into [newMonth]. Null when this entry should
 /// be left alone (not a membership, not active yet, already rolled, or the
 /// plan had ended).
+///
+/// [newMonth] may be a calendar month ("YYYY-MM") for older callers and
+/// tests, or a paid-period start ("YYYY-MM-DD"). Period rollover counts
+/// unused sessions from [previousPeriod], not from the calendar month.
 ClientPlanEnrollment? rollMembershipMonth({
   required MembershipPlan plan,
   required ClientPlanEnrollment enrollment,
@@ -209,33 +261,77 @@ ClientPlanEnrollment? rollMembershipMonth({
   String? legacyMonth,
   bool legacyApplies = false,
   bool frozen = false,
+  MembershipPeriod? previousPeriod,
+  String? today,
 }) {
   if (plan.kind != PlanKind.membership) return null;
   if (enrollment.status != "active") return null;
   if (enrollment.rolloverMonth == newMonth) return null;
-  final prev = previousMonth(newMonth);
-  final start = enrollment.startDate.length >= 7 ? enrollment.startDate.substring(0, 7) : "";
-  if (start.isNotEmpty && start.compareTo(prev) > 0) return null;
+  final periodMode = newMonth.length >= 10;
+  final prev = periodMode ? (previousPeriod?.key ?? "") : previousMonth(newMonth);
+  final start = periodMode
+      ? enrollment.startDate
+      : (enrollment.startDate.length >= 7 ? enrollment.startDate.substring(0, 7) : "");
+  if (start.isNotEmpty && prev.isNotEmpty && start.compareTo(periodMode ? (previousPeriod?.end ?? prev) : prev) > 0) {
+    return null;
+  }
   final ends = enrollment.endsAt;
-  if (ends != null && ends.isNotEmpty && ends.compareTo("$newMonth-01") < 0) return null;
-  // A month frozen for any part, or covered by sessions held from a
+  final boundary = periodMode ? newMonth : "$newMonth-01";
+  if (ends != null && ends.isNotEmpty && ends.compareTo(boundary) < 0) return null;
+  // A period frozen for any part, or covered by sessions held from a
   // freeze, rolls nothing (see [monthTouchedByFreeze]).
   if (frozen) return enrollment.copyWith(rolloverSessions: 0, rolloverMonth: newMonth);
-  // Unused of this month's own allowance only. Sessions already rolled
-  // into [prev] expire with that month and are not carried again.
+  // Unused of this period's own allowance only. Sessions already rolled
+  // into the previous period expire with it and are not carried again.
   final allowance = baseSessionAllowance(
     plan: plan,
     enrollment: enrollment,
-    month: prev,
+    month: prev.isEmpty ? newMonth : prev,
     legacyOverride: legacyOverride,
     legacyMonth: legacyMonth,
     legacyApplies: legacyApplies,
+    today: today ?? (previousPeriod?.start),
+    periodStart: previousPeriod?.start,
   );
-  final used = consumedSessions(bookings, enrollment.planId, prev);
+  final used = consumedSessions(
+    bookings,
+    enrollment.planId,
+    prev.isEmpty ? newMonth : prev,
+    period: previousPeriod,
+  );
   final unused = allowance - used;
   final cap = rolloverCap(plan, enrollment);
   final rolled = unused < 0 ? 0 : (unused < cap ? unused : cap);
   return enrollment.copyWith(rolloverSessions: rolled, rolloverMonth: newMonth);
+}
+
+/// Roll unused sessions from the paid period that just closed into [period].
+ClientPlanEnrollment? rollMembershipPeriod({
+  required MembershipPlan plan,
+  required ClientPlanEnrollment enrollment,
+  required List<Booking> bookings,
+  required MembershipPeriod period,
+  MembershipPeriod? previousPeriod,
+  int? legacyOverride,
+  String? legacyMonth,
+  bool legacyApplies = false,
+  bool frozen = false,
+  int? anchorDay,
+}) {
+  final previous = previousPeriod ??
+      previousMembershipPeriod(period, anchorDay: anchorDay, startDate: enrollment.startDate);
+  return rollMembershipMonth(
+    plan: plan,
+    enrollment: enrollment,
+    bookings: bookings,
+    newMonth: period.key,
+    legacyOverride: legacyOverride,
+    legacyMonth: legacyMonth,
+    legacyApplies: legacyApplies,
+    frozen: frozen,
+    previousPeriod: previous,
+    today: previous.start,
+  );
 }
 
 /// Drop this plan's personal session count and rollover limit. Rolled

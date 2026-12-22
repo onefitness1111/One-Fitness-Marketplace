@@ -4,6 +4,7 @@ import "../../data/models/client_plan.dart";
 import "../../data/models/membership_plan.dart";
 import "../payments/cash_purchase.dart";
 import "date_utils.dart";
+import "membership_billing_period.dart";
 import "membership_rollover.dart";
 
 /// One purchase the client still holds. Two purchases of the same plan are
@@ -84,7 +85,7 @@ MembershipBoard membershipBoard(
   List<Booking> bookings,
 ) {
   final byId = {for (final plan in catalog) plan.id: plan};
-  final today = isoToday();
+  final today = isoTodayPacific();
   final open = <({ClientPlanEnrollment entry, MembershipPlan plan, String key, int index})>[];
   for (var i = 0; i < info.plans.length; i++) {
     final entry = info.plans[i];
@@ -196,6 +197,14 @@ Map<String, _Count> _assignBookings({
 
   for (final booking in relevant) {
     final group = byPlan[booking.planId]!;
+    if (group.first.plan.kind == PlanKind.membership) {
+      final inPeriod = group.any((row) {
+        if (row.entry.holdActiveOn(isoTodayPacific())) return row.entry.inHoldWindow(booking.date);
+        final period = membershipPeriodFor(info, row.entry);
+        return period.contains(booking.date) && !row.entry.inHoldWindow(booking.date);
+      });
+      if (!inPeriod) continue;
+    }
     final sticky = claimed[booking.id];
     final key = sticky ?? _pickKey(group, counts, primaryKey, booking.date);
     final count = counts[key];
@@ -243,11 +252,14 @@ String _pickKey(
 }
 
 int _allowance(ClientInfo info, MembershipPlan plan, ClientPlanEnrollment entry) {
-  final today = isoToday();
-  final month = today.substring(0, 7);
+  final today = isoTodayPacific();
+  final period = plan.kind == PlanKind.membership ? membershipPeriodFor(info, entry, today: today) : null;
+  final month = period?.key ?? today.substring(0, 7);
   if (plan.kind == PlanKind.membership && entry.holdActiveOn(today)) {
     final held = entry.heldSessions ?? 0;
-    final rolled = entry.rolloverMonth == month ? (entry.rolloverSessions < 0 ? 0 : entry.rolloverSessions) : 0;
+    final rolled = periodStampApplies(entry.rolloverMonth, periodKey: month, today: today, periodStart: period?.start)
+        ? (entry.rolloverSessions < 0 ? 0 : entry.rolloverSessions)
+        : 0;
     return (held < 0 ? 0 : held) + rolled;
   }
   final onlyOne = info.plans.where((other) => other.planId == plan.id && other.status == "active").length <= 1;
@@ -258,6 +270,8 @@ int _allowance(ClientInfo info, MembershipPlan plan, ClientPlanEnrollment entry)
     legacyOverride: info.sessionCountOverride,
     legacyMonth: info.sessionCountOverrideMonth,
     legacyApplies: onlyOne && info.membershipPlanId == plan.id,
+    today: today,
+    periodStart: period?.start,
   );
 }
 

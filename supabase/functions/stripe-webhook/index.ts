@@ -53,6 +53,13 @@ import { onStaffFeeBankEvent } from "../_shared/staffFeeCharge.ts";
 import { isBalancePayment } from "../_shared/balancePayment.mjs";
 import { creditBalancePayment, failBalanceCollection } from "../_shared/balanceCollection.ts";
 import { applyRenewalCredit, releaseRenewalCredit } from "../_shared/renewalCredit.ts";
+import {
+  applyPaidPeriodToPlans,
+  periodFromInvoice,
+  resolveMembershipPeriod,
+} from "../_shared/membershipBillingPeriod.mjs";
+import { applyPeriodRollover } from "../_shared/membershipRollover.mjs";
+import { monthTouchedByFreeze } from "../_shared/membershipFreeze.mjs";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -117,57 +124,98 @@ async function clawbackReferral(referredClientId: string, reasonSuffix: string) 
   console.log(`stripe-webhook: referral clawback — voided ${remaining} pts from ${referralRow.client_id}`);
 }
 
-/// Roll-over (Plans → Advanced → "roll over unused sessions"): when a
-/// membership renews, sessions the client didn't use last month carry into
-/// the new month, up to the plan's roll-over limit. Written onto that plan's
-/// enrollment and stamped with the month it belongs to, so it's spent at the
-/// end of that month rather than stacking up.
+function dayBeforeIso(isoDay: string): string {
+  const [y, m, d] = isoDay.split("-").map(Number);
+  const prev = new Date(Date.UTC(y, m - 1, d - 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}-${String(prev.getUTCDate()).padStart(2, "0")}`;
+}
+
+/// Open the paid billing period for this subscription and carry unused
+/// sessions from the period that just closed. The same invoice is a no-op.
 // deno-lint-ignore no-explicit-any
-async function applyRollover(admin: any, clientRow: any, subscriptionId: string): Promise<void> {
+async function applyPaidRenewal(admin: any, clientRow: any, subscriptionId: string, invoice: Stripe.Invoice): Promise<void> {
+  const period = periodFromInvoice(invoice);
+  if (!period) {
+    console.error(`stripe-webhook: invoice ${invoice.id} has no billing period`);
+    return;
+  }
+  const before = Array.isArray(clientRow.plans) ? clientRow.plans : [];
+  const prior = before.find((e: any) => e?.subscriptionId === subscriptionId && e?.status === "active")
+    ?? before.find((e: any) => e?.planId === clientRow.membership_plan_id && e?.status === "active");
+  const closed = prior
+    ? resolveMembershipPeriod({
+      today: dayBeforeIso(period.start),
+      enrollment: prior,
+      anchorDay: clientRow.billing_anchor_day ?? null,
+    })
+    : null;
+
+  const applied = applyPaidPeriodToPlans(before, {
+    subscriptionId,
+    slotPlanId: clientRow.membership_plan_id,
+    periodStart: period.start,
+    periodEnd: period.end,
+    invoiceId: invoice.id,
+    frozen: clientRow.membership_paused === true,
+    paid: invoice.status === "paid" || invoice.paid === true,
+    voided: invoice.status === "void",
+    invoiceStatus: invoice.status,
+  });
+  let plans = applied.plans;
+  if (applied.reason === "renewal-not-eligible") {
+    console.log(`stripe-webhook: not opening a period for ${invoice.id} (${applied.reason})`);
+    return;
+  }
+  if (applied.changed) {
+    const { error } = await admin.from("clients").update({ plans }).eq("profile_id", clientRow.profile_id);
+    if (error) throw error;
+    console.log(`stripe-webhook: opened billing period ${period.start}–${period.end} for ${clientRow.profile_id} (${subscriptionId})`);
+  }
+
   try {
-    const enrollments: any[] = Array.isArray(clientRow.plans) ? clientRow.plans : [];
-    // The plan this subscription renews: the primary slot's, or the
-    // additional membership carrying this subscription id.
-    const entry = enrollments.find((e) => e?.subscriptionId === subscriptionId && e?.status === "active")
-      ?? enrollments.find((e) => e?.planId === clientRow.membership_plan_id && e?.status === "active");
-    if (!entry?.planId) return;
-
-    const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", entry.planId).maybeSingle();
-    const plan = planRow?.data;
+    if (!prior?.planId || !closed) return;
+    const { data: planRow } = await admin.from("membership_plans").select("data").eq("id", prior.planId).maybeSingle();
+    const plan = planRow?.data ? { id: prior.planId, ...planRow.data } : null;
     if (!plan || plan.kind !== "membership") return;
-    if (plan.rollover?.enabled !== true) return;
-    const maxVisits = Number(plan.rollover?.maxVisits) || 0;
-    const allowance = Number(plan.maxSessions) || 0;
-    if (maxVisits <= 0 || allowance <= 0) return;
-
-    // Last month's usage on this plan. Sessions the gym gave back (early
-    // cancel, coach-cancelled) never counted as used, same as in the app.
-    const now = new Date();
-    const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-    const prevMonth = prev.toISOString().slice(0, 7);
     const { data: used } = await admin.from("bookings")
-      .select("id, session_type, plan_id, attendance_status, is_physical_assessment, date")
+      .select("id, plan_id, attendance_status, is_physical_assessment, date, cancelled_at")
       .eq("client_id", clientRow.profile_id)
-      .gte("date", `${prevMonth}-01`)
-      .lte("date", `${prevMonth}-31`);
-    const givenBack = ["early-cancel", "coach-cancelled"];
-    const usedCount = (used ?? []).filter((b: any) =>
-      !b.is_physical_assessment &&
-      !givenBack.includes(b.attendance_status) &&
-      (b.plan_id ? b.plan_id === entry.planId : (plan.allowedTypes ?? []).includes(b.session_type))
-    ).length;
-
-    const remaining = Math.max(0, allowance - usedCount);
-    const carried = Math.min(remaining, maxVisits);
-    const thisMonth = now.toISOString().slice(0, 7);
-    const next = enrollments.map((e) =>
-      e === entry ? { ...e, rolloverSessions: carried, rolloverMonth: thisMonth } : e,
+      .gte("date", closed.start)
+      .lt("date", period.start);
+    const frozenPeriod = monthTouchedByFreeze(closed.start.slice(0, 7), prior, clientRow)
+      || monthTouchedByFreeze(dayBeforeIso(period.start).slice(0, 7), prior, clientRow);
+    const current = (plans as any[]).find((e) => e?.subscriptionId === subscriptionId && e?.status === "active")
+      ?? (plans as any[]).find((e) => e?.planId === prior.planId && e?.status === "active");
+    if (!current) return;
+    const rolled = applyPeriodRollover(
+      plan,
+      current,
+      used ?? [],
+      { start: period.start, end: period.end, key: period.start, openEnded: false, source: "stripe" },
+      clientRow.membership_plan_id === prior.planId
+        ? {
+          applies: clientRow.session_count_override != null,
+          value: clientRow.session_count_override,
+          month: clientRow.session_count_override_month,
+        }
+        : null,
+      frozenPeriod,
+      clientRow.billing_anchor_day ?? null,
+      closed,
     );
+    if (!rolled.changed) return;
+    const next = (plans as any[]).map((e) => e === current
+      ? {
+        ...rolled.enrollment,
+        billingPeriodStart: period.start,
+        billingPeriodEnd: period.end,
+        ...(invoice.id ? { billingPeriodInvoiceId: invoice.id } : {}),
+      }
+      : e);
     const { error } = await admin.from("clients").update({ plans: next }).eq("profile_id", clientRow.profile_id);
     if (error) throw error;
-    console.log(`stripe-webhook: rolled over ${carried} session(s) on ${entry.planId} for ${clientRow.profile_id}`);
+    console.log(`stripe-webhook: rolled over ${rolled.enrollment.rolloverSessions} session(s) on ${prior.planId} for ${clientRow.profile_id}`);
   } catch (e) {
-    // A roll-over that fails must never fail the renewal itself.
     console.error("stripe-webhook: rollover failed:", e instanceof Error ? e.message : String(e));
   }
 }
@@ -1135,10 +1183,19 @@ serve(async (req) => {
         // "subscription_create", handled separately by checkout.session.
         // completed) or a plan-change proration. Independent of the
         // outstanding-balance branch above — fires on every normal renewal.
+        if (invoice.billing_reason === "subscription_cycle" || invoice.billing_reason === "subscription_create") {
+          const renewingClient = await clientBySubscription(
+            admin,
+            subscriptionId,
+            "profile_id, membership_plan_id, plans, billing_anchor_day, membership_paused, membership_paused_at, membership_freeze_ends_at, session_count_override, session_count_override_month",
+          );
+          if (renewingClient?.profile_id) {
+            await applyPaidRenewal(admin, renewingClient, subscriptionId, invoice);
+          }
+        }
         if (invoice.billing_reason === "subscription_cycle") {
           const renewingClient = await clientBySubscription(admin, subscriptionId, "profile_id, membership_plan_id, plans");
           if (renewingClient?.profile_id) {
-            await applyRollover(admin, renewingClient, subscriptionId);
             let renewalCents = customPriceFields(subscriptionMetadataFromInvoice(invoice)).priceCents ?? null;
             if (renewalCents == null) {
               try {

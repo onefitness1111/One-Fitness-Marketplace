@@ -1,15 +1,24 @@
-// Per-plan session overrides and month-end membership rollover.
+// Per-plan session overrides and membership rollover.
 //
-// Same rules as lib/core/utils/membership_rollover.dart. The month-end job,
+// Same rules as lib/core/utils/membership_rollover.dart. The rollover job,
 // "apply to everyone", and enroll-free-plan all go through here so a second
 // run cannot stack rollover and a new plan cannot inherit another plan's
-// override.
+// override. Membership counting uses the paid billing period, not the
+// calendar month.
 //
 // stripe-webhook is not in this repo. When it grants a plan it must insert a
 // fresh enrollment (see freshEnrollment) and must not copy maxSessionsOverride
 // or rolloverMaxOverride from any other plan. The database trigger
 // preserve_session_override_on_plan_change keeps a legacy client-level
 // override on the plan that was in the slot when the slot changes.
+
+import {
+  overrideStampApplies,
+  periodContains,
+  periodStampApplies,
+  previousMembershipPeriod,
+  resolveMembershipPeriod,
+} from "./membershipBillingPeriod.mjs";
 
 export function previousMonth(yyyyMm) {
   const [y, m] = String(yyyyMm).split("-").map(Number);
@@ -75,7 +84,7 @@ export function rolloverCap(plan, enrollment) {
 /// legacy.applies is true only for the plan that currently occupies the
 /// client's membership slot, and only as a fallback when that plan entry
 /// has no maxSessionsOverride of its own.
-export function baseSessionAllowance(plan, enrollment, month, legacy) {
+export function baseSessionAllowance(plan, enrollment, month, legacy, clock = null) {
   let base = planMaxSessions(plan);
   let override = num(enrollment?.maxSessionsOverride);
   let overrideMonth = enrollment?.maxSessionsOverrideMonth || null;
@@ -84,7 +93,13 @@ export function baseSessionAllowance(plan, enrollment, month, legacy) {
     overrideMonth = legacy.month || null;
   }
   if (override != null) {
-    const stale = planKind(plan) === "membership" && !!overrideMonth && overrideMonth !== month;
+    const today = clock?.today || (String(month).length >= 10 ? month : `${month}-01`);
+    const stale = planKind(plan) === "membership" && !!overrideMonth && !overrideStampApplies(overrideMonth, {
+      membership: true,
+      periodKey: month,
+      today,
+      periodStart: clock?.periodStart || (String(month).length >= 10 ? month : null),
+    });
     if (!stale) base = Math.max(0, override);
   }
   return base;
@@ -93,9 +108,14 @@ export function baseSessionAllowance(plan, enrollment, month, legacy) {
 /// Allowance for one month: baseSessionAllowance plus sessions already
 /// rolled into that month. Use this to show what the client can use now.
 /// Month-end rollover uses baseSessionAllowance.
-export function sessionAllowance(plan, enrollment, month, legacy) {
-  let base = baseSessionAllowance(plan, enrollment, month, legacy);
-  if (planKind(plan) === "membership" && enrollment?.rolloverMonth === month) {
+export function sessionAllowance(plan, enrollment, month, legacy, clock = null) {
+  let base = baseSessionAllowance(plan, enrollment, month, legacy, clock);
+  const today = clock?.today || (String(month).length >= 10 ? month : `${month}-01`);
+  if (planKind(plan) === "membership" && periodStampApplies(enrollment?.rolloverMonth, {
+    periodKey: month,
+    today,
+    periodStart: clock?.periodStart || (String(month).length >= 10 ? month : null),
+  })) {
     base += Math.max(0, num(enrollment.rolloverSessions) ?? 0);
   }
   return base;
@@ -103,7 +123,7 @@ export function sessionAllowance(plan, enrollment, month, legacy) {
 
 const CONSUMED = new Set(["checked-in", "no-show"]);
 
-export function consumedSessions(bookings, planId, month) {
+export function consumedSessions(bookings, planId, month, period = null) {
   let n = 0;
   for (const b of bookings || []) {
     const id = b.planId ?? b.plan_id;
@@ -113,7 +133,14 @@ export function consumedSessions(bookings, planId, month) {
     if (b.isPhysicalAssessment || b.is_physical_assessment) continue;
     const attendance = b.attendanceStatus ?? b.attendance_status ?? b.attendance;
     if (!CONSUMED.has(attendance)) continue;
-    if (!String(b.date || "").startsWith(month)) continue;
+    const date = String(b.date || "");
+    if (period) {
+      if (!periodContains(period, date)) continue;
+    } else if (String(month).length >= 10) {
+      if (date < month) continue;
+    } else if (!date.startsWith(month)) {
+      continue;
+    }
     n += 1;
   }
   return n;
@@ -123,31 +150,46 @@ export function consumedSessions(bookings, planId, month) {
 /// sessions held from a freeze (see membershipFreeze.mjs
 /// monthTouchedByFreeze). Nothing rolls from such a month, but the entry is
 /// still stamped so a second run does not roll it either (L6).
-export function applyMonthEndEnrollment(plan, enrollment, bookings, newMonth, legacy, frozen = false) {
+export function applyMonthEndEnrollment(plan, enrollment, bookings, newMonth, legacy, frozen = false, previousPeriod = null) {
   if (!enrollment || planKind(plan) !== "membership") return { enrollment, changed: false };
   if (enrollment.status !== "active") return { enrollment, changed: false };
   if (enrollment.rolloverMonth === newMonth) return { enrollment, changed: false };
-  const prev = previousMonth(newMonth);
-  const start = String(enrollment.startDate || "").slice(0, 7);
-  if (start && start > prev) return { enrollment, changed: false };
+  const periodMode = String(newMonth).length >= 10;
+  const prev = periodMode ? (previousPeriod?.key || "") : previousMonth(newMonth);
+  const start = periodMode ? String(enrollment.startDate || "") : String(enrollment.startDate || "").slice(0, 7);
+  const startLimit = periodMode ? (previousPeriod?.end || prev) : prev;
+  if (start && startLimit && start > startLimit) return { enrollment, changed: false };
   const ends = enrollment.endsAt ? String(enrollment.endsAt).slice(0, 10) : "";
-  if (ends && ends < `${newMonth}-01`) return { enrollment, changed: false };
+  const boundary = periodMode ? newMonth : `${newMonth}-01`;
+  if (ends && ends < boundary) return { enrollment, changed: false };
   if (frozen) {
     return {
       enrollment: { ...enrollment, rolloverSessions: 0, rolloverMonth: newMonth },
       changed: true,
     };
   }
-  // Unused of this month's own allowance only. Sessions already rolled
-  // into prev expire with that month and are not carried again.
-  const allowance = baseSessionAllowance(plan, enrollment, prev, legacy);
-  const used = consumedSessions(bookings, enrollment.planId || plan.id, prev);
+  // Unused of this period's own allowance only. Sessions already rolled
+  // into prev expire with that period and are not carried again.
+  const clock = previousPeriod ? { today: previousPeriod.start, periodStart: previousPeriod.start } : null;
+  const allowance = baseSessionAllowance(plan, enrollment, prev || newMonth, legacy, clock);
+  const used = consumedSessions(bookings, enrollment.planId || plan.id, prev || newMonth, previousPeriod);
   const unused = Math.max(0, allowance - used);
   const rolled = Math.min(unused, rolloverCap(plan, enrollment));
   return {
     enrollment: { ...enrollment, rolloverSessions: rolled, rolloverMonth: newMonth },
     changed: true,
   };
+}
+
+/// Roll unused sessions from the paid period that just closed.
+export function applyPeriodRollover(plan, enrollment, bookings, period, legacy, frozen = false, anchorDay = null, previousPeriod = null) {
+  const previous = previousPeriod || previousMembershipPeriod(period, { anchorDay, startDate: enrollment?.startDate });
+  return applyMonthEndEnrollment(plan, enrollment, bookings, period.key, legacy, frozen, previous);
+}
+
+export function periodClock(enrollment, today, anchorDay) {
+  const period = resolveMembershipPeriod({ today, enrollment, anchorDay });
+  return { today, periodStart: period.start, periodKey: period.key, period };
 }
 
 export function applyMonthEndPlans(plans, planById, bookings, newMonth, legacyFor, frozenFor) {

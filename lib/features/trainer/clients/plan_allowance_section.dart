@@ -86,7 +86,7 @@ class _PlanAllowanceCardState extends State<_PlanAllowanceCard> {
 
   int get _used => sessionsUsedThisPeriod(widget.info, widget.plan, widget.bookings);
 
-  String get _month => isoToday().substring(0, 7);
+  String get _month => membershipOverrideStamp(widget.info, widget.plan);
 
   int get _rolled => rolloverSessionsFor(widget.info, widget.plan);
 
@@ -136,7 +136,7 @@ class _PlanAllowanceCardState extends State<_PlanAllowanceCard> {
       final nextPlans = withPlanAllowance(
         widget.info.plans,
         planId: widget.plan.id,
-        today: isoToday(),
+        today: isoTodayPacific(),
         touchSessions: true,
         clearSessions: clearSessions,
         maxSessionsOverride: base,
