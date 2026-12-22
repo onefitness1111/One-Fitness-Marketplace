@@ -25,6 +25,7 @@ import "../utils/sms_delivery.dart";
 import "../../data/models/activity_entry.dart";
 import "../../data/models/availability_block.dart";
 import "../../data/models/live_session.dart";
+import "../../data/models/invoice_details.dart";
 import "../../data/models/saved_payment_method.dart";
 import "../../data/models/blocked_time.dart";
 import "../../data/models/billing_anchor_history_entry.dart";
@@ -7475,6 +7476,31 @@ class SupabaseService {
     final data = res.data;
     if (data is Map && data["error"] != null) throw Exception(data["error"]);
     return (data as Map).cast<String, dynamic>();
+  }
+
+  /// Owner/admin invoice details for a failed Stripe invoice. The server
+  /// re-reads Stripe; this call does not charge anyone.
+  static Future<InvoiceDetails> loadInvoiceDetails({required String clientId, String? invoiceId}) async {
+    final data = await _invokeFunction("retry-invoice-payment", {
+      "action": "details",
+      "clientId": clientId,
+      if (invoiceId != null && invoiceId.isNotEmpty) "invoiceId": invoiceId,
+    });
+    if (data["error"] != null) throw Exception(data["error"]);
+    return InvoiceDetails.fromJson(data);
+  }
+
+  /// Pays the existing open Stripe invoice. Never creates a new charge.
+  static Future<InvoiceRetryResult> retryInvoicePayment({required String clientId, String? invoiceId}) async {
+    final data = await _invokeFunction("retry-invoice-payment", {
+      "action": "retry",
+      "clientId": clientId,
+      if (invoiceId != null && invoiceId.isNotEmpty) "invoiceId": invoiceId,
+    });
+    if (data["ok"] != true && data["outcome"] == null) {
+      throw Exception(data["error"] ?? "The payment retry could not be completed.");
+    }
+    return InvoiceRetryResult.fromJson(data);
   }
 
   /// Cards / bank accounts saved on the client's Stripe Customer — saved
