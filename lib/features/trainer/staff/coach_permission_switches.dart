@@ -3,6 +3,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/widgets/elastic_switch.dart";
 import "../../../data/providers/coach_permissions_provider.dart";
 import "../../../data/providers/trainer_providers.dart";
 
@@ -94,7 +95,7 @@ class CoachPermissionSwitches extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  Switch(
+                  ElasticSwitch(
                     key: Key("perm-switch-$coachId-${p.column}"),
                     value: perms.allows(p),
                     activeThumbColor: AppColors.gold,

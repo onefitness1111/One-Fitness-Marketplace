@@ -77,15 +77,10 @@ class _HabitsTabState extends ConsumerState<HabitsTab> {
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: AppColors.card, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(8)),
-            child: Row(
-              children: [
-                HabitDateTabButton(label: "Today", selected: _dateTab == isoToday(), onTap: () => setState(() => _dateTab = isoToday())),
-                HabitDateTabButton(label: "Yesterday", selected: _dateTab == yesterdayIso(), onTap: () => setState(() => _dateTab = yesterdayIso())),
-              ],
-            ),
+          SegmentedToggle(
+            labels: const ["Today", "Yesterday"],
+            index: _dateTab == isoToday() ? 0 : 1,
+            onChanged: (i) => setState(() => _dateTab = i == 0 ? isoToday() : yesterdayIso()),
           ),
           const SizedBox(height: 16),
           SectionLabel("Habits — ${niceHabitDate(_dateTab)}"),

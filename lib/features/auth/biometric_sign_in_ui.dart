@@ -307,7 +307,7 @@ class _BiometricSignInSettingState extends ConsumerState<BiometricSignInSetting>
                   ],
                 ),
               ),
-              Switch(
+              ElasticSwitch(
                 value: _enabled,
                 onChanged: _busy ? null : _toggle,
                 activeThumbColor: AppColors.gold,

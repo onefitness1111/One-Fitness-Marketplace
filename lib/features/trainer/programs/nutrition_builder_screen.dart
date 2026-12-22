@@ -537,15 +537,12 @@ class _NutritionBuilderScreenState extends ConsumerState<NutritionBuilderScreen>
           }),
 
           const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(3),
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.line)),
-            child: Row(
-              children: [
-                Expanded(child: _DayTypeTab(label: "Training Day", selected: _budgetDayType == "training", onTap: () => setState(() => _budgetDayType = "training"))),
-                Expanded(child: _DayTypeTab(label: "Rest Day", selected: _budgetDayType == "rest", onTap: () => setState(() => _budgetDayType = "rest"))),
-              ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SegmentedToggle(
+              labels: const ["Training Day", "Rest Day"],
+              index: _budgetDayType == "training" ? 0 : 1,
+              onChanged: (i) => setState(() => _budgetDayType = i == 0 ? "training" : "rest"),
             ),
           ),
           CalorieBudgetPanel(
@@ -745,27 +742,6 @@ Future<String?> _promptName(BuildContext context, {String? initial}) {
       ],
     ),
   );
-}
-
-class _DayTypeTab extends StatelessWidget {
-  const _DayTypeTab({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TapHighlight(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: selected ? AppColors.gold : Colors.transparent, borderRadius: BorderRadius.circular(6)),
-        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.onGold : AppColors.mute)),
-      ),
-    );
-  }
 }
 
 class _TargetsCard extends StatelessWidget {

@@ -308,11 +308,7 @@ class _ToggleRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Icon(
-              value ? LucideIcons.toggleRight : LucideIcons.toggleLeft,
-              size: 28,
-              color: value ? AppColors.gold : AppColors.mute,
-            ),
+            ElasticToggleSwitch(value: value, onChanged: onChanged),
           ],
         ),
       ),

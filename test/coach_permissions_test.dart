@@ -15,6 +15,7 @@ import "package:onefitness/data/providers/trainer_providers.dart";
 import "package:onefitness/features/trainer/reports/reports_hub_screen.dart";
 import "package:onefitness/features/trainer/schedule/balance_booking_warning.dart";
 import "package:onefitness/features/trainer/staff/coaches_overview_screen.dart";
+import "package:onefitness/core/widgets/elastic_switch.dart";
 import "package:onefitness/features/trainer/staff/coach_permission_switches.dart";
 
 String _code(String path) =>
@@ -153,25 +154,25 @@ void main() {
         expect(find.byKey(Key("perm-switch-$mine-${p.column}")), findsOneWidget, reason: p.column);
         expect(find.text(p.label), findsOneWidget, reason: p.column);
       }
-      expect(find.byType(Switch), findsNWidgets(6));
+      expect(find.byType(ElasticSwitch), findsNWidgets(6));
       expect(find.textContaining("always on for every coach"), findsOneWidget);
     });
 
     testWidgets("a coach sees nothing", (tester) async {
       await pump(tester, signedInAs: "coach-someone");
-      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(ElasticSwitch), findsNothing);
       expect(find.text("What Marcus can do"), findsNothing);
     });
 
     testWidgets("nobody signed in sees nothing", (tester) async {
       await pump(tester, signedInAs: null);
-      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(ElasticSwitch), findsNothing);
     });
 
     testWidgets("a new coach shows every switch off; the owner turns one on and it saves", (tester) async {
       final saved = <String>[];
       final c = await pump(tester, signedInAs: "owner", save: (id, p, v) async => saved.add("$id:${p.column}:$v"));
-      for (final sw in tester.widgetList<Switch>(find.byType(Switch))) {
+      for (final sw in tester.widgetList<ElasticSwitch>(find.byType(ElasticSwitch))) {
         expect(sw.value, isFalse);
       }
       await tester.tap(find.byKey(const Key("perm-switch-$mine-send_texts")));
@@ -198,7 +199,7 @@ void main() {
         child: MaterialApp(home: Scaffold(body: SingleChildScrollView(child: CoachPermissionSwitches(coachId: mine, coachName: "Marcus")))),
       ));
       await tester.pumpAndSettle();
-      for (final sw in tester.widgetList<Switch>(find.byType(Switch))) {
+      for (final sw in tester.widgetList<ElasticSwitch>(find.byType(ElasticSwitch))) {
         expect(sw.onChanged, isNull);
       }
     });
@@ -418,7 +419,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.byKey(Key("perm-section-${first.id}")), 200, scrollable: find.byType(Scrollable).first);
       expect(find.byKey(Key("perm-section-${first.id}")), findsOneWidget);
-      expect(find.byType(Switch), findsNWidgets(6));
+      expect(find.byType(ElasticSwitch), findsNWidgets(6));
     });
   });
 

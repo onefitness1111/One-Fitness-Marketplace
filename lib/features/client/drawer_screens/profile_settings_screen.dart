@@ -558,7 +558,7 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
                     ],
                   ),
                 ),
-                Switch(
+                ElasticSwitch(
                   value: info.pushOptIn,
                   onChanged: _saving ? null : _togglePush,
                   activeThumbColor: AppColors.gold,
@@ -595,7 +595,7 @@ class _NotificationPreferencesSectionState extends ConsumerState<_NotificationPr
                       child: Text("Text messages (SMS)",
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                     ),
-                    Switch(
+                    ElasticSwitch(
                       value: info.smsOptIn,
                       onChanged: _saving ? null : _toggle,
                       activeThumbColor: AppColors.gold,

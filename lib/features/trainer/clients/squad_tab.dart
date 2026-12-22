@@ -166,37 +166,29 @@ class _SquadTabState extends ConsumerState<SquadTab> {
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: AppColors.card, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
-            child: Row(
-              children: [
+          Builder(
+            builder: (context) {
+              final tabs = [
                 ("members", "Members"),
                 if (squad.billingShared) ("membership", "Membership"),
                 ("chat", "Chat"),
                 ("activity", "Activity"),
-              ]
-                  .map((t) => Expanded(
-                        child: TapHighlight(
-                          onTap: () => setState(() {
-                            if (_sub == t.$1) return;
-                            _subHistory.add(_sub);
-                            _sub = t.$1;
-                          }),
-                          borderRadius: BorderRadius.circular(7),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: _sub == t.$1 ? AppColors.gold : Colors.transparent,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Text(t.$2, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _sub == t.$1 ? AppColors.onGold : AppColors.mute)),
-                          ),
-                        ),
-                      ))
-                  .toList(),
-            ),
+              ];
+              final index = tabs.indexWhere((t) => t.$1 == _sub);
+              return SegmentedToggle(
+                labels: [for (final t in tabs) t.$2],
+                index: index < 0 ? 0 : index,
+                fontSize: 11,
+                trackRadius: 10,
+                pillRadius: 7,
+                verticalPadding: 8,
+                onChanged: (i) => setState(() {
+                  if (_sub == tabs[i].$1) return;
+                  _subHistory.add(_sub);
+                  _sub = tabs[i].$1;
+                }),
+              );
+            },
           ),
           const SizedBox(height: 16),
           if (_sub == "members") ...[

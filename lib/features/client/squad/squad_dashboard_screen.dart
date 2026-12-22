@@ -399,49 +399,21 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              border: Border.all(color: AppColors.line),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: tabs
-                  .map(
-                    (t) => Expanded(
-                      child: TapHighlight(
-                        onTap: () => setState(() {
-                          if (_sub == t.$1) return;
-                          _subHistory.add(_sub);
-                          _sub = t.$1;
-                        }),
-                        borderRadius: BorderRadius.circular(7),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: _sub == t.$1
-                                ? AppColors.gold
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: Text(
-                            t.$2,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: _sub == t.$1
-                                  ? AppColors.onGold
-                                  : AppColors.mute,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
+          SegmentedToggle(
+            labels: [for (final t in tabs) t.$2],
+            index: () {
+              final i = tabs.indexWhere((t) => t.$1 == _sub);
+              return i < 0 ? 0 : i;
+            }(),
+            fontSize: 11,
+            trackRadius: 10,
+            pillRadius: 7,
+            verticalPadding: 8,
+            onChanged: (i) => setState(() {
+              if (_sub == tabs[i].$1) return;
+              _subHistory.add(_sub);
+              _sub = tabs[i].$1;
+            }),
           ),
             ],
           ),
@@ -769,13 +741,9 @@ class _MembersTab extends ConsumerWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => _toggleBillingShared(context, ref, squad),
-                  icon: Icon(
-                    squad.billingShared ? LucideIcons.toggleRight : LucideIcons.toggleLeft,
-                    size: 28,
-                    color: squad.billingShared ? AppColors.gold : AppColors.mute,
-                  ),
+                ElasticToggleSwitch(
+                  value: squad.billingShared,
+                  onChanged: (_) => _toggleBillingShared(context, ref, squad),
                 ),
               ],
             ),
@@ -947,8 +915,9 @@ class _PaymentsTab extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    IconButton(
-                      onPressed: () async {
+                    ElasticToggleSwitch(
+                      value: enabled,
+                      onChanged: (_) async {
                         final ok = await mutateSquad(ref, squad, (s) {
                           final updated = s.copyWith(
                             memberMeta: {
@@ -965,13 +934,6 @@ class _PaymentsTab extends ConsumerWidget {
                         });
                         if (!ok && context.mounted) _showMutateError(context);
                       },
-                      icon: Icon(
-                        enabled
-                            ? LucideIcons.toggleRight
-                            : LucideIcons.toggleLeft,
-                        size: 28,
-                        color: enabled ? AppColors.gold : AppColors.mute,
-                      ),
                     ),
                   ],
                 ),

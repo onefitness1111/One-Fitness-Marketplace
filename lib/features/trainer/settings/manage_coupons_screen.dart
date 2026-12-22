@@ -325,7 +325,10 @@ class _CouponEditFormState extends State<_CouponEditForm> {
               child: Row(
                 children: [
                   const Expanded(child: Text("Active", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                  Icon(!_archived ? LucideIcons.toggleRight : LucideIcons.toggleLeft, size: 30, color: !_archived ? AppColors.gold : AppColors.mute),
+                  ElasticToggleSwitch(
+                    value: !_archived,
+                    onChanged: (v) => setState(() => _archived = !v),
+                  ),
                 ],
               ),
             ),
@@ -494,7 +497,15 @@ class _PackageRenewalOfferState extends ConsumerState<_PackageRenewalOffer> {
             child: Row(
               children: [
                 const Expanded(child: Text("Discount on package renewal", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                Icon(_enabled ? LucideIcons.toggleRight : LucideIcons.toggleLeft, size: 30, color: _enabled ? AppColors.gold : AppColors.mute),
+                ElasticToggleSwitch(
+                  value: _enabled,
+                  onChanged: (v) => setState(() {
+                    _enabled = v;
+                    _dirty = true;
+                    _saved = false;
+                    _error = null;
+                  }),
+                ),
               ],
             ),
           ),

@@ -77,14 +77,7 @@ void main() {
       ),
     );
     expect(selected.style?.color, Colors.black);
-    final fill = tester
-        .widgetList<Container>(
-          find.descendant(
-            of: find.byKey(const Key("nutrition-segment-log")),
-            matching: find.byType(Container),
-          ),
-        )
-        .firstWhere((c) => c.decoration is BoxDecoration);
+    final fill = tester.widget<DecoratedBox>(find.byKey(const Key("segment-pill")));
     expect((fill.decoration as BoxDecoration).color, const Color(0xFFD9D9D9));
 
     await tester.ensureVisible(

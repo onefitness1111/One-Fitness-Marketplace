@@ -1666,11 +1666,7 @@ class _ToggleRow extends StatelessWidget {
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
-          Icon(
-            value ? LucideIcons.toggleRight : LucideIcons.toggleLeft,
-            size: 30,
-            color: value ? AppColors.gold : AppColors.mute,
-          ),
+          ElasticToggleSwitch(value: value, onChanged: onChange),
         ],
       ),
     );

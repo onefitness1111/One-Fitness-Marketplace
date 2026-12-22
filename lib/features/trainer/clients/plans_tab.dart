@@ -122,30 +122,16 @@ class _PlansTabState extends ConsumerState<PlansTab> {
 
   Widget _planTabs() {
     const tabs = [("training", "Training"), ("nutrition", "Nutrition"), ("programs", "Programs"), ("food", "Food log")];
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: AppColors.card, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
-      child: Row(
-        children: [
-          for (final t in tabs)
-            Expanded(
-              child: TapHighlight(
-                onTap: () => widget.onSubChanged(t.$1),
-                borderRadius: BorderRadius.circular(7),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: _sub == t.$1 ? AppColors.txt : Colors.transparent, borderRadius: BorderRadius.circular(7)),
-                  child: Text(
-                    t.$2,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _sub == t.$1 ? AppColors.bg : AppColors.mute),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+    return SegmentedToggle(
+      labels: [for (final t in tabs) t.$2],
+      index: tabs.indexWhere((t) => t.$1 == _sub).clamp(0, tabs.length - 1),
+      onChanged: (i) => widget.onSubChanged(tabs[i].$1),
+      fontSize: 11,
+      trackRadius: 10,
+      pillRadius: 7,
+      verticalPadding: 8,
+      pillColor: AppColors.txt,
+      activeLabelColor: AppColors.bg,
     );
   }
 
@@ -960,29 +946,21 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
         const SizedBox(height: 6),
         const SectionLabel("Programs Library"),
         const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(3),
-          margin: const EdgeInsets.only(bottom: 10),
-          decoration: BoxDecoration(color: AppColors.card, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
-          child: Row(
-            children: [("training", "Training"), ("nutrition", "Nutrition")]
-                .map((t) => Expanded(
-                      child: TapHighlight(
-                        onTap: () => setState(() {
-                          if (_libraryTab == t.$1) return;
-                          _libraryTabHistory.add(_libraryTab);
-                          _libraryTab = t.$1;
-                        }),
-                        borderRadius: BorderRadius.circular(7),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(color: _libraryTab == t.$1 ? AppColors.gold : Colors.transparent, borderRadius: BorderRadius.circular(7)),
-                          child: Text(t.$2, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _libraryTab == t.$1 ? AppColors.onGold : AppColors.mute)),
-                        ),
-                      ),
-                    ))
-                .toList(),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SegmentedToggle(
+            labels: const ["Training", "Nutrition"],
+            index: _libraryTab == "nutrition" ? 1 : 0,
+            fontSize: 11,
+            trackRadius: 10,
+            pillRadius: 7,
+            verticalPadding: 8,
+            onChanged: (i) => setState(() {
+              final next = i == 1 ? "nutrition" : "training";
+              if (_libraryTab == next) return;
+              _libraryTabHistory.add(_libraryTab);
+              _libraryTab = next;
+            }),
           ),
         ),
         if (_libraryTab == "training") ...[

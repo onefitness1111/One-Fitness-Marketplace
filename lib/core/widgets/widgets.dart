@@ -49,6 +49,7 @@ export "tap_highlight.dart";
 export "reorderable_column.dart";
 export "section_label.dart";
 export "segmented_toggle.dart";
+export "elastic_switch.dart";
 export "signature_pad.dart";
 export "sync_controller_text.dart";
 export "status_dot.dart";

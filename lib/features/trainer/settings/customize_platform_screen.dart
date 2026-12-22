@@ -815,7 +815,7 @@ class _ToggleRow extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                Icon(value ? LucideIcons.toggleRight : LucideIcons.toggleLeft, size: 30, color: value ? AppColors.gold : AppColors.mute),
+                ElasticToggleSwitch(value: value, onChanged: onChange),
               ],
             ),
           ),
@@ -1744,7 +1744,7 @@ class _SingleSessionEditor extends StatelessWidget {
                     onCommit: (c) => onChange({...prices, t: c}, allowed),
                   ),
                   const SizedBox(width: 6),
-                  Switch(
+                  ElasticSwitch(
                     value: allowed[t] ?? false,
                     onChanged: (v) => onChange(prices, {...allowed, t: v}),
                   ),
@@ -1979,7 +1979,10 @@ class _FeeProfileEditor extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                Icon(profile.enabled ? LucideIcons.toggleRight : LucideIcons.toggleLeft, size: 30, color: profile.enabled ? AppColors.gold : AppColors.mute),
+                ElasticToggleSwitch(
+                  value: profile.enabled,
+                  onChanged: (v) => onChange(FeeProfile(enabled: v, label: profile.label, structure: profile.structure, percent: profile.percent, flatCents: profile.flatCents)),
+                ),
               ],
             ),
           ),

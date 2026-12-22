@@ -14,6 +14,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/app_buttons.dart";
 import "../../../core/widgets/app_card.dart";
+import "../../../core/widgets/elastic_switch.dart";
 import "../../../data/models/health_display.dart";
 import "../../../data/models/widget_board.dart";
 import "../../../data/providers/client_providers.dart";
@@ -772,17 +773,15 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                     ],
                   ),
                 ),
-                Switch(
+                ElasticSwitch(
                   key: const Key("share-health-toggle"),
                   value: _share,
                   onChanged: !_busy && !_checking && ((connected && phone != null) || _whoop.connected)
                       ? _toggle
                       : null,
-                  thumbColor: WidgetStateProperty.all(AppColors.txt),
-                  trackColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) return AppColors.line;
-                    return AppColors.bg;
-                  }),
+                  thumbColor: AppColors.txt,
+                  activeTrackColor: AppColors.line,
+                  inactiveTrackColor: AppColors.bg,
                 ),
               ],
             ),

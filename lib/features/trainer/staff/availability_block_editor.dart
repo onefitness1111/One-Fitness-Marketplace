@@ -242,15 +242,15 @@ class _AvailabilityBlockEditorState extends State<AvailabilityBlockEditor> {
               else
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.line)),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _IntervalToggle(label: "On the hour", selected: _interval != "half", onTap: () => setState(() => _interval = "hour")),
-                        _IntervalToggle(label: "Every half hour", selected: _interval == "half", onTap: () => setState(() => _interval = "half")),
-                      ],
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SegmentedToggle(
+                      labels: const ["On the hour", "Every half hour"],
+                      index: _interval == "half" ? 1 : 0,
+                      onChanged: (i) => setState(() => _interval = i == 1 ? "half" : "hour"),
+                      trackColor: AppColors.bg,
+                      expand: false,
+                      horizontalPadding: 14,
                     ),
                   ),
                 ),
@@ -322,26 +322,6 @@ class _SlotGroup extends StatelessWidget {
             }).toList(),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _IntervalToggle extends StatelessWidget {
-  const _IntervalToggle({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TapHighlight(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), color: selected ? AppColors.gold : Colors.transparent),
-        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.onGold : AppColors.mute)),
       ),
     );
   }
