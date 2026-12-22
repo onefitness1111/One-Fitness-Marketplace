@@ -11,4 +11,15 @@ const motionMorph = Duration(milliseconds: 260);
 /// Menus and popovers growing out of the control that opened them.
 const motionMenu = Duration(milliseconds: 240);
 
-bool reduceMotionOf(BuildContext context) => MediaQuery.disableAnimationsOf(context);
+/// Pill button shrinking into a progress track. Inside the 200–300ms band.
+const motionButtonMorph = Duration(milliseconds: 260);
+
+/// Skeleton blocks crossfading into the loaded program card.
+const motionSkeletonHandoff = Duration(milliseconds: 360);
+
+/// How long a program build is expected to take. Progress eases toward 92%
+/// across this window, then finishes when the backend returns.
+const programBuildExpected = Duration(minutes: 2);
+
+bool reduceMotionOf(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context);

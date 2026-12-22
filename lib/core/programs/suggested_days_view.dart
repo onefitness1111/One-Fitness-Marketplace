@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../motion/button_to_progress.dart";
 import "../theme/app_colors.dart";
 import "../widgets/app_buttons.dart";
 import "suggested_days.dart";
@@ -164,6 +165,9 @@ class PlanDaysBanner extends StatelessWidget {
     this.onCreateDraft,
     this.busy = false,
     this.busyLabel = "Creating draft…",
+    this.building = false,
+    this.failed = false,
+    this.startedAt,
   });
 
   final int supported;
@@ -172,6 +176,9 @@ class PlanDaysBanner extends StatelessWidget {
   final VoidCallback? onCreateDraft;
   final bool busy;
   final String busyLabel;
+  final bool building;
+  final bool failed;
+  final DateTime? startedAt;
 
   @override
   Widget build(BuildContext context) {
@@ -204,10 +211,18 @@ class PlanDaysBanner extends StatelessWidget {
             ),
           if (upgrade) ...[
             const SizedBox(height: 8),
-            BtnGold(
-              onPressed: busy ? null : onCreateDraft,
-              child: Text(busy ? busyLabel : "Create draft"),
-            ),
+            building || failed
+                ? ButtonToProgressBar(
+                    running: building,
+                    failed: failed,
+                    startedAt: startedAt,
+                    onPressed: busy ? null : onCreateDraft,
+                    child: const Text("Create draft"),
+                  )
+                : BtnGold(
+                    onPressed: busy ? null : onCreateDraft,
+                    child: Text(busy ? busyLabel : "Create draft"),
+                  ),
           ],
         ],
       ),
