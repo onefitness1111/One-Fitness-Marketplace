@@ -771,11 +771,7 @@ class _FullPriceToggle extends StatelessWidget {
                 const Expanded(
                   child: Text("Charge full price now", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
-                Icon(
-                  value ? LucideIcons.toggleRight : LucideIcons.toggleLeft,
-                  size: 30,
-                  color: value ? AppColors.gold : AppColors.mute,
-                ),
+                ElasticToggleSwitch(value: value, onChanged: onChange),
               ],
             ),
           ),

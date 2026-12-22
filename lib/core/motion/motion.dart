@@ -11,6 +11,11 @@ const motionMorph = Duration(milliseconds: 260);
 /// Menus and popovers growing out of the control that opened them.
 const motionMenu = Duration(milliseconds: 240);
 
+/// Tap-pill glide: leading edge races ahead, trailing edge catches up, then
+/// a short spring settle. Long enough to read as elastic, short enough to
+/// stay native.
+const motionPillGlide = Duration(milliseconds: 360);
+
 /// Pill button shrinking into a progress track. Inside the 200–300ms band.
 const motionButtonMorph = Duration(milliseconds: 260);
 

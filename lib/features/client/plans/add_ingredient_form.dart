@@ -375,7 +375,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
             const SizedBox(height: 8),
             Row(
               children: [
-                Switch(
+                ElasticSwitch(
                   key: const Key("save-meal-toggle"),
                   value: _saveMeal,
                   activeThumbColor: AppColors.gold,

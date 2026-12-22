@@ -9,6 +9,7 @@ import "package:onefitness/core/legal/privacy_policy_text.dart";
 import "package:onefitness/core/health/health_sync.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/utils/coach_names.dart";
+import "package:onefitness/core/widgets/elastic_switch.dart";
 import "package:onefitness/core/widgets/swipeable_tab_view.dart";
 import "package:onefitness/features/client/log_progress/connect_device_sheet.dart";
 import "package:onefitness/features/client/log_progress/health_section.dart";
@@ -400,7 +401,7 @@ void main() {
     expect(reads, 1);
     expect(find.textContaining("8,432"), findsWidgets);
     expect(find.text("Strength"), findsOneWidget);
-    expect(tester.widget<Switch>(find.byKey(const Key("share-health-toggle"))).value, isFalse);
+    expect(tester.widget<ElasticSwitch>(find.byKey(const Key("share-health-toggle"))).value, isFalse);
     expect(find.textContaining("stay on this phone"), findsOneWidget);
   });
 

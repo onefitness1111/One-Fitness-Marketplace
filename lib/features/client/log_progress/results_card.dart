@@ -13,6 +13,7 @@ import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/progress_summary.dart";
 import "../../../core/utils/share_origin.dart";
 import "../../../core/widgets/app_buttons.dart";
+import "../../../core/widgets/elastic_switch.dart";
 import "../../../data/models/progress_photo.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
@@ -62,7 +63,7 @@ class _ResultsShareButtonState extends ConsumerState<ResultsShareButton> {
                   ),
                 ),
                 if (_photo != null)
-                  SwitchListTile(
+                  ElasticSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("Include a photo", style: TextStyle(fontSize: 14)),
                     value: _includePhoto,

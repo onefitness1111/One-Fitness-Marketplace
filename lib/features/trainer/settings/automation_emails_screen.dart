@@ -329,7 +329,7 @@ class _TemplateEditorState extends State<_TemplateEditor> {
           const SizedBox(height: 6),
           Text("Trigger: ${row.trigger}", style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.35)),
           const SizedBox(height: 10),
-          SwitchListTile(
+          ElasticSwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: (v) => setState(() => _enabled = v),
