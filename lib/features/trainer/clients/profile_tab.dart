@@ -46,6 +46,7 @@ import "../../../data/models/client_plan.dart";
 import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/gym_membership_notice.dart";
 import "gym_membership_notice_screen.dart";
+import "invoice_details_screen.dart";
 
 /// Mirrors Profile.jsx (viewed from the coach side, via TrainerView). Trimmed
 /// vs. the web: Edit Profile is a simplified name/email/phone/city form here
@@ -147,6 +148,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   bool _othersOpen = false;
   String? _openMembershipKey;
   bool _paymentDetails = false;
+  bool _invoiceDetails = false;
   bool _freezing = false;
   bool _freezeBusy = false;
   bool _cancelBusy = false;
@@ -422,6 +424,17 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       );
     }
 
+    if (_invoiceDetails) {
+      return LocalBackScope(
+        isOpen: true,
+        onBack: () => setState(() => _invoiceDetails = false),
+        child: InvoiceDetailsScreen(
+          clientId: info.id,
+          onBack: () => setState(() => _invoiceDetails = false),
+        ),
+      );
+    }
+
     if (_purchasing) {
       return LocalBackScope(
         isOpen: true,
@@ -521,6 +534,17 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             onTap: widget.onGoToIntake,
           ),
           if (record != null) FlagAlert(flag: getHighestFlag(record, info)),
+          if (info.hasOutstandingBalance &&
+              (ref.watch(trainerAuthProvider) == "owner" || ref.watch(trainerAuthProvider) == "admin"))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: BtnGold(
+                key: const Key("profile-invoice-details"),
+                full: true,
+                onPressed: () => setState(() => _invoiceDetails = true),
+                child: const Text("Invoice details"),
+              ),
+            ),
           if (notes.isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),

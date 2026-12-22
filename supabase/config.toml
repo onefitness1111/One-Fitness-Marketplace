@@ -72,6 +72,12 @@ verify_jwt = false
 [functions.record-cash-purchase]
 verify_jwt = true
 
+# Owner/admin retry of a failed open Stripe invoice. Pays that invoice
+# with invoices.pay. Not deployed until go-live. Apply the invoice retry
+# audit migration first.
+[functions.retry-invoice-payment]
+verify_jwt = true
+
 [functions.notify-moderation]
 verify_jwt = true
 
