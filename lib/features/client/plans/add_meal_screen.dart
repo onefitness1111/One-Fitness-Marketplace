@@ -142,15 +142,23 @@ class _AddMealScreenState extends State<AddMealScreen> {
             ),
             const SizedBox(height: 16),
             const SectionLabel("Ingredients"),
-            ..._lines.map((line) => _IngredientEditor(
-                  line: line,
-                  canRemove: _lines.length > 1,
-                  onChanged: () => setState(() {}),
-                  onRemove: () => setState(() {
-                    line.dispose();
-                    _lines.remove(line);
-                  }),
-                )),
+            SmoothListColumn(
+              children: [
+                for (final line in _lines)
+                  SmoothListEntry(
+                    id: "${identityHashCode(line)}",
+                    child: _IngredientEditor(
+                      line: line,
+                      canRemove: _lines.length > 1,
+                      onChanged: () => setState(() {}),
+                      onRemove: () => setState(() {
+                        line.dispose();
+                        _lines.remove(line);
+                      }),
+                    ),
+                  ),
+              ],
+            ),
             TextButton.icon(
               onPressed: () => setState(() => _lines.add(_Line())),
               icon: Icon(Icons.add, size: 16, color: AppColors.gold),
@@ -158,7 +166,7 @@ class _AddMealScreenState extends State<AddMealScreen> {
             ),
             if (macros != null) ...[
               const SizedBox(height: 6),
-              Text(
+              RollingNumber.formatted(
                 "${macros.calories} kcal · P ${fmtQty(macros.protein)}g · C ${fmtQty(macros.carbs)}g · F ${fmtQty(macros.fats)}g",
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.txt),
               ),

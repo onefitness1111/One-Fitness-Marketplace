@@ -1,5 +1,4 @@
 import "package:flutter/material.dart";
-import "package:flutter/services.dart";
 import "../motion/motion.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
@@ -25,6 +24,7 @@ class TapHighlight extends StatefulWidget {
     this.behavior = HitTestBehavior.opaque,
     this.selected = false,
     this.haptic = false,
+    this.scaleOnPress = true,
   });
 
   final Widget child;
@@ -47,6 +47,10 @@ class TapHighlight extends StatefulWidget {
 
   /// A light tap through the phone's haptic engine. Used for buttons.
   final bool haptic;
+
+  /// Cards already scale through [TactilePress], so they turn this off to
+  /// avoid a double compress. Standalone chips and rows keep the press.
+  final bool scaleOnPress;
 
   bool get _enabled =>
       onTap != null ||
@@ -80,7 +84,7 @@ class _TapHighlightState extends State<TapHighlight> {
             ? null
             : () {
                 if (LoginPrompts.claim()) return;
-                if (widget.haptic) HapticFeedback.lightImpact();
+                if (widget.haptic) motionHapticLight(context);
                 widget.onTapFrom?.call(context);
                 widget.onTap?.call();
               },
@@ -88,9 +92,14 @@ class _TapHighlightState extends State<TapHighlight> {
         onLongPressStart: widget.onLongPressStart,
         behavior: widget.behavior,
         child: AnimatedScale(
-          scale: enabled && _pressed && !reduceMotionOf(context) ? 0.97 : 1,
-          duration: motionPress,
-          curve: Curves.easeOut,
+          scale: widget.scaleOnPress &&
+                  enabled &&
+                  _pressed &&
+                  !reduceMotionOf(context)
+              ? motionPressScaleCard
+              : 1,
+          duration: motionDurationOf(context, motionTactilePress),
+          curve: motionLuxuryCurve,
           // Keep the wash mounted while it is clear. Inserting it on
           // finger-down rebuilds the card and drops a button's press.
           child: TapWash(

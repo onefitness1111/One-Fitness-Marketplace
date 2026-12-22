@@ -185,7 +185,10 @@ class SessionsRemainingBadge extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text("$remaining", style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: color)),
+              RollingNumber(
+                value: remaining,
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: color),
+              ),
               const SizedBox(width: 6),
               Text(
                 "of $max ${freezeHold != null ? "until ${freezeShortDay(freezeHold.until)}" : (plan.kind == PlanKind.membership ? "this month" : "in package")}",
@@ -279,7 +282,7 @@ class SessionsRemainingBadge extends ConsumerWidget {
                         Expanded(
                           child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                         ),
-                        Text(
+                        RollingNumber.formatted(
                           "$left of $m ${p.kind == PlanKind.membership ? "this month" : "left"}",
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: left > 0 ? AppColors.gold : AppColors.danger),
                         ),

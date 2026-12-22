@@ -3,7 +3,7 @@ import "package:flutter/services.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
 import "../theme/app_theme.dart";
-import "pressable_scale.dart";
+import "../motion/tactile_press.dart";
 
 /// Mirrors FormPrimitives.jsx `BtnGold` — solid gold pill button.
 class BtnGold extends StatelessWidget {
@@ -36,7 +36,7 @@ class BtnGold extends StatelessWidget {
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
       child: child,
     );
-    final scaled = PressableScale(child: button);
+    final scaled = TactilePress.button(child: button);
     return full ? SizedBox(width: double.infinity, child: scaled) : scaled;
   }
 }
@@ -69,7 +69,7 @@ class BtnGhost extends StatelessWidget {
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
       child: child,
     );
-    final scaled = PressableScale(child: button);
+    final scaled = TactilePress.button(child: button);
     return full ? SizedBox(width: double.infinity, child: scaled) : scaled;
   }
 }

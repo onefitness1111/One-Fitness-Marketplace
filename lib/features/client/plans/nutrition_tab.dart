@@ -1220,31 +1220,37 @@ class _GroceryBlock extends StatelessWidget {
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: grocery
-                .map(
-                  (it) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            it.item,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.txt,
+            children: [
+              SmoothListColumn(
+                children: [
+                  for (final it in grocery)
+                    SmoothListEntry(
+                      id: "${it.item}|${it.unit ?? ""}",
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                it.item,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.txt,
+                                ),
+                              ),
                             ),
-                          ),
+                            Text(
+                              "${fmtQty(it.qty)}${it.unit != null ? ' ${it.unit}' : ''}",
+                              style: TextStyle(fontSize: 13, color: AppColors.mute),
+                            ),
+                          ],
                         ),
-                        Text(
-                          "${fmtQty(it.qty)}${it.unit != null ? ' ${it.unit}' : ''}",
-                          style: TextStyle(fontSize: 13, color: AppColors.mute),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                )
-                .toList(),
+                ],
+              ),
+            ],
           ),
         ),
       ],
@@ -1380,29 +1386,50 @@ class _CalorieBudgetPanel extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  "Total: $allocated kcal",
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.txt,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      "Total: ",
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.txt,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Flexible(
+                      child: RollingNumber(
+                        value: allocated,
+                        suffix: " kcal",
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.txt,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (dailyCalTarget > 0)
-                  Text(
-                    allGood
-                        ? "✓ On target"
-                        : (over
-                              ? "${remaining.abs()} kcal over"
-                              : "$remaining kcal left"),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: allGood
-                          ? AppColors.statusGreen
-                          : (over ? AppColors.errorText : AppColors.gold),
-                    ),
-                  ),
+                  allGood
+                      ? Text(
+                          "✓ On target",
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.statusGreen,
+                          ),
+                        )
+                      : RollingNumber(
+                          value: remaining.abs(),
+                          suffix: over ? " kcal over" : " kcal left",
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: over ? AppColors.errorText : AppColors.gold,
+                          ),
+                        ),
               ],
             )
           else
@@ -1410,37 +1437,50 @@ class _CalorieBudgetPanel extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Flexible(
-                  child: RichText(
-                    text: TextSpan(
-                      style: TextStyle(fontSize: 12, color: AppColors.mute),
-                      children: [
-                        const TextSpan(text: "Total: "),
-                        TextSpan(
-                          text: "$allocated kcal",
+                  child: Row(
+                    children: [
+                      Text(
+                        "Total: ",
+                        style: TextStyle(fontSize: 12, color: AppColors.mute),
+                      ),
+                      Flexible(
+                        child: RollingNumber(
+                          value: allocated,
+                          suffix: " kcal",
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
+                            fontSize: 12,
                             color: AppColors.txt,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
                 if (dailyCalTarget > 0)
-                  Text(
-                    allGood
-                        ? "✓ On target"
-                        : (over
-                              ? "${remaining.abs()} kcal over"
-                              : "$remaining kcal left"),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: allGood
-                          ? AppColors.statusGreen
-                          : (over ? AppColors.errorText : AppColors.gold),
-                    ),
-                  ),
+                  allGood
+                      ? Text(
+                          "✓ On target",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.statusGreen,
+                          ),
+                        )
+                      : Flexible(
+                          child: RollingNumber(
+                            value: remaining.abs(),
+                            suffix: over ? " kcal over" : " kcal left",
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: over ? AppColors.errorText : AppColors.gold,
+                            ),
+                          ),
+                        ),
               ],
             ),
           if (dailyCalTarget > 0) ...[
@@ -1595,8 +1635,12 @@ class _MealSection extends StatelessWidget {
           children: [
           // The client's own picks first — they're what that person actually
           // plans to eat; the coach's suggestions stay below.
-          ...chosen.map(
-            (meal) => SwipeToDelete(
+          SmoothListColumn(
+            children: [
+              for (final (i, meal) in chosen.indexed)
+                SmoothListEntry(
+                  id: "choice-$i-${meal.id}",
+                  child: SwipeToDelete(
               borderRadius: AppCard.radius,
               actionMargin: AppCard.defaultMargin,
               enabled: onRemoveChoice != null,
@@ -1750,9 +1794,15 @@ class _MealSection extends StatelessWidget {
               ),
             ),
               ),
+                ),
+            ],
           ),
-          ...meals.map(
-            (meal) => SwipeToDelete(
+          SmoothListColumn(
+            children: [
+              for (final (i, meal) in meals.indexed)
+                SmoothListEntry(
+                  id: "uploaded-$i-${meal.id}",
+                  child: SwipeToDelete(
               borderRadius: AppCard.radius,
               actionMargin: AppCard.defaultMargin,
               enabled: onRemoveUploaded != null,
@@ -1909,6 +1959,8 @@ class _MealSection extends StatelessWidget {
               ),
             ),
               ),
+                ),
+            ],
           ),
           if (onAddMeal != null || onRestaurant != null)
             Wrap(
@@ -2042,7 +2094,7 @@ class _MacroChip extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Text(
+          RollingNumber.formatted(
             value,
             style: TextStyle(
               fontSize: 13,

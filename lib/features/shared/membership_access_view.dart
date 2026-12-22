@@ -55,7 +55,7 @@ class SessionsLeftBlock extends StatelessWidget {
                 style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 0.8),
               ),
               const Spacer(),
-              Text(
+              RollingNumber.formatted(
                 sessionsLeftLine(membership),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
@@ -137,7 +137,7 @@ class OtherMembershipsFolder extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(sessionsLeftLine(membership), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      RollingNumber.formatted(sessionsLeftLine(membership), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                       const SizedBox(width: 4),
                       Icon(LucideIcons.chevronRight, size: 16, color: AppColors.mute),
                     ],

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:onefitness/core/legal/health_sources.dart";
+import "package:onefitness/core/motion/rolling_number.dart";
 import "package:onefitness/core/theme/app_colors.dart";
 import "package:onefitness/core/widgets/source_citations.dart";
 import "package:onefitness/data/models/food_log.dart";
@@ -27,10 +28,10 @@ void main() {
   }
 
   int center(WidgetTester tester) {
-    final text = tester.widget<Text>(
+    final ring = tester.widget<RollingNumber>(
       find.byKey(const Key("calorie-ring-center")),
     );
-    return int.parse(text.data!.replaceAll(",", ""));
+    return ring.value.round();
   }
 
   testWidgets("five targets sit on one line at 320 width", (tester) async {
@@ -200,16 +201,11 @@ void main() {
             ),
           );
       await tester.pump();
-      final atStart = center(tester);
-      expect(atStart, greaterThan(2300));
-      expect(atStart, lessThanOrEqualTo(2500));
+      expect(find.byKey(const Key("calorie-ring-center")), findsOneWidget);
+      expect(center(tester), 2000);
 
       await tester.pump(const Duration(milliseconds: 400));
-      final mid = center(tester);
-      expect(mid, lessThan(atStart));
-      expect(mid, greaterThan(2000));
-
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
       expect(center(tester), 2000);
       expect(find.text("Oats · 500 kcal"), findsOneWidget);
 
@@ -258,14 +254,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 900));
 
-    final text = tester.widget<Text>(
+    final ring = tester.widget<RollingNumber>(
       find.byKey(const Key("calorie-ring-center")),
     );
-    expect(text.data, "500");
-    expect(text.style?.color, AppColors.mute);
+    expect(ring.displayText, "500");
+    expect(ring.style?.color, AppColors.mute);
     expect(find.text("over"), findsOneWidget);
-    expect(text.style?.color, isNot(const Color(0xFFFFFFFF)));
-    expect(text.style?.color, isNot(AppColors.statusGreen));
+    expect(ring.style?.color, isNot(const Color(0xFFFFFFFF)));
+    expect(ring.style?.color, isNot(AppColors.statusGreen));
   });
 
   testWidgets("the ring jumps when animations are turned off", (tester) async {

@@ -1178,18 +1178,20 @@ class _BookingScreenState extends ConsumerState<BookingScreen> {
             // note, and pushes Reschedule / Late Cancel down; that used
             // to spill out of the cell and cover View all, the type row,
             // and the calendar. Each row is as tall as its tallest card.
-            _UpcomingSessionsGrid(
-              itemCount: shownUpcoming.length,
-              itemBuilder: (context, i) {
-                final b = shownUpcoming[i];
-                return UpcomingSessionCard(
-                  key: ValueKey(b.id),
-                  booking: b,
-                  trainers: trainers,
-                  onReschedule: _startReschedule,
-                  onCancel: (b) => setState(() => _cancelTarget = b),
-                );
-              },
+            SmoothCollapse(
+              child: _UpcomingSessionsGrid(
+                itemCount: shownUpcoming.length,
+                itemBuilder: (context, i) {
+                  final b = shownUpcoming[i];
+                  return UpcomingSessionCard(
+                    key: ValueKey(b.id),
+                    booking: b,
+                    trainers: trainers,
+                    onReschedule: _startReschedule,
+                    onCancel: (b) => setState(() => _cancelTarget = b),
+                  );
+                },
+              ),
             ),
             if (myUpcoming.length > 4)
               Padding(
@@ -1496,8 +1498,16 @@ class _MembershipBanner extends StatelessWidget {
               child: RichText(
                 text: TextSpan(
                   children: [
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: RollingNumber(
+                        value: l.remaining,
+                        athletic: true,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: l.remaining > 0 ? AppColors.txt : AppColors.errorText),
+                      ),
+                    ),
                     TextSpan(
-                      text: "${l.remaining} session${l.remaining != 1 ? 's' : ''} left to book  ",
+                      text: " session${l.remaining != 1 ? 's' : ''} left to book  ",
                       style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: l.remaining > 0 ? AppColors.txt : AppColors.errorText),
                     ),
                     TextSpan(

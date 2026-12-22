@@ -1,6 +1,6 @@
 import "package:flutter/material.dart";
 import "../theme/app_colors.dart";
-import "pressable_scale.dart";
+import "../motion/tactile_press.dart";
 import "tap_highlight.dart";
 
 /// Mirrors the web app's `card()` style helper (lib/helpers.js):
@@ -46,12 +46,13 @@ class AppCard extends StatelessWidget {
       child: child,
     );
     if (onTap == null && onTapFrom == null) return content;
-    return PressableScale(
+    return TactilePress.card(
       child: TapHighlight(
         onTap: onTap,
         onTapFrom: onTapFrom,
         behavior: HitTestBehavior.opaque,
         borderRadius: radius,
+        scaleOnPress: false,
         child: content,
       ),
     );

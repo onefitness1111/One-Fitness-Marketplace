@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:shared_preferences/shared_preferences.dart";
+import "package:onefitness/core/motion/rolling_number.dart";
 import "package:onefitness/core/nutrition/ingredient_log.dart";
 import "package:onefitness/features/client/plans/nutrition_tab.dart";
 
@@ -89,8 +90,8 @@ void main() {
 }
 
 int _ring(WidgetTester tester) {
-  final text = tester.widget<Text>(find.byKey(const Key("calorie-ring-center")));
-  return int.parse(text.data!.replaceAll(",", ""));
+  final ring = tester.widget<RollingNumber>(find.byKey(const Key("calorie-ring-center")));
+  return ring.value.round();
 }
 
 double _bar(WidgetTester tester, String label) {
