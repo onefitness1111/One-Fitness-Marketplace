@@ -677,7 +677,12 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
   @override
   Widget build(BuildContext context) {
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
-    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
+    final buildStatus = ref.watch(programBuildProvider)[widget.clientId];
+    final building = buildStatus?.running == true;
+    final buildingTraining = building && buildStatus?.kind == "training";
+    final buildingNutrition = building && buildStatus?.kind == "nutrition";
+    final failedTraining = buildStatus != null && !buildStatus.running && !buildStatus.ok && buildStatus.kind == "training";
+    final failedNutrition = buildStatus != null && !buildStatus.running && !buildStatus.ok && buildStatus.kind == "nutrition";
     final record = _record;
     final workoutDrafts = record.savedPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
     final nutritionDrafts = record.savedNutritionPrograms.where((p) => p.source == "ai" && p.status == "draft").toList();
@@ -697,7 +702,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
           Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: TextStyle(color: AppColors.errorText, fontSize: 12))),
 
         // ── AI workout draft ──
-        if (isOwner && workoutDrafts.isEmpty)
+        if (isOwner && (workoutDrafts.isEmpty || buildingTraining))
           Container(
             padding: const EdgeInsets.all(14),
             margin: const EdgeInsets.only(bottom: 16),
@@ -719,22 +724,27 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 ),
                 const SizedBox(height: 10),
                 if (isOwner)
-                  BtnGold(
+                  ButtonToProgressBar(
                     full: true,
+                    running: buildingTraining,
+                    failed: failedTraining,
+                    startedAt: buildStatus?.startedAt,
                     onPressed: building ? null : (hasAnyAiWorkout ? _regenerateWorkoutDraft : _generateWorkoutDraft),
-                    child: Text(building
-                        ? programBuildButtonLabel
-                        : hasAnyAiWorkout
-                            ? "Regenerate draft"
-                            : "Draft a workout"),
+                    child: Text(hasAnyAiWorkout ? "Regenerate draft" : "Draft a workout"),
                   )
                 else
                   Text("Only the owner can draft a program.", style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
               ],
             ),
           ),
-        if (isOwner)
-        for (final p in workoutDrafts)
+        if (isOwner && (buildingTraining || workoutDrafts.isNotEmpty))
+          ProgramBuildPlaceholder(
+            running: buildingTraining,
+            failed: failedTraining,
+            kind: ProgramSkeletonKind.workout,
+            child: Column(
+              children: [
+                for (final p in workoutDrafts)
           Container(
             padding: const EdgeInsets.all(14),
             margin: const EdgeInsets.only(bottom: 16),
@@ -800,9 +810,14 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                   children: [
                     if (isOwner) ...[
                       Expanded(
-                        child: BtnGhost(
+                        child: ButtonToProgressBar(
+                          ghost: true,
+                          full: true,
+                          running: buildingTraining,
+                          failed: failedTraining,
+                          startedAt: buildStatus?.startedAt,
                           onPressed: building ? null : _regenerateWorkoutDraft,
-                          child: Text(building ? programBuildButtonLabel : "Regenerate"),
+                          child: const Text("Regenerate"),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -820,8 +835,12 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
             ),
           ),
 
+              ],
+            ),
+          ),
+
         // ── AI nutrition draft ──
-        if (isOwner && nutritionDrafts.isEmpty)
+        if (isOwner && (nutritionDrafts.isEmpty || buildingNutrition))
           Container(
             padding: const EdgeInsets.all(14),
             margin: const EdgeInsets.only(bottom: 16),
@@ -839,22 +858,27 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 ),
                 const SizedBox(height: 10),
                 if (isOwner)
-                  BtnGold(
+                  ButtonToProgressBar(
                     full: true,
+                    running: buildingNutrition,
+                    failed: failedNutrition,
+                    startedAt: buildStatus?.startedAt,
                     onPressed: building ? null : (hasAnyAiNutrition ? _regenerateNutritionDraft : _generateNutritionDraft),
-                    child: Text(building
-                        ? programBuildButtonLabel
-                        : hasAnyAiNutrition
-                            ? "Regenerate targets"
-                            : "Draft nutrition targets"),
+                    child: Text(hasAnyAiNutrition ? "Regenerate targets" : "Draft nutrition targets"),
                   )
                 else
                   Text("Only the owner can draft a program.", style: TextStyle(fontSize: 12, color: AppColors.mute, fontStyle: FontStyle.italic)),
               ],
             ),
           ),
-        if (isOwner)
-        for (final p in nutritionDrafts)
+        if (isOwner && (buildingNutrition || nutritionDrafts.isNotEmpty))
+          ProgramBuildPlaceholder(
+            running: buildingNutrition,
+            failed: failedNutrition,
+            kind: ProgramSkeletonKind.nutrition,
+            child: Column(
+              children: [
+                for (final p in nutritionDrafts)
           Container(
             padding: const EdgeInsets.all(14),
             margin: const EdgeInsets.only(bottom: 16),
@@ -885,9 +909,14 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                   children: [
                     if (isOwner) ...[
                       Expanded(
-                        child: BtnGhost(
+                        child: ButtonToProgressBar(
+                          ghost: true,
+                          full: true,
+                          running: buildingNutrition,
+                          failed: failedNutrition,
+                          startedAt: buildStatus?.startedAt,
                           onPressed: building ? null : _regenerateNutritionDraft,
-                          child: Text(building ? programBuildButtonLabel : "Regenerate"),
+                          child: const Text("Regenerate"),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -901,6 +930,9 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                     ),
                   ],
                 ),
+              ],
+            ),
+          ),
               ],
             ),
           ),
@@ -1457,7 +1489,10 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final record = _record;
     if (record == null) return const SizedBox.shrink();
     final isOwner = ref.watch(trainerAuthProvider) == "owner";
-    final building = ref.watch(programBuildProvider)[widget.clientId]?.running == true;
+    final buildStatus = ref.watch(programBuildProvider)[widget.clientId];
+    final building = buildStatus?.running == true;
+    final buildingTraining = building && buildStatus?.kind == "training";
+    final failedTraining = buildStatus != null && !buildStatus.running && !buildStatus.ok && buildStatus.kind == "training";
     final current = currentWorkoutProgram(programs: record.savedPrograms, liveDays: record.programDays);
     // Same days the client trains from when a program is assigned. The live
     // split is shown only when nothing is assigned (a draft or unsaved work).
@@ -1510,8 +1545,18 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
           owner: isOwner,
           busy: _busy || building,
           busyLabel: building ? programBuildButtonLabel : "Creating draft…",
+          building: buildingTraining,
+          failed: failedTraining,
+          startedAt: buildStatus?.startedAt,
           onCreateDraft: _createDaysDraft,
         ),
+        if (isOwner && buildingTraining)
+          ProgramBuildPlaceholder(
+            running: buildingTraining,
+            failed: failedTraining,
+            kind: ProgramSkeletonKind.workout,
+            child: const SizedBox.shrink(),
+          ),
         if (days.isEmpty && named == null)
           const HintBox(text: "No current program. Build one here, or assign a template from the Programs library.")
         else
@@ -1633,10 +1678,14 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
         ),
         if (isOwner && named != null) ...[
           const SizedBox(height: 8),
-          BtnGhost(
+          ButtonToProgressBar(
             full: true,
+            ghost: true,
+            running: buildingTraining,
+            failed: failedTraining,
+            startedAt: buildStatus?.startedAt,
             onPressed: (_busy || building) ? null : _refreshSuggestions,
-            child: Text(building ? programBuildButtonLabel : "Refresh suggested days"),
+            child: const Text("Refresh suggested days"),
           ),
         ],
         if (days.isNotEmpty) ...[
