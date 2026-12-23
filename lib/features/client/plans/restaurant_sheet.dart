@@ -196,11 +196,12 @@ Future<FoodLogItem?> showRestaurantSheet(
   return showFluidSheet<FoodLogItem>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(
-        height: sheetFillHeight(ctx, fraction: 0.78),
-        child: _RestaurantBody(
+    builder: (ctx) => SizedBox(
+      height: sheetFillHeight(
+        ctx,
+        fraction: MediaQuery.viewInsetsOf(ctx).bottom > 0 ? 0.88 : 0.78,
+      ),
+      child: _RestaurantBody(
           slot: slot,
           label: label,
           budget: budget,
@@ -209,7 +210,6 @@ Future<FoodLogItem?> showRestaurantSheet(
           nothingLeftMessage: nothingLeftMessage,
           homeLat: homeLat,
           homeLng: homeLng,
-        ),
       ),
     ),
   );
@@ -657,6 +657,7 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
           const SizedBox(height: 8),
           Expanded(
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.zero,
               children: [
                 if (_picked == null)

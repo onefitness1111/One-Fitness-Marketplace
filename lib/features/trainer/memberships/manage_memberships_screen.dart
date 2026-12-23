@@ -75,6 +75,8 @@ class _ManageMembershipsScreenState
       context: context,
       background: AppColors.card,
       builder: (ctx) => SafeArea(
+        top: false,
+        bottom: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: sheetFillHeight(ctx, fraction: 0.75)),
           child: Column(
@@ -104,6 +106,7 @@ class _ManageMembershipsScreenState
                 ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: sheetFillHeight(ctx, fraction: 0.55)),
                   child: ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     shrinkWrap: true,
                     children: [
                       for (final p in candidates)
@@ -460,6 +463,7 @@ class _ManageMembershipsScreenState
     }
 
     final list = SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1065,6 +1069,7 @@ class _PlanEditFormState extends ConsumerState<_PlanEditForm> {
     final activeProducts = widget.products.where((p) => !p.archived).toList();
 
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

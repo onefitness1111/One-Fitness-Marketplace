@@ -39,6 +39,8 @@ Future<void> showReportBlockSheet(
     context: context,
     background: AppColors.card,
     builder: (sheetCtx) => SafeArea(
+      top: false,
+      bottom: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -104,11 +106,8 @@ Future<void> _showReportReasons(
     context: context,
     background: AppColors.card,
     builder: (sheetCtx) => StatefulBuilder(
-      builder: (sheetCtx, setSheetState) => Padding(
-        // Lifts the sheet clear of the keyboard when the note field is open.
-        padding: EdgeInsets.only(bottom: MediaQuery.of(sheetCtx).viewInsets.bottom),
-        child: SafeArea(
-          child: SingleChildScrollView(
+      builder: (sheetCtx, setSheetState) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -227,8 +226,6 @@ Future<void> _showReportReasons(
                 ),
               ],
             ),
-          ),
-        ),
       ),
     ),
   );

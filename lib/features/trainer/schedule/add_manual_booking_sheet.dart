@@ -45,10 +45,7 @@ Future<void> showAddManualBookingSheet(
   return showFluidSheet(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _AddManualBookingBody(initialDate: initialDate, initialTrainerId: initialTrainerId, initialSlot: initialSlot, initialDurationMin: initialDurationMin, initialSessionType: initialSessionType, initialDiscipline: initialDiscipline, initialClientId: initialClientId),
-    ),
+    builder: (ctx) => _AddManualBookingBody(initialDate: initialDate, initialTrainerId: initialTrainerId, initialSlot: initialSlot, initialDurationMin: initialDurationMin, initialSessionType: initialSessionType, initialDiscipline: initialDiscipline, initialClientId: initialClientId),
   );
 }
 
@@ -448,6 +445,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
 
     if (_picking) {
       return ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         shrinkWrap: true,
         padding: const EdgeInsets.all(18),
         children: [
@@ -480,6 +478,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
           if (!didPop) setState(() => _pickingCoach = false);
         },
         child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
           padding: const EdgeInsets.all(18),
           children: [
@@ -515,6 +514,7 @@ class _AddManualBookingBodyState extends ConsumerState<_AddManualBookingBody> {
     final trainerPhoto = trainerMatches.isNotEmpty ? trainerMatches.first.photo : null;
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.all(18),
       children: [

@@ -108,14 +108,9 @@ Future<PlanTemplate?> pickPlanTemplate({
   return showFluidSheet<PlanTemplate>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SafeArea(
-        child: SizedBox(
-          height: sheetFillHeight(ctx, fraction: 0.6),
-          child: _TemplatePicker(templates: templates, failure: failure),
-        ),
-      ),
+    builder: (ctx) => SizedBox(
+      height: sheetFillHeight(ctx, fraction: 0.6),
+      child: _TemplatePicker(templates: templates, failure: failure),
     ),
   );
 }
@@ -139,6 +134,7 @@ class _TemplatePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(18),
       children: [
         const SectionLabel("Start from template"),

@@ -12,21 +12,32 @@ const kSheetChromeHeight = 48.0;
 /// Gap kept between the sheet and the status bar / Dynamic Island.
 const kSheetTopGap = 24.0;
 
+/// Bottom inset a sheet must leave clear: the home indicator, or the
+/// keyboard when it is taller. The sheet stays pinned to the bottom of the
+/// screen, so this padding is what keeps fields and options above the keys.
+double sheetBottomInset(BuildContext context) {
+  return math.max(
+    MediaQuery.viewPaddingOf(context).bottom,
+    MediaQuery.viewInsetsOf(context).bottom,
+  );
+}
+
 /// Tallest a sheet may grow: below the top safe area, and never more than
-/// 90% of the screen.
+/// 90% of the screen. With the keyboard open the cap is 88% so the sheet
+/// stays a sheet and still leaves room for several options above the keys.
 double sheetMaxHeight(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   final padding = MediaQuery.paddingOf(context);
-  final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-  final belowSafeArea = size.height - padding.top - kSheetTopGap - keyboard;
-  final cap = size.height * 0.90;
+  final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+  final belowSafeArea = size.height - padding.top - kSheetTopGap;
+  final cap = size.height * (keyboardOpen ? 0.88 : 0.90);
   return math.max(0.0, math.min(belowSafeArea, cap));
 }
 
 /// Height for a picker that wants a preferred size, clamped to [sheetMaxHeight]
-/// after the shared handle and close button.
+/// after the shared handle, close button, and keyboard / home-indicator inset.
 double sheetFillHeight(BuildContext context, {double fraction = 0.78, double? preferred}) {
-  final chrome = kSheetChromeHeight + MediaQuery.viewPaddingOf(context).bottom;
+  final chrome = kSheetChromeHeight + sheetBottomInset(context);
   final maxBody = math.max(0.0, sheetMaxHeight(context) - chrome);
   final wanted = preferred ?? MediaQuery.sizeOf(context).height * fraction;
   return math.min(wanted, maxBody);
@@ -69,7 +80,7 @@ class _SheetChromeState extends State<SheetChrome> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomInset = sheetBottomInset(context);
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Column(

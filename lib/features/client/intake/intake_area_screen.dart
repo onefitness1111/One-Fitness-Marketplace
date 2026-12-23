@@ -272,6 +272,7 @@ class _IntakeAreaScreenState extends ConsumerState<IntakeAreaScreen> {
           isOpen: true,
           onBack: () => setState(() => _archive = null),
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -320,6 +321,7 @@ class _IntakeAreaScreenState extends ConsumerState<IntakeAreaScreen> {
           isOpen: true,
           onBack: _closeAssessment,
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,6 +412,7 @@ class _IntakeAreaScreenState extends ConsumerState<IntakeAreaScreen> {
     }
 
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,7 +652,10 @@ class _IntakeAreaScreenState extends ConsumerState<IntakeAreaScreen> {
       context: context,
       background: AppColors.card,
       builder: (ctx) => SafeArea(
+        top: false,
+        bottom: false,
         child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
           children: [
             const Padding(

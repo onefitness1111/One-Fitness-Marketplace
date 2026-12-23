@@ -42,10 +42,11 @@ class _ClientSearchPickerState extends ConsumerState<ClientSearchPicker> {
         AppField(kind: FieldKind.search, controller: _controller, placeholder: "Search clients…", onChanged: (_) => setState(() {})),
         const SizedBox(height: 10),
         SizedBox(
-          height: 260,
+          height: MediaQuery.viewInsetsOf(context).bottom > 0 ? 168 : 260,
           child: visible.isEmpty
               ? const HintBox(text: "No matching clients.")
               : ListView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.zero,
                   children: visible
                       .map((c) => AppCard(

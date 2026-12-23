@@ -39,7 +39,10 @@ class ConnectDeviceSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final options = connectOptions(platform);
     return SafeArea(
+      top: false,
+      bottom: false,
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,

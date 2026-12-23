@@ -62,10 +62,11 @@ class _CoachSearchPickerState extends State<CoachSearchPicker> {
           ),
         const SizedBox(height: 6),
         SizedBox(
-          height: 200,
+          height: MediaQuery.viewInsetsOf(context).bottom > 0 ? 140 : 200,
           child: visible.isEmpty
               ? const HintBox(text: "No matching coaches.")
               : ListView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.zero,
                   children: visible
                       .map((t) => AppCard(

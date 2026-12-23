@@ -29,17 +29,14 @@ Future<BoxingSetupResult?> showBoxingSetupSheet(
   return showFluidSheet<BoxingSetupResult>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(
-        height: keyboardSheetHeight(ctx, preferred: 720),
-        child: _BoxingSetupBody(
-          existing: existing,
-          items: items,
-          loadTemplates: loadTemplates,
-          saveTemplate: saveTemplate,
-          clocksUnset: clocksUnset,
-        ),
+    builder: (ctx) => SizedBox(
+      height: keyboardSheetHeight(ctx, preferred: 720),
+      child: _BoxingSetupBody(
+        existing: existing,
+        items: items,
+        loadTemplates: loadTemplates,
+        saveTemplate: saveTemplate,
+        clocksUnset: clocksUnset,
       ),
     ),
   );
@@ -188,6 +185,7 @@ class _BoxingSetupBodyState extends State<_BoxingSetupBody> {
   Widget build(BuildContext context) {
     final used = roundsUsed(_items);
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

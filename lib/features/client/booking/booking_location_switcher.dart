@@ -68,7 +68,10 @@ class BookingLocationSwitcher extends StatelessWidget {
       context: context,
       background: AppColors.card,
       builder: (ctx) => SafeArea(
+        top: false,
+        bottom: false,
         child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
           children: [

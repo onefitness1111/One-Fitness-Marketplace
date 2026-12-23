@@ -14,12 +14,9 @@ Future<BoxingProgram?> showSessionTimerSetup(
   return showFluidSheet<BoxingProgram>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(
-        height: keyboardSheetHeight(ctx, preferred: 720),
-        child: SessionTimerSetupView(initial: initial),
-      ),
+    builder: (ctx) => SizedBox(
+      height: keyboardSheetHeight(ctx, preferred: 720),
+      child: SessionTimerSetupView(initial: initial),
     ),
   );
 }

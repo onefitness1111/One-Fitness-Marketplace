@@ -14,10 +14,7 @@ Future<void> showBlockTimeSheet(BuildContext context, WidgetRef ref, {required S
   return showFluidSheet(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _BlockTimeBody(date: date, trainerId: trainerId),
-    ),
+    builder: (ctx) => _BlockTimeBody(date: date, trainerId: trainerId),
   );
 }
 
@@ -62,6 +59,7 @@ class _BlockTimeBodyState extends ConsumerState<_BlockTimeBody> {
     }).toList();
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.all(18),
       children: [

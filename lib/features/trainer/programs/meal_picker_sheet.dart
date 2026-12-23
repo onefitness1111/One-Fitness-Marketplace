@@ -14,10 +14,7 @@ Future<MealDef?> showMealPickerSheet(BuildContext context, String mealType) {
   return showFluidSheet<MealDef>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(height: keyboardSheetHeight(ctx), child: _MealPickerBody(mealType: mealType)),
-    ),
+    builder: (ctx) => SizedBox(height: keyboardSheetHeight(ctx), child: _MealPickerBody(mealType: mealType)),
   );
 }
 
@@ -80,15 +77,16 @@ class _MealPickerBodyState extends ConsumerState<_MealPickerBody> {
       return true;
     }).toList();
 
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Padding(
-      padding: const EdgeInsets.all(18),
+      padding: keyboardOpen ? const EdgeInsets.fromLTRB(14, 4, 14, 8) : const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const SectionLabel("Pick a Meal"),
+              const Expanded(child: SectionLabel("Pick a Meal")),
               TextButton(onPressed: () => setState(() => _creating = true), child: Text("Create Custom Meal", style: TextStyle(color: AppColors.gold, fontSize: 12))),
             ],
           ),
@@ -97,6 +95,7 @@ class _MealPickerBodyState extends ConsumerState<_MealPickerBody> {
           SizedBox(
             height: 30,
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.zero,
               children: kDietTags.map((t) {
@@ -120,6 +119,7 @@ class _MealPickerBodyState extends ConsumerState<_MealPickerBody> {
             child: visible.isEmpty
                 ? const HintBox(text: "No meals match — try Create Custom Meal.")
                 : ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.zero,
                     children: visible
                         .map((m) => AppCard(

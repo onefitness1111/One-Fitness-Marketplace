@@ -43,10 +43,7 @@ Future<void> showSessionDetailSheet(
   return showFluidSheet(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _SessionDetailBody(trainerId: trainerId, date: date, slot: slot, onOpenClient: onOpenClient),
-    ),
+    builder: (ctx) => _SessionDetailBody(trainerId: trainerId, date: date, slot: slot, onOpenClient: onOpenClient),
   );
 }
 
@@ -427,6 +424,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
           if (!didPop) setState(() => _adding = false);
         },
         child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
           padding: const EdgeInsets.all(18),
           children: [
@@ -456,6 +454,7 @@ class _SessionDetailBodyState extends ConsumerState<_SessionDetailBody> {
     }
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.all(18),
       children: [

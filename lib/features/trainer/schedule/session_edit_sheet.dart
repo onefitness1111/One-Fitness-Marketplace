@@ -27,10 +27,7 @@ Future<void> showSessionEditSheet(
   return showFluidSheet(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _SessionEditBody(group: group),
-    ),
+    builder: (ctx) => _SessionEditBody(group: group),
   );
 }
 
@@ -107,6 +104,7 @@ class _SessionEditBodyState extends ConsumerState<_SessionEditBody> {
           if (!didPop) setState(() => _pickingCoach = false);
         },
         child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           children: [
@@ -126,6 +124,7 @@ class _SessionEditBodyState extends ConsumerState<_SessionEditBody> {
     }
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
       children: [

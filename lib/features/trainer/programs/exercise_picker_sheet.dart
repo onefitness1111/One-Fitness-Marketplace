@@ -28,17 +28,14 @@ Future<ExerciseDef?> showExercisePickerSheet(
   return showFluidSheet<ExerciseDef>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SizedBox(
-        height: keyboardSheetHeight(ctx),
-        child: _ExercisePickerBody(
-          boxingToggle: boxingToggle,
-          initialMuscle: initialMuscle,
-          excludeId: excludeId,
-          excludeName: excludeName,
-          note: note,
-        ),
+    builder: (ctx) => SizedBox(
+      height: keyboardSheetHeight(ctx),
+      child: _ExercisePickerBody(
+        boxingToggle: boxingToggle,
+        initialMuscle: initialMuscle,
+        excludeId: excludeId,
+        excludeName: excludeName,
+        note: note,
       ),
     ),
   );
@@ -145,7 +142,8 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
           if (!didPop) setState(() => _custom = false);
         },
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: _pickerPadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -205,7 +203,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
         return e.name.toLowerCase().contains(q) || (e.description ?? "").toLowerCase().contains(q);
       }).toList();
       return Padding(
-        padding: const EdgeInsets.all(18),
+        padding: _pickerPadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -231,6 +229,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             const SizedBox(height: 8),
             Expanded(
               child: ListView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.zero,
                 children: drills
                     .map((e) => AppCard(
@@ -263,7 +262,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
     }).toList();
 
     return Padding(
-      padding: const EdgeInsets.all(18),
+      padding: _pickerPadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -291,6 +290,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
           SizedBox(
             height: 32,
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.zero,
               children: [
@@ -304,6 +304,7 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             child: visible.isEmpty
                 ? const HintBox(text: "No exercises match — try Custom to add one.")
                 : ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.zero,
                     children: visible
                         .map((e) => AppCard(
@@ -329,6 +330,11 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
       ),
     );
   }
+}
+
+EdgeInsets _pickerPadding(BuildContext context) {
+  final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+  return keyboardOpen ? const EdgeInsets.fromLTRB(14, 4, 14, 8) : const EdgeInsets.all(18);
 }
 
 class _MuscleChip extends StatelessWidget {
