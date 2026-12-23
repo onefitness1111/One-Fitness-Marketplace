@@ -32,6 +32,8 @@ void main() {
     expect(motionTactilePress, const Duration(milliseconds: 110));
     expect(motionPressScaleButton, 0.95);
     expect(motionPressScaleCard, 0.97);
+    expect(motionConfirmPulse, const Duration(milliseconds: 200));
+    expect(motionHapticDebounce, const Duration(milliseconds: 50));
   });
 
   test("PR 209 and PR 210 timings stay exported from the motion kit", () {
@@ -55,7 +57,9 @@ void main() {
     expect(formatRollingNumber(18, suffix: " kcal"), "18 kcal");
   });
 
-  testWidgets("reduceMotionOf follows MediaQuery.disableAnimations", (tester) async {
+  testWidgets("reduceMotionOf follows MediaQuery.disableAnimations", (
+    tester,
+  ) async {
     late bool reduced;
     await tester.pumpWidget(
       _app(
@@ -71,7 +75,10 @@ void main() {
     expect(reduced, isTrue);
   });
 
-  testWidgets("haptic helpers stay quiet under Reduce Motion", (tester) async {
+  testWidgets("haptic helpers still confirm under Reduce Motion", (
+    tester,
+  ) async {
+    resetMotionConfirmGuards();
     await tester.pumpWidget(
       _app(
         Builder(
@@ -87,7 +94,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets("TactilePress scales a button down and releases with no bounce", (tester) async {
+  testWidgets("TactilePress scales a button down and releases with no bounce", (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _app(
         TactilePress.button(
@@ -97,7 +106,9 @@ void main() {
     );
 
     final rest = tester.getSize(find.text("Save"));
-    final gesture = await tester.startGesture(tester.getCenter(find.text("Save")));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text("Save")),
+    );
     await tester.pump();
     await tester.pump(motionTactilePress);
     final pressed = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
@@ -111,27 +122,36 @@ void main() {
     final released = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
     expect(released.scale, 1.0);
     expect(tester.getSize(find.text("Save")), rest);
+    await tester.pump(motionConfirmPulse);
   });
 
-  testWidgets("TactilePress uses the card scale and skips motion when reduced", (tester) async {
-    await tester.pumpWidget(
-      _app(
-        TactilePress.card(
-          child: const SizedBox(width: 120, height: 48, child: Text("Card")),
+  testWidgets(
+    "TactilePress uses the card scale and skips motion when reduced",
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          TactilePress.card(
+            child: const SizedBox(width: 120, height: 48, child: Text("Card")),
+          ),
+          reduceMotion: true,
         ),
-        reduceMotion: true,
-      ),
-    );
+      );
 
-    final gesture = await tester.startGesture(tester.getCenter(find.text("Card")));
-    await tester.pump();
-    final pressed = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
-    expect(pressed.scale, 1.0);
-    expect(pressed.duration, Duration.zero);
-    await gesture.up();
-  });
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text("Card")),
+      );
+      await tester.pump();
+      final pressed = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
+      expect(pressed.scale, 1.0);
+      expect(pressed.duration, Duration.zero);
+      await gesture.up();
+      await tester.pump();
+    },
+  );
 
-  testWidgets("shared gold button and tappable card use TactilePress", (tester) async {
+  testWidgets("shared gold button and tappable card use TactilePress", (
+    tester,
+  ) async {
     var taps = 0;
     await tester.pumpWidget(
       _app(
@@ -149,9 +169,12 @@ void main() {
     await tester.tap(find.text("Book"));
     await tester.tap(find.text("Session"));
     expect(taps, 2);
+    await tester.pump(motionConfirmPulse);
   });
 
-  testWidgets("RollingNumber rolls to the new value and settles on the label", (tester) async {
+  testWidgets("RollingNumber rolls to the new value and settles on the label", (
+    tester,
+  ) async {
     var value = 12;
     await tester.pumpWidget(
       _app(
@@ -162,7 +185,10 @@ void main() {
               RollingNumber(
                 value: value,
                 suffix: " kcal",
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               TextButton(
                 onPressed: () => setState(() => value = 18),
@@ -184,7 +210,9 @@ void main() {
     expect(find.text("18 kcal"), findsOneWidget);
   });
 
-  testWidgets("RollingNumber jumps instantly when Reduce Motion is on", (tester) async {
+  testWidgets("RollingNumber jumps instantly when Reduce Motion is on", (
+    tester,
+  ) async {
     var value = 4;
     await tester.pumpWidget(
       _app(
@@ -209,7 +237,9 @@ void main() {
     expect(find.text("9"), findsOneWidget);
   });
 
-  testWidgets("SmoothListColumn glides remaining rows after a removal", (tester) async {
+  testWidgets("SmoothListColumn glides remaining rows after a removal", (
+    tester,
+  ) async {
     var items = ["Eggs", "Oats", "Milk"];
     await tester.pumpWidget(
       _app(
@@ -250,49 +280,46 @@ void main() {
     expect(find.text("Oats"), findsNothing);
     expect(find.text("Eggs"), findsOneWidget);
     expect(find.text("Milk"), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text("Milk")).dy,
-      lessThan(milkTop),
-    );
+    expect(tester.getTopLeft(find.text("Milk")).dy, lessThan(milkTop));
   });
 
-  testWidgets("SmoothListColumn and SmoothCollapse skip animation under Reduce Motion", (tester) async {
-    var items = ["A", "B"];
-    var open = true;
-    await tester.pumpWidget(
-      _app(
-        StatefulBuilder(
-          builder: (context, setState) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SmoothCollapse(
-                visible: open,
-                child: const Text("Panel"),
-              ),
-              SmoothListColumn(
-                children: [
-                  for (final item in items)
-                    SmoothListEntry(id: item, child: Text(item)),
-                ],
-              ),
-              TextButton(
-                onPressed: () => setState(() {
-                  open = false;
-                  items = ["A"];
-                }),
-                child: const Text("Collapse"),
-              ),
-            ],
+  testWidgets(
+    "SmoothListColumn and SmoothCollapse skip animation under Reduce Motion",
+    (tester) async {
+      var items = ["A", "B"];
+      var open = true;
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SmoothCollapse(visible: open, child: const Text("Panel")),
+                SmoothListColumn(
+                  children: [
+                    for (final item in items)
+                      SmoothListEntry(id: item, child: Text(item)),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    open = false;
+                    items = ["A"];
+                  }),
+                  child: const Text("Collapse"),
+                ),
+              ],
+            ),
           ),
+          reduceMotion: true,
         ),
-        reduceMotion: true,
-      ),
-    );
+      );
 
-    await tester.tap(find.text("Collapse"));
-    await tester.pump();
-    expect(find.text("Panel"), findsNothing);
-    expect(find.text("B"), findsNothing);
-    expect(find.text("A"), findsOneWidget);
-  });
+      await tester.tap(find.text("Collapse"));
+      await tester.pump();
+      expect(find.text("Panel"), findsNothing);
+      expect(find.text("B"), findsNothing);
+      expect(find.text("A"), findsOneWidget);
+    },
+  );
 }

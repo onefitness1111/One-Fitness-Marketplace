@@ -2,7 +2,9 @@ import "package:flutter/material.dart";
 
 import "../motion/elastic_glide.dart";
 import "../motion/motion.dart";
+import "../motion/tactile_press.dart";
 import "../theme/app_colors.dart";
+import "tap_highlight.dart";
 
 /// On/off switch with the same Tap-pill stretch-and-glide as [SegmentedToggle].
 ///
@@ -37,7 +39,8 @@ class ElasticSwitch extends StatefulWidget {
   State<ElasticSwitch> createState() => _ElasticSwitchState();
 }
 
-class _ElasticSwitchState extends State<ElasticSwitch> with SingleTickerProviderStateMixin {
+class _ElasticSwitchState extends State<ElasticSwitch>
+    with SingleTickerProviderStateMixin {
   static const _trackW = 52.0;
   static const _trackH = 32.0;
   static const _thumb = 24.0;
@@ -57,7 +60,11 @@ class _ElasticSwitchState extends State<ElasticSwitch> with SingleTickerProvider
     super.initState();
     _fromOn = widget.value;
     _toOn = widget.value;
-    _glide = AnimationController(vsync: this, duration: motionPillGlide, value: 1);
+    _glide = AnimationController(
+      vsync: this,
+      duration: motionPillGlide,
+      value: 1,
+    );
   }
 
   @override
@@ -108,7 +115,8 @@ class _ElasticSwitchState extends State<ElasticSwitch> with SingleTickerProvider
     final rect = _thumbRect;
     final travel = _onLeft - _offLeft;
     if (travel <= 0) return widget.value ? 1 : 0;
-    return ((rect.left + rect.width / 2 - (_offLeft + _thumb / 2)) / travel).clamp(0.0, 1.0);
+    return ((rect.left + rect.width / 2 - (_offLeft + _thumb / 2)) / travel)
+        .clamp(0.0, 1.0);
   }
 
   void _toggle() {
@@ -148,62 +156,71 @@ class _ElasticSwitchState extends State<ElasticSwitch> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onChanged != null;
-    final activeThumb = widget.thumbColor ?? widget.activeThumbColor ?? AppColors.gold;
-    final inactiveThumb = widget.thumbColor ?? widget.inactiveThumbColor ?? AppColors.mute;
-    final activeTrack = widget.activeTrackColor ?? AppColors.gold.withValues(alpha: 0.35);
+    final activeThumb =
+        widget.thumbColor ?? widget.activeThumbColor ?? AppColors.gold;
+    final inactiveThumb =
+        widget.thumbColor ?? widget.inactiveThumbColor ?? AppColors.mute;
+    final activeTrack =
+        widget.activeTrackColor ?? AppColors.gold.withValues(alpha: 0.35);
     final inactiveTrack = widget.inactiveTrackColor ?? AppColors.line;
 
     return Semantics(
       toggled: widget.value,
       enabled: enabled,
       button: true,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.45,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? _toggle : null,
-          onHorizontalDragStart: enabled ? _onDragStart : null,
-          onHorizontalDragUpdate: enabled ? _onDragUpdate : null,
-          onHorizontalDragEnd: enabled ? _onDragEnd : null,
-          child: SizedBox(
-            width: _trackW,
-            height: 48,
-            child: Center(
-              child: AnimatedBuilder(
-                animation: _glide,
-                builder: (context, _) {
-                  final rect = _thumbRect;
-                  final t = _progress;
-                  final track = Color.lerp(inactiveTrack, activeTrack, t)!;
-                  final thumb = Color.lerp(inactiveThumb, activeThumb, t)!;
-                  return SizedBox(
-                    width: _trackW,
-                    height: _trackH,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: track,
-                        borderRadius: BorderRadius.circular(_trackH / 2),
-                      ),
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: rect.left,
-                            top: (_trackH - _thumb) / 2,
-                            width: rect.width,
-                            height: _thumb,
-                            child: DecoratedBox(
-                              key: const Key("elastic-switch-thumb"),
-                              decoration: BoxDecoration(
-                                color: thumb,
-                                borderRadius: BorderRadius.circular(_thumb / 2),
+      child: TactilePress(
+        enabled: enabled,
+        pulseRadius: BorderRadius.circular(_trackH / 2),
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? _toggle : null,
+            onHorizontalDragStart: enabled ? _onDragStart : null,
+            onHorizontalDragUpdate: enabled ? _onDragUpdate : null,
+            onHorizontalDragEnd: enabled ? _onDragEnd : null,
+            child: SizedBox(
+              width: _trackW,
+              height: 48,
+              child: Center(
+                child: AnimatedBuilder(
+                  animation: _glide,
+                  builder: (context, _) {
+                    final rect = _thumbRect;
+                    final t = _progress;
+                    final track = Color.lerp(inactiveTrack, activeTrack, t)!;
+                    final thumb = Color.lerp(inactiveThumb, activeThumb, t)!;
+                    return SizedBox(
+                      width: _trackW,
+                      height: _trackH,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: track,
+                          borderRadius: BorderRadius.circular(_trackH / 2),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              left: rect.left,
+                              top: (_trackH - _thumb) / 2,
+                              width: rect.width,
+                              height: _thumb,
+                              child: DecoratedBox(
+                                key: const Key("elastic-switch-thumb"),
+                                decoration: BoxDecoration(
+                                  color: thumb,
+                                  borderRadius: BorderRadius.circular(
+                                    _thumb / 2,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -240,7 +257,7 @@ class ElasticSwitchListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return TapHighlight(
       onTap: onChanged == null ? null : () => onChanged!(!value),
       child: Padding(
         padding: contentPadding ?? EdgeInsets.zero,
