@@ -294,7 +294,7 @@ class _ProductDetailState extends ConsumerState<_ProductDetail> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BackBar(onBack: widget.onBack, title: "Shop"),
           const SizedBox(height: 12),

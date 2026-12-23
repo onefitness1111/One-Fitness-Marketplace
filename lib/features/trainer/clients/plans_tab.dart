@@ -781,18 +781,17 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 const SizedBox(height: 8),
                 const HintBox(text: "Not visible to this client until you approve it. Review the days, edit anything that needs a coach's touch, then approve to assign it."),
                 const SizedBox(height: 10),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: FluidActionButton(busy: _busy, onPressed: () => _editWorkout(p), child: const Text("Review & Edit"))),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: SwipeToConfirmSlider(
-                        label: "Approve & Assign",
-                        successLabel: "Assigned",
-                        enabled: !_busy,
-                        busy: _busy,
-                        onConfirmed: _busy ? null : () => _approveWorkoutDraft(p),
-                      ),
+                    FluidActionButton(full: true, busy: _busy, onPressed: () => _editWorkout(p), child: const Text("Review & Edit")),
+                    const SizedBox(height: 6),
+                    SwipeToConfirmSlider(
+                      label: "Approve & Assign",
+                      successLabel: "Assigned",
+                      enabled: !_busy,
+                      busy: _busy,
+                      onConfirmed: _busy ? null : () => _approveWorkoutDraft(p),
                     ),
                   ],
                 ),
@@ -888,18 +887,17 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
                 const SizedBox(height: 8),
                 const HintBox(text: "Approving fills in this client's Training/Rest Day Targets, including water in liters, and Calorie Budget from this draft. Review it first if you'd like to adjust anything."),
                 const SizedBox(height: 10),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: FluidActionButton(busy: _busy, onPressed: () => widget.onEditNutrition(), child: const Text("Review & Edit"))),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: SwipeToConfirmSlider(
-                        label: "Approve & Assign",
-                        successLabel: "Assigned",
-                        enabled: !_busy,
-                        busy: _busy,
-                        onConfirmed: _busy ? null : () => _approveNutritionDraft(p),
-                      ),
+                    FluidActionButton(full: true, busy: _busy, onPressed: () => widget.onEditNutrition(), child: const Text("Review & Edit")),
+                    const SizedBox(height: 6),
+                    SwipeToConfirmSlider(
+                      label: "Approve & Assign",
+                      successLabel: "Assigned",
+                      enabled: !_busy,
+                      busy: _busy,
+                      onConfirmed: _busy ? null : () => _approveNutritionDraft(p),
                     ),
                   ],
                 ),

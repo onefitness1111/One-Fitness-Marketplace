@@ -188,7 +188,7 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BackBar(onBack: widget.onBack, title: "Profile"),
           const SizedBox(height: 10),

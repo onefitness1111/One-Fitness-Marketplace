@@ -301,7 +301,7 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
             padding: const EdgeInsets.all(18),
             child: CrispEntrance(
               child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SectionLabel(_sectionTitle(_tab)),
                 const SizedBox(height: 8),
