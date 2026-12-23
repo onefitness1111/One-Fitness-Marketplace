@@ -41,6 +41,14 @@ const motionTactilePress = Duration(milliseconds: 110);
 const motionPressScaleButton = 0.95;
 const motionPressScaleCard = 0.97;
 
+/// Confirm pulse after a clean tap. Fast enough to feel crisp, short
+/// enough that a following navigation never waits on it.
+const motionConfirmPulse = Duration(milliseconds: 200);
+
+/// Light and selection ticks that land inside this window count as one
+/// pulse, so a nested button's own tap haptic never doubles the confirm.
+const motionHapticDebounce = Duration(milliseconds: 50);
+
 /// PR 2 fluid card and screen transitions. Same Apple Fitness+ cubic as
 /// [motionLuxuryCurve], ~320ms, zero bounce.
 const motionCrispCurve = motionLuxuryCurve;
@@ -77,10 +85,13 @@ bool reduceMotionOrAccessibleOf(BuildContext context) =>
 Duration motionDurationOf(BuildContext context, Duration duration) =>
     reduceMotionOf(context) ? Duration.zero : duration;
 
+DateTime? _lastConfirmHapticAt;
+int? _lastConfirmPulsePointer;
+DateTime? _lastConfirmPulseAt;
+
 bool _hapticsAllowed(BuildContext? context) {
   if (context == null) return true;
-  if (!context.mounted) return false;
-  return !reduceMotionOf(context);
+  return context.mounted;
 }
 
 void _runHaptic(Future<void> Function() haptic) {
@@ -91,28 +102,65 @@ void _runHaptic(Future<void> Function() haptic) {
   }
 }
 
-/// Light selection tick. No-ops under Reduce Motion and in tests that
-/// have no haptic engine.
+/// True when this light/selection tick should actually fire. Nested tap
+/// handlers that also request a light pulse inside [motionHapticDebounce]
+/// share the first tick.
+bool _claimConfirmHaptic() {
+  final now = DateTime.now();
+  final last = _lastConfirmHapticAt;
+  if (last != null && now.difference(last) < motionHapticDebounce) {
+    return false;
+  }
+  _lastConfirmHapticAt = now;
+  return true;
+}
+
+/// Nested [TactilePress] widgets (a button inside a card) both see the
+/// same pointer-up. The first claimant paints the visual pulse.
+bool claimConfirmPulse(int pointer) {
+  final now = DateTime.now();
+  final last = _lastConfirmPulseAt;
+  if (_lastConfirmPulsePointer == pointer &&
+      last != null &&
+      now.difference(last) < motionHapticDebounce) {
+    return false;
+  }
+  _lastConfirmPulsePointer = pointer;
+  _lastConfirmPulseAt = now;
+  return true;
+}
+
+/// Clears haptic and pulse coalescing. Tests call this between cases.
+@visibleForTesting
+void resetMotionConfirmGuards() {
+  _lastConfirmHapticAt = null;
+  _lastConfirmPulsePointer = null;
+  _lastConfirmPulseAt = null;
+}
+
+/// Light selection tick. No-ops in tests that have no haptic engine.
+/// Reduce Motion skips animation, not this confirmation tick.
 void motionHapticSelection([BuildContext? context]) {
   if (!_hapticsAllowed(context)) return;
+  if (!_claimConfirmHaptic()) return;
   _runHaptic(HapticFeedback.selectionClick);
 }
 
-/// Light impact. No-ops under Reduce Motion and in tests that have no
-/// haptic engine.
+/// Light impact. No-ops in tests that have no haptic engine.
+/// Reduce Motion skips animation, not this confirmation tick.
 void motionHapticLight([BuildContext? context]) {
   if (!_hapticsAllowed(context)) return;
+  if (!_claimConfirmHaptic()) return;
   _runHaptic(HapticFeedback.lightImpact);
 }
 
-/// Medium impact for a pickup or a drop. No-ops under Reduce Motion.
+/// Medium impact for a pickup or a drop. No-ops when [context] is gone.
 void motionHapticMedium([BuildContext? context]) {
   if (!_hapticsAllowed(context)) return;
   _runHaptic(HapticFeedback.mediumImpact);
 }
 
-/// Success confirmation. No-ops under Reduce Motion and in tests that
-/// have no haptic engine.
+/// Success confirmation. No-ops in tests that have no haptic engine.
 void motionHapticSuccess([BuildContext? context]) {
   if (!_hapticsAllowed(context)) return;
   _runHaptic(HapticFeedback.lightImpact);

@@ -9,13 +9,22 @@ import "../motion/tactile_press.dart";
 /// AppCard's own GestureDetector, ...) keeps working exactly as before; this
 /// widget only ever observes pointer events, it never claims them.
 class PressableScale extends StatelessWidget {
-  const PressableScale({super.key, required this.child, this.scale = motionPressScaleCard});
+  const PressableScale({
+    super.key,
+    required this.child,
+    this.scale = motionPressScaleCard,
+  });
 
   final Widget child;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
-    return TactilePress(scale: scale, child: child);
+    return TactilePress(
+      scale: scale,
+      confirmPulse: true,
+      haptic: true,
+      child: child,
+    );
   }
 }

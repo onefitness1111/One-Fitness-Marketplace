@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "../motion/motion.dart";
+import "../motion/tactile_press.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
 
@@ -48,8 +49,8 @@ class TapHighlight extends StatefulWidget {
   /// A light tap through the phone's haptic engine. Used for buttons.
   final bool haptic;
 
-  /// Cards already scale through [TactilePress], so they turn this off to
-  /// avoid a double compress. Standalone chips and rows keep the press.
+  /// When false, the confirm pulse still plays but the control does not
+  /// compress. Nested cards that already scale can turn this off.
   final bool scaleOnPress;
 
   bool get _enabled =>
@@ -75,7 +76,9 @@ class _TapHighlightState extends State<TapHighlight> {
     final enabled = widget._enabled;
     final show = enabled && (_pressed || widget.selected);
     final color = _pressed ? AppColors.pressOverlay : AppColors.selectedOverlay;
-    return Listener(
+    // Keep the wash mounted while it is clear. Inserting it on
+    // finger-down rebuilds the card and drops a button's press.
+    final highlighted = Listener(
       onPointerDown: enabled ? (_) => _setPressed(true) : null,
       onPointerUp: enabled ? (_) => _setPressed(false) : null,
       onPointerCancel: enabled ? (_) => _setPressed(false) : null,
@@ -91,27 +94,29 @@ class _TapHighlightState extends State<TapHighlight> {
         onLongPress: widget.onLongPress,
         onLongPressStart: widget.onLongPressStart,
         behavior: widget.behavior,
-        child: AnimatedScale(
-          scale: widget.scaleOnPress &&
-                  enabled &&
-                  _pressed &&
-                  !reduceMotionOf(context)
-              ? motionPressScaleCard
-              : 1,
-          duration: motionDurationOf(context, motionTactilePress),
-          curve: motionLuxuryCurve,
-          // Keep the wash mounted while it is clear. Inserting it on
-          // finger-down rebuilds the card and drops a button's press.
-          child: TapWash(
-            color: show ? color : Colors.transparent,
-            borderRadius: widget.shape == BoxShape.circle
-                ? null
-                : widget.borderRadius,
-            shape: widget.shape,
-            child: widget.child,
-          ),
+        child: TapWash(
+          color: show ? color : Colors.transparent,
+          borderRadius: widget.shape == BoxShape.circle
+              ? null
+              : widget.borderRadius,
+          shape: widget.shape,
+          child: widget.child,
         ),
       ),
+    );
+    // A parent [TactilePress] already owns scale and the confirm pulse
+    // (shop cards, calendar cells). Adding another would double-compress.
+    if (context.findAncestorWidgetOfExactType<TactilePress>() != null) {
+      return highlighted;
+    }
+    return TactilePress(
+      enabled: enabled,
+      haptic: enabled,
+      confirmPulse: enabled,
+      scale: widget.scaleOnPress ? motionPressScaleCard : 1.0,
+      pulseRadius: widget.shape == BoxShape.circle ? null : widget.borderRadius,
+      pulseShape: widget.shape,
+      child: highlighted,
     );
   }
 }

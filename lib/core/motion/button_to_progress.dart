@@ -2,12 +2,12 @@ import "dart:math" as math;
 
 import "package:flutter/material.dart";
 import "package:flutter/scheduler.dart";
-import "package:flutter/services.dart";
 
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
 import "../theme/app_theme.dart";
 import "motion.dart";
+import "tactile_press.dart";
 
 /// Smooth 0 → ~92% curve used when the backend does not report steps.
 ///
@@ -246,11 +246,14 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
   }
 
   void _tap() {
-    if (widget.onPressed == null || widget.running || _finishing || _morph.value > 0.5) {
+    if (widget.onPressed == null ||
+        widget.running ||
+        _finishing ||
+        _morph.value > 0.5) {
       return;
     }
     if (LoginPrompts.claim()) return;
-    HapticFeedback.lightImpact();
+    motionHapticLight(context);
     widget.onPressed!();
   }
 
@@ -309,64 +312,72 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
                     child: SizedBox(
                       width: trackVisible ? maxW : null,
                       height: height,
-                      child: Material(
-                        key: const Key("button-to-progress"),
-                        color: trackVisible && morph >= 0.5
-                            ? AppColors.line
-                            : fill,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(radius),
-                          side: BorderSide(color: border),
-                        ),
-                        child: InkWell(
-                          onTap: widget.running || _finishing || morph > 0.5
-                              ? null
-                              : (widget.onPressed == null ? null : _tap),
-                          customBorder: RoundedRectangleBorder(
+                      child: TactilePress.button(
+                        enabled:
+                            !(widget.running ||
+                                _finishing ||
+                                morph > 0.5 ||
+                                widget.onPressed == null),
+                        pulseRadius: BorderRadius.circular(radius),
+                        child: Material(
+                          key: const Key("button-to-progress"),
+                          color: trackVisible && morph >= 0.5
+                              ? AppColors.line
+                              : fill,
+                          shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(radius),
+                            side: BorderSide(color: border),
                           ),
-                          overlayColor: AppTheme.pressedOverlay(
-                            AppColors.pressOverlay,
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (barOpacity > 0)
-                                Opacity(
-                                  opacity: barOpacity,
-                                  child: _TrackFill(progress: progress),
-                                ),
-                              if (labelOpacity > 0.02)
-                                Opacity(
-                                  opacity: labelOpacity,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                    ),
-                                    child: Center(
-                                      child: DefaultTextStyle(
-                                        style: TextStyle(
-                                          fontFamily: DefaultTextStyle.of(
-                                            context,
-                                          ).style.fontFamily,
-                                          fontWeight: widget.ghost
-                                              ? FontWeight.w600
-                                              : FontWeight.w700,
-                                          fontSize: 14,
-                                          color: fg,
-                                        ),
-                                        child: IconTheme(
-                                          data: IconThemeData(
+                          child: InkWell(
+                            onTap: widget.running || _finishing || morph > 0.5
+                                ? null
+                                : (widget.onPressed == null ? null : _tap),
+                            customBorder: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(radius),
+                            ),
+                            overlayColor: AppTheme.pressedOverlay(
+                              AppColors.pressOverlay,
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (barOpacity > 0)
+                                  Opacity(
+                                    opacity: barOpacity,
+                                    child: _TrackFill(progress: progress),
+                                  ),
+                                if (labelOpacity > 0.02)
+                                  Opacity(
+                                    opacity: labelOpacity,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                      child: Center(
+                                        child: DefaultTextStyle(
+                                          style: TextStyle(
+                                            fontFamily: DefaultTextStyle.of(
+                                              context,
+                                            ).style.fontFamily,
+                                            fontWeight: widget.ghost
+                                                ? FontWeight.w600
+                                                : FontWeight.w700,
+                                            fontSize: 14,
                                             color: fg,
-                                            size: 16,
                                           ),
-                                          child: widget.child,
+                                          child: IconTheme(
+                                            data: IconThemeData(
+                                              color: fg,
+                                              size: 16,
+                                            ),
+                                            child: widget.child,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

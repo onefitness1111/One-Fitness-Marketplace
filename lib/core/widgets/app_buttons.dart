@@ -1,5 +1,5 @@
 import "package:flutter/material.dart";
-import "package:flutter/services.dart";
+import "../motion/motion.dart";
 import "../session/login_prompts.dart";
 import "../theme/app_colors.dart";
 import "../theme/app_theme.dart";
@@ -7,7 +7,12 @@ import "../motion/tactile_press.dart";
 
 /// Mirrors FormPrimitives.jsx `BtnGold` — solid gold pill button.
 class BtnGold extends StatelessWidget {
-  const BtnGold({super.key, required this.onPressed, required this.child, this.full = false});
+  const BtnGold({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.full = false,
+  });
 
   final VoidCallback? onPressed;
   final Widget child;
@@ -21,7 +26,7 @@ class BtnGold extends StatelessWidget {
           ? null
           : () {
               if (LoginPrompts.claim()) return;
-              HapticFeedback.lightImpact();
+              motionHapticLight(context);
               onPressed!();
             },
       style: ElevatedButton.styleFrom(
@@ -32,7 +37,11 @@ class BtnGold extends StatelessWidget {
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: TextStyle(fontFamily: font, fontWeight: FontWeight.w700, fontSize: 14),
+        textStyle: TextStyle(
+          fontFamily: font,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
       child: child,
     );
@@ -43,7 +52,12 @@ class BtnGold extends StatelessWidget {
 
 /// Mirrors FormPrimitives.jsx `BtnGhost` — outlined muted button.
 class BtnGhost extends StatelessWidget {
-  const BtnGhost({super.key, required this.onPressed, required this.child, this.full = false});
+  const BtnGhost({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.full = false,
+  });
 
   final VoidCallback? onPressed;
   final Widget child;
@@ -57,7 +71,7 @@ class BtnGhost extends StatelessWidget {
           ? null
           : () {
               if (LoginPrompts.claim()) return;
-              HapticFeedback.lightImpact();
+              motionHapticLight(context);
               onPressed!();
             },
       style: OutlinedButton.styleFrom(
@@ -65,7 +79,11 @@ class BtnGhost extends StatelessWidget {
         side: BorderSide(color: AppColors.line),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: TextStyle(fontFamily: font, fontWeight: FontWeight.w600, fontSize: 14),
+        textStyle: TextStyle(
+          fontFamily: font,
+          fontWeight: FontWeight.w600,
+          fontSize: 14,
+        ),
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
       child: child,
     );
