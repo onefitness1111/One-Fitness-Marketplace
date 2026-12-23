@@ -249,20 +249,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return showFluidSheet(
       context: context,
       background: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: _RecipientSetup(
-          realCandidates: realCandidates,
-          businessName: businessName,
-          initialRecipientId: _recipientId,
-          initialChannels: _channels,
-          confirmLabel: "Save",
-          onCancel: () => Navigator.of(ctx).pop(),
-          onConfirm: (recipientId, channels) {
-            Navigator.of(ctx).pop();
-            _confirmSetup(recipientId, channels);
-          },
-        ),
+      builder: (ctx) => _RecipientSetup(
+        realCandidates: realCandidates,
+        businessName: businessName,
+        initialRecipientId: _recipientId,
+        initialChannels: _channels,
+        confirmLabel: "Save",
+        onCancel: () => Navigator.of(ctx).pop(),
+        onConfirm: (recipientId, channels) {
+          Navigator.of(ctx).pop();
+          _confirmSetup(recipientId, channels);
+        },
       ),
     );
   }
@@ -564,6 +561,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: thread.isEmpty
                 ? LayoutBuilder(
                     builder: (context, constraints) => ListView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         SizedBox(
@@ -583,6 +581,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     ),
                   )
                 : ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     controller: _scrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -850,6 +849,7 @@ class _RecipientSetupState extends ConsumerState<_RecipientSetup> {
     final canConfirm = _recipientId != null && canSendOn(_channels);
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 4),
       children: [
@@ -1056,11 +1056,12 @@ class _CoachSearchSheetState extends State<_CoachSearchSheet> {
             return nameMatch || discMatch || locMatch;
           }).toList();
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SizedBox(
-        height: sheetFillHeight(context, fraction: 0.7),
-        child: Column(
+    return SizedBox(
+      height: sheetFillHeight(
+        context,
+        fraction: MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.88 : 0.7,
+      ),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
@@ -1085,6 +1086,7 @@ class _CoachSearchSheetState extends State<_CoachSearchSheet> {
                       child: HintBox(text: "No coaches match your search."),
                     )
                   : ListView.builder(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                       itemCount: results.length,
                       itemBuilder: (context, i) {
@@ -1124,7 +1126,6 @@ class _CoachSearchSheetState extends State<_CoachSearchSheet> {
             ),
           ],
         ),
-      ),
     );
   }
 }

@@ -96,10 +96,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
     final overBudget = budget != null && budget > 0 && macros.calories > budget * 1.1;
     final canRecalculate = computeMacrosFromIngredients(ings) != null;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        child: SizedBox(
+    return SizedBox(
           height: sheetFillHeight(context, fraction: 0.85),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,6 +179,7 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
               ),
               Expanded(
                 child: ListView.builder(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
                   itemCount: ings.length,
                   itemBuilder: (ctx, i) {
@@ -258,8 +256,6 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }

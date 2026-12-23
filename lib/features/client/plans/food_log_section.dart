@@ -419,14 +419,11 @@ class _FoodLogSectionState extends ConsumerState<FoodLogSection> {
     return showFluidSheet<FoodLogItem>(
       context: context,
       background: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: PlateEstimateConfirm(
-          plate: plate,
-          weightLabel: submission.amountLabel,
-          portionUnit: submission.unit,
-          note: submission.note,
-        ),
+      builder: (ctx) => PlateEstimateConfirm(
+        plate: plate,
+        weightLabel: submission.amountLabel,
+        portionUnit: submission.unit,
+        note: submission.note,
       ),
     );
   }
@@ -1150,9 +1147,11 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.card,
-      child: SafeArea(
       child: SizedBox(
-        height: sheetFillHeight(context, fraction: 0.78),
+        height: sheetFillHeight(
+          context,
+          fraction: MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.88 : 0.78,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1165,7 +1164,6 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
             Expanded(child: _body()),
           ],
         ),
-      ),
       ),
     );
   }
@@ -1187,6 +1185,7 @@ class _AddFoodSheetState extends ConsumerState<AddFoodSheet> {
         );
       default:
         return ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(18),
           children: [
             if (widget.myFoods.isNotEmpty) ...[
@@ -1367,11 +1366,6 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
     }).take(12).toList();
     final qty = double.tryParse(_qty.text.trim()) ?? 0;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: SizedBox(
-          height: sheetFillHeight(context, fraction: 0.7),
-          child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1380,6 +1374,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 SizedBox(
                   height: 34,
                   child: ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     scrollDirection: Axis.horizontal,
                     children: [
                       for (final meal in _meals)
@@ -1403,6 +1398,7 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 SizedBox(
                   height: 34,
                   child: ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     scrollDirection: Axis.horizontal,
                     children: [
                       for (final diet in _diets)
@@ -1426,6 +1422,8 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 const SizedBox(height: 8),
                 Expanded(
                   child: ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.zero,
                     children: [
                       if (myHits.isNotEmpty) ...[
                         Padding(
@@ -1495,9 +1493,6 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 ],
               ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1814,6 +1809,7 @@ class _FadingChipRowState extends State<_FadingChipRow> {
       child: Stack(
         children: [
           SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             key: Key(widget.id),
             controller: _controller,
             scrollDirection: Axis.horizontal,
@@ -2184,7 +2180,8 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
       );
     }
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2274,8 +2271,8 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: ListView(
+    return ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         shrinkWrap: true,
         padding: const EdgeInsets.all(18),
         children: [
@@ -2338,7 +2335,6 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
               child: const Text("Log this estimate"),
             ),
           ],
-        ),
     );
   }
 }

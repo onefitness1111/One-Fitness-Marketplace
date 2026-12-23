@@ -22,10 +22,7 @@ Future<void> showClientMoveSheet(
   return showFluidSheet(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _ClientMoveBody(booking: booking, clientName: clientName),
-    ),
+    builder: (ctx) => _ClientMoveBody(booking: booking, clientName: clientName),
   );
 }
 
@@ -136,6 +133,7 @@ class _ClientMoveBodyState extends ConsumerState<_ClientMoveBody> {
             s.slot == widget.booking.slot)).toList();
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
       children: [

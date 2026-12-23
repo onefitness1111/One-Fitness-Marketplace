@@ -55,10 +55,8 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
   @override
   Widget build(BuildContext context) {
     final menu = _menuStyle(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: SingleChildScrollView(
+    return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -161,8 +159,6 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
                 child: const Text("Estimate plate"),
               ),
             ],
-          ),
-        ),
       ),
     );
   }

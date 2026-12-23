@@ -299,6 +299,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
         body: msgs.isEmpty
             ? const SizedBox.shrink()
             : ListView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(16),
                 children: [
                   Padding(
@@ -533,9 +534,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
     return showMorphSheet(
       context: source,
       background: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: _RecipientSetup(
+      builder: (ctx) => _RecipientSetup(
           roster: roster,
           viewerIsOwner: ref.read(trainerAuthProvider) == "owner",
           staff: _newChatTeammates,
@@ -549,7 +548,6 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
             _confirmSetup(recipientId, channels);
           },
         ),
-      ),
     );
   }
 
@@ -1083,6 +1081,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
             child: thread.isEmpty
                 ? LayoutBuilder(
                     builder: (context, constraints) => ListView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         SizedBox(
@@ -1102,6 +1101,7 @@ class _CoachChatScreenState extends ConsumerState<CoachChatScreen> {
                     ),
                   )
                 : ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     controller: _scrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1336,6 +1336,7 @@ class _RecipientSetupState extends State<_RecipientSetup> {
         .toList();
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 4),
       children: [

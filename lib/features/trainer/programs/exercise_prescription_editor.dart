@@ -9,10 +9,7 @@ Future<ExercisePrescription?> showExercisePrescriptionEditor(BuildContext contex
   return showFluidSheet<ExercisePrescription>(
     context: context,
     background: AppColors.card,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _Editor(exercise: exercise),
-    ),
+    builder: (ctx) => _Editor(exercise: exercise),
   );
 }
 

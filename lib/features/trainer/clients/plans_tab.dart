@@ -198,6 +198,7 @@ class _PlansTabState extends ConsumerState<PlansTab> {
             "nutrition" => NutritionBuilderScreen(clientId: widget.clientId, existing: record.nutrition),
             "food" => ClientFoodLogView(clientId: widget.clientId),
             _ => SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(18),
                 child: _ProgramsPanel(
                   clientId: widget.clientId,
@@ -603,7 +604,7 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
       context: context,
       background: AppColors.card,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 8),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1381,7 +1382,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
       context: context,
       background: AppColors.card,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom, left: 18, right: 18, top: 8),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1514,6 +1515,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final supported = resolveCommittedDays(stated: stated, kind: plan?.kind.name, maxSessions: plan?.maxSessions);
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       key: const ValueKey("client-profile-program-scroll"),
       controller: _programScroll,
       primary: false,

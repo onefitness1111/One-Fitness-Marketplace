@@ -124,10 +124,7 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
     final saved = await showFluidSheet<bool>(
       context: context,
       background: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: const _OwnPhoneSheet(),
-      ),
+      builder: (ctx) => const _OwnPhoneSheet(),
     );
     if (saved == true) await _load();
   }

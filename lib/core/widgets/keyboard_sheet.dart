@@ -1,5 +1,3 @@
-import "dart:math" as math;
-
 import "package:flutter/material.dart";
 
 import "../motion/fluid_sheet.dart";
@@ -9,8 +7,9 @@ import "../theme/app_colors.dart";
 /// A bottom sheet that sits above the keyboard.
 ///
 /// Small centered pop-ups stay put when the keyboard opens, so the field
-/// and the Save button end up underneath it. This sheet adds the keyboard's
-/// height as padding and scrolls, the same way the schedule sheets do.
+/// and the Save button end up underneath it. Shared sheet chrome already
+/// lifts the body by the keyboard height; this sheet also scrolls so a
+/// drag dismisses the keys.
 Future<T?> showKeyboardSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -21,10 +20,10 @@ Future<T?> showKeyboardSheet<T>(
     background: AppColors.card,
     dismissible: dismissible,
     builder: (ctx) {
-      final keyboard = MediaQuery.viewInsetsOf(ctx).bottom;
       return Padding(
-        padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + keyboard),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: builder(ctx),
         ),
       );
@@ -32,11 +31,13 @@ Future<T?> showKeyboardSheet<T>(
   );
 }
 
-/// How tall a picker sheet should be once the keyboard is open: never a
-/// fixed 560 that runs under the keys, and never taller than the space left
-/// below the status bar.
+/// How tall a picker sheet should be. With the keyboard closed it keeps
+/// [preferred]. With the keyboard open it fills the sheet so several
+/// options stay visible above the keys, without covering the status bar.
 double keyboardSheetHeight(BuildContext context, {double preferred = 560}) {
-  final available = sheetFillHeight(context, preferred: preferred);
-  if (available < 280) return math.min(280, sheetMaxHeight(context));
-  return available;
+  final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+  if (keyboardOpen) {
+    return sheetFillHeight(context, fraction: 0.88);
+  }
+  return sheetFillHeight(context, preferred: preferred);
 }

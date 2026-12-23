@@ -166,7 +166,7 @@ Future<void> showBalanceBreakdownSheet(
                         error: true,
                       );
                     }
-                    return SingleChildScrollView(child: BalanceBreakdownView(breakdown: snap.data!));
+                    return SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, child: BalanceBreakdownView(breakdown: snap.data!));
                   },
                 ),
               ),

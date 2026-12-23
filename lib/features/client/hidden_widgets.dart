@@ -141,7 +141,10 @@ Future<void> showHiddenWidgetsSheet({
             });
           }
           return SafeArea(
+            top: false,
+            bottom: false,
             child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               key: const Key("hidden-widgets-sheet"),
               padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
               child: Column(
