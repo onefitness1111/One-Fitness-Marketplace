@@ -24,6 +24,9 @@ InvoiceDetails failedInvoice({
       retryEligible: retryEligible,
       paymentMethodOnFile: onFile,
       paymentMethodLabel: onFile ? "Visa •••• 4242" : "No payment method on file.",
+      paymentMethodId: onFile ? "pm_visa" : null,
+      paymentMethodBrand: onFile ? "Visa" : null,
+      paymentMethodLast4: onFile ? "4242" : null,
       hostedInvoiceUrl: "https://invoice.stripe.com/i/test",
       blockMessage: blockMessage,
     );
@@ -86,21 +89,61 @@ void main() {
     expect(find.text("This invoice was intentionally skipped."), findsOneWidget);
   });
 
-  testWidgets("confirmation sheet shows client, exact balance, and saved method", (tester) async {
+  testWidgets("confirmation sheet shows invoice ID, amount due, and payment method", (tester) async {
     await pumpScreen(tester, role: "owner", invoice: failedInvoice());
     await tester.tap(find.byKey(const Key("invoice-retry-payment")));
     await tester.pumpAndSettle();
     expect(find.text("Confirm retry"), findsOneWidget);
     expect(find.text("Sample Client A"), findsWidgets);
+    expect(find.text("in_failed"), findsWidgets);
     expect(find.text("\$99.00"), findsWidgets);
+    expect(find.text("pm_visa"), findsWidgets);
+    expect(find.text("Visa"), findsWidgets);
+    expect(find.text("4242"), findsWidgets);
     expect(find.text("Visa •••• 4242"), findsWidgets);
   });
 
-  testWidgets("confirmation sheet notices when no payment method is on file", (tester) async {
-    await pumpScreen(tester, role: "owner", invoice: failedInvoice(onFile: false));
+  testWidgets("a stale confirmation reloads details and asks to confirm again", (tester) async {
+    var loads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.themeFor(ThemeMode.dark, Brightness.dark),
+          home: Scaffold(
+            body: InvoiceDetailsScreen(
+              key: UniqueKey(),
+              clientId: "client-1",
+              role: "owner",
+              onBack: () {},
+              load: () async {
+                loads += 1;
+                return failedInvoice();
+              },
+              retry: () async => const InvoiceRetryResult(
+                outcome: "confirmation_stale",
+                message: "Confirm again",
+                code: "confirmation_stale",
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key("invoice-retry-payment")));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key("invoice-retry-confirm")));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Confirm the refreshed invoice ID"), findsOneWidget);
+    expect(loads, greaterThan(1));
+  });
+
+  testWidgets("no payment method hides Retry payment and shows a gold notice", (tester) async {
+    await pumpScreen(tester, role: "owner", invoice: failedInvoice(onFile: false));
+    expect(find.byKey(const Key("invoice-retry-payment")), findsNothing);
     expect(find.text("No payment method on file."), findsWidgets);
+    final goldNotice = tester.widgetList<Text>(find.text("No payment method on file.")).where((text) => text.style?.color == AppColors.gold);
+    expect(goldNotice, isNotEmpty);
   });
 
   testWidgets("retry stays locked while a request is in flight", (tester) async {

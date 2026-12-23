@@ -13,6 +13,8 @@ bool showRetryPaymentButton({
   if (invoice.paid) return false;
   if (invoice.status != "open") return false;
   if (invoice.amountDueCents <= 0) return false;
+  if (invoice.membershipPaused) return false;
+  if (!invoice.paymentMethodOnFile || (invoice.paymentMethodId ?? "").trim().isEmpty) return false;
   return true;
 }
 
@@ -26,6 +28,8 @@ String invoiceRetryOutcomeTitle(String outcome) {
       return "Processing";
     case "needs_customer_action":
       return "Needs customer action";
+    case "confirmation_stale":
+      return "Confirm again";
     default:
       return outcome;
   }
@@ -46,6 +50,8 @@ String invoiceRetryOutcomeBody(InvoiceRetryResult result) {
         return "Needs customer action. The customer must finish authentication (3DS / SCA).";
       }
       return "Needs customer action. The customer must finish authentication (3DS / SCA). Hosted invoice: $url";
+    case "confirmation_stale":
+      return "The invoice or payment method changed. Confirm the refreshed invoice ID, amount due, and payment method before retrying.";
     default:
       return result.detail ?? result.message;
   }

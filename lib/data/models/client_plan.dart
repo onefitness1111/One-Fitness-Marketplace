@@ -162,13 +162,15 @@ class ClientPlanEnrollment {
   /// invoice leaves the period and the session counts unchanged.
   final String? billingPeriodInvoiceId;
 
-  /// True when [today] ("YYYY-MM-DD") is in the held-sessions window.
-  bool holdActiveOn(String today) =>
-      heldSessions != null &&
-      heldFrom != null &&
-      heldUntil != null &&
-      today.compareTo(heldFrom!) >= 0 &&
-      today.compareTo(heldUntil!) < 0;
+  /// True when [today] ("YYYY-MM-DD") is in the freeze or the held-sessions
+  /// resume window. Held sessions stay in force from [frozenFrom] (or
+  /// [heldFrom] when the freeze start was not stored) until [heldUntil].
+  bool holdActiveOn(String today) {
+    if (heldSessions == null || heldUntil == null) return false;
+    final start = (frozenFrom != null && frozenFrom!.isNotEmpty) ? frozenFrom : heldFrom;
+    if (start == null || start.isEmpty) return false;
+    return today.compareTo(start) >= 0 && today.compareTo(heldUntil!) < 0;
+  }
 
   /// True when [date] falls in the held-sessions window, active or not.
   bool inHoldWindow(String date) =>
@@ -198,6 +200,7 @@ class ClientPlanEnrollment {
     String? billingPeriodStart,
     String? billingPeriodEnd,
     String? billingPeriodInvoiceId,
+    bool clearBillingPeriod = false,
   }) =>
       ClientPlanEnrollment(
         planId: planId,
@@ -228,9 +231,9 @@ class ClientPlanEnrollment {
         paymentMethod: paymentMethod,
         renewalDueOn: renewalDueOn,
         cashReceiptKey: cashReceiptKey,
-        billingPeriodStart: billingPeriodStart ?? this.billingPeriodStart,
-        billingPeriodEnd: billingPeriodEnd ?? this.billingPeriodEnd,
-        billingPeriodInvoiceId: billingPeriodInvoiceId ?? this.billingPeriodInvoiceId,
+        billingPeriodStart: clearBillingPeriod ? billingPeriodStart : (billingPeriodStart ?? this.billingPeriodStart),
+        billingPeriodEnd: clearBillingPeriod ? billingPeriodEnd : (billingPeriodEnd ?? this.billingPeriodEnd),
+        billingPeriodInvoiceId: clearBillingPeriod ? billingPeriodInvoiceId : (billingPeriodInvoiceId ?? this.billingPeriodInvoiceId),
       );
 
   Map<String, dynamic> toJson() => {

@@ -103,7 +103,6 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
           biometric: ref.read(biometricSignInProvider),
           role: BiometricAccountRole.client,
           email: email,
-          password: password,
         );
       }
       // The role read overlaps the first data round. loadAndSeedCoreData
@@ -142,20 +141,22 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
       });
       return;
     }
-    final credentials = unlocked.credentials!;
+    final session = unlocked.session!;
     try {
-      await SupabaseService.signIn(credentials.email, credentials.password);
+      await restoreUnlockedBiometricSession(session);
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "client", roleGate: roleF);
     } catch (e, st) {
-      // Saved password was rejected (changed, or the account is gone).
-      // Clear it so the next tap does not loop, and let them type it.
+      // Saved session was rejected (expired, signed out, or MFA needed).
+      // Clear it so the next tap does not loop, and let them type a password.
       // ignore: avoid_print
       print("[client biometric sign-in] failed: $e\n$st");
-      await biometric.disable(BiometricAccountRole.client);
+      await biometric.clearSession(BiometricAccountRole.client);
       if (!mounted) return;
       setState(() {
-        _biometricNotice = kBiometricCredentialsRejected;
+        _biometricNotice = e is BiometricMfaRequired
+            ? kBiometricMfaRequired
+            : kBiometricCredentialsRejected;
         _biometric = BiometricSignInSnapshot(
           availability: _biometric.availability,
           enabled: false,

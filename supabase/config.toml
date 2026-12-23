@@ -78,6 +78,10 @@ verify_jwt = true
 [functions.retry-invoice-payment]
 verify_jwt = true
 
+# Owner/admin dry-run (default) backfill of verified Stripe billing periods.
+[functions.backfill-membership-billing-period]
+verify_jwt = true
+
 [functions.notify-moderation]
 verify_jwt = true
 

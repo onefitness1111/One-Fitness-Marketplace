@@ -76,14 +76,26 @@ function storedPeriod(enrollment) {
 }
 
 /// Current counting window for one membership.
-export function resolveMembershipPeriod({ today, enrollment = null, anchorDay = null } = {}) {
+///
+/// A stored paid Stripe period wins. If today is on or after its end, the
+/// window stays open until a successful renewal writes the next period.
+/// With nothing stored, the window is estimated from the billing anchor.
+/// An unpaid renewal does not advance that estimate onto the next anchor
+/// day or calendar month.
+export function resolveMembershipPeriod({ today, enrollment = null, anchorDay = null, unpaid = false } = {}) {
   if (storedPeriod(enrollment)) {
     const start = enrollment.billingPeriodStart;
     const end = enrollment.billingPeriodEnd;
     const openEnded = String(today) >= end;
     return { start, end, openEnded, source: "stripe", key: start };
   }
-  return fallbackPeriodForDay(today, { anchorDay, startDate: enrollment?.startDate || null });
+  const current = fallbackPeriodForDay(today, { anchorDay, startDate: enrollment?.startDate || null });
+  if (!unpaid) return current;
+  const previous = fallbackPeriodForDay(dayBefore(current.start), {
+    anchorDay,
+    startDate: enrollment?.startDate || current.start,
+  });
+  return { start: previous.start, end: previous.end, openEnded: true, source: "fallback", key: previous.start };
 }
 
 export function periodContains(period, date) {
@@ -94,12 +106,16 @@ export function periodContains(period, date) {
 }
 
 /// True when a YYYY-MM or YYYY-MM-DD stamp belongs to this period.
+///
+/// A new stamp is the period start. An older YYYY-MM stamp matches when
+/// the period started in that month, so a December override stays in
+/// force on January 1 of a Dec 21 period. Today's calendar month is not
+/// enough on its own.
 export function periodStampApplies(stamp, { periodKey, today, periodStart = null } = {}) {
   if (!stamp) return false;
   if (stamp === periodKey) return true;
   if (!ISO_MONTH.test(stamp)) return false;
   if (periodKey === stamp || String(periodKey).startsWith(`${stamp}-`)) return true;
-  if (String(today || "").startsWith(stamp)) return true;
   const start = periodStart || periodKey;
   return String(start || "").startsWith(stamp);
 }
@@ -110,7 +126,7 @@ export function overrideStampApplies(stamp, { membership, periodKey, today, peri
     return stamp === periodKey || stamp === String(today || "").slice(0, 7)
       || periodStampApplies(stamp, { periodKey, today, periodStart });
   }
-  if (stamp === periodKey || stamp === String(today || "").slice(0, 7)) return true;
+  if (stamp === periodKey) return true;
   return periodStampApplies(stamp, { periodKey, today, periodStart });
 }
 
@@ -124,7 +140,9 @@ export function previousMembershipPeriod(current, { anchorDay = null, startDate 
 export function periodFromInvoice(invoice) {
   const lines = invoice?.lines?.data;
   const line = Array.isArray(lines)
-    ? lines.find((row) => row?.period?.start && row?.period?.end)
+    ? (lines.find((row) => row?.type === "subscription" && row?.period?.start && row?.period?.end)
+      || lines.find((row) => row?.period?.start && row?.period?.end && row?.proration !== true)
+      || lines.find((row) => row?.period?.start && row?.period?.end))
     : null;
   const startUnix = line?.period?.start ?? invoice?.period_start;
   const endUnix = line?.period?.end ?? invoice?.period_end;

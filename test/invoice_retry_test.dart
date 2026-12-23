@@ -20,6 +20,9 @@ InvoiceDetails invoice({
       retryEligible: retryEligible,
       paymentMethodOnFile: paymentMethodOnFile,
       paymentMethodLabel: paymentMethodOnFile ? "Visa •••• 4242" : "No payment method on file.",
+      paymentMethodId: paymentMethodOnFile ? "pm_visa" : null,
+      paymentMethodBrand: paymentMethodOnFile ? "Visa" : null,
+      paymentMethodLast4: paymentMethodOnFile ? "4242" : null,
     );
 
 void main() {
@@ -39,6 +42,7 @@ void main() {
     expect(showRetryPaymentButton(role: "owner", invoice: invoice(status: "draft", retryEligible: false)), isFalse);
     expect(showRetryPaymentButton(role: "owner", invoice: invoice(retryEligible: false)), isFalse);
     expect(showRetryPaymentButton(role: "owner", invoice: invoice(amountDueCents: 0, retryEligible: false)), isFalse);
+    expect(showRetryPaymentButton(role: "owner", invoice: invoice(paymentMethodOnFile: false)), isFalse);
   });
 
   test("outcome copy names the four server states", () {

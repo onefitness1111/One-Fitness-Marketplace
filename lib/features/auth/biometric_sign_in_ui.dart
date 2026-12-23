@@ -3,9 +3,9 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
 import "../../core/auth/biometric_sign_in.dart";
+import "../../core/auth/supabase_biometric_session.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/theme/app_colors.dart";
-import "../../core/utils/auth_error.dart";
 import "../../core/widgets/widgets.dart";
 
 /// Gold notice used for every biometric warning. Never red.
@@ -75,10 +75,14 @@ Future<void> offerBiometricEnableAfterPasswordSignIn({
   required BiometricSignIn biometric,
   required BiometricAccountRole role,
   required String email,
-  required String password,
 }) async {
   if (!context.mounted) return;
   try {
+    await biometric.refreshSessionIfEnabled(
+      role: role,
+      email: email,
+      session: currentSupabaseBiometricSession(),
+    );
     if (!await biometric.shouldOfferEnable(role: role, email: email)) {
       await biometric.clearIfOtherAccount(role: role, email: email);
       return;
@@ -100,7 +104,7 @@ Future<void> offerBiometricEnableAfterPasswordSignIn({
           style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          "Sign in faster next time with ${availability.methodLabel}. Your email and password stay in this device's secure storage, not in the app's ordinary settings.",
+          "Unlock next time with ${availability.methodLabel}. This device stores your signed-in session, not your password.",
           style: TextStyle(color: AppColors.txt, fontSize: 14, height: 1.4),
         ),
         actions: [
@@ -127,19 +131,28 @@ Future<void> offerBiometricEnableAfterPasswordSignIn({
   final result = await biometric.enable(
     role: role,
     email: email,
-    password: password,
+    session: currentSupabaseBiometricSession(),
   );
   if (!result.ok) {
     await biometric.markDeclined(role);
   }
 }
 
-/// Unlock saved credentials. The caller signs into Supabase.
+/// Unlock the saved session. The caller restores it with Supabase.
 Future<BiometricUnlockResult> unlockBiometricCredentials({
   required BiometricSignIn biometric,
   required BiometricAccountRole role,
 }) {
   return biometric.unlock(role);
+}
+
+/// Restore the unlocked session and refuse to skip MFA.
+Future<void> restoreUnlockedBiometricSession(BiometricSession session) async {
+  final gateway = SupabaseBiometricSessionGateway();
+  await gateway.restore(session);
+  if (await gateway.mfaChallengeRequired()) {
+    throw const BiometricMfaRequired();
+  }
 }
 
 /// Settings row: turn biometric sign-in on or off for [role].
@@ -205,8 +218,6 @@ class _BiometricSignInSettingState extends ConsumerState<BiometricSignInSetting>
         if (mounted) setState(() => _enabled = false);
         return;
       }
-      final password = await _askPassword();
-      if (password == null || password.isEmpty) return;
       final email = (widget.email ?? SupabaseService.currentUser?.email ?? "").trim();
       if (email.isEmpty) {
         if (mounted) {
@@ -214,16 +225,17 @@ class _BiometricSignInSettingState extends ConsumerState<BiometricSignInSetting>
         }
         return;
       }
-      try {
-        await SupabaseService.signIn(email, password);
-      } catch (e) {
-        if (mounted) setState(() => _notice = authErrorMessage(e));
+      final session = currentSupabaseBiometricSession();
+      if (session == null) {
+        if (mounted) {
+          setState(() => _notice = "Sign in with your email and password before turning ${_availability.methodLabel} on.");
+        }
         return;
       }
       final result = await biometric.enable(
         role: widget.role,
         email: email,
-        password: password,
+        session: session,
       );
       if (!result.ok) {
         if (mounted) {
@@ -237,43 +249,6 @@ class _BiometricSignInSettingState extends ConsumerState<BiometricSignInSetting>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<String?> _askPassword() async {
-    final controller = TextEditingController();
-    final password = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: AppColors.card,
-          title: Text(
-            "Confirm your password",
-            style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800),
-          ),
-          content: AppField(
-            kind: FieldKind.password,
-            controller: controller,
-            placeholder: "Password",
-            obscureText: true,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text("Cancel", style: TextStyle(color: AppColors.mute)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(controller.text),
-              child: Text(
-                "Continue",
-                style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-    controller.dispose();
-    return password;
   }
 
   @override

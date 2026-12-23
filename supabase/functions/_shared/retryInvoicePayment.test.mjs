@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   classifyInvoicePay,
+  confirmationIsStale,
   invoiceRetryBlock,
   isOwnerOrAdmin,
+  paymentIntentNeedsCustomer,
+  paymentIntentNeedsNewMethod,
   paymentMethodSummary,
   retryEligible,
   retryIdempotencyKey,
@@ -40,6 +43,11 @@ test("the function checks the caller role on the server and pays the existing in
   assert.match(code, /isOwnerOrAdmin\(me\?\.role\)/);
   assert.match(code, /stripe\.invoices\.retrieve/);
   assert.match(code, /stripe\.invoices\.pay\(/);
+  assert.match(code, /payment_method: confirmedPaymentMethodId/);
+  assert.match(code, /confirmedInvoiceId/);
+  assert.match(code, /confirmedAmountDueCents/);
+  assert.match(code, /confirmedPaymentMethodId/);
+  assert.match(code, /confirmation_stale/);
   assert.match(code, /idempotencyKey/);
   assert.doesNotMatch(code, /paymentIntents\.create/);
   assert.doesNotMatch(code, /invoices\.create/);
@@ -92,15 +100,84 @@ test("requires_action is needs customer action, not a second charge", () => {
   assert.equal(block.outcome, "needs_customer_action");
 });
 
-test("idempotency key is scoped to the invoice, attempt, and PaymentIntent", () => {
+test("idempotency key is scoped to the invoice, attempt, and confirmed payment method", () => {
   assert.equal(
-    retryIdempotencyKey("in_failed", 1, "pi_failed"),
-    "retry-invoice:in_failed:1:pi_failed",
+    retryIdempotencyKey("in_failed", 1, "pm_visa"),
+    "retry-invoice:in_failed:1:pm_visa",
   );
   assert.notEqual(
-    retryIdempotencyKey("in_failed", 1, "pi_failed"),
-    retryIdempotencyKey("in_failed", 2, "pi_failed"),
+    retryIdempotencyKey("in_failed", 1, "pm_visa"),
+    retryIdempotencyKey("in_failed", 2, "pm_visa"),
   );
+  assert.notEqual(
+    retryIdempotencyKey("in_failed", 1, "pm_visa"),
+    retryIdempotencyKey("in_failed", 1, "pm_other"),
+  );
+});
+
+test("stale confirmation is detected when invoice, amount, or payment method changed", () => {
+  const method = { id: "pm_visa", customer: "cus_1" };
+  assert.equal(confirmationIsStale({
+    invoice: openFailed,
+    paymentMethod: method,
+    confirmedInvoiceId: "in_failed",
+    confirmedAmountDueCents: 9900,
+    confirmedPaymentMethodId: "pm_visa",
+  }), false);
+  assert.equal(confirmationIsStale({
+    invoice: { ...openFailed, amount_due: 12000 },
+    paymentMethod: method,
+    confirmedInvoiceId: "in_failed",
+    confirmedAmountDueCents: 9900,
+    confirmedPaymentMethodId: "pm_visa",
+  }), true);
+  assert.equal(confirmationIsStale({
+    invoice: openFailed,
+    paymentMethod: { id: "pm_other", customer: "cus_1" },
+    confirmedInvoiceId: "in_failed",
+    confirmedAmountDueCents: 9900,
+    confirmedPaymentMethodId: "pm_visa",
+  }), true);
+});
+
+test("requires_action, next_action, and authentication_required need the customer", () => {
+  assert.equal(paymentIntentNeedsCustomer({ status: "requires_action" }), true);
+  assert.equal(paymentIntentNeedsCustomer({ status: "requires_confirmation" }), true);
+  assert.equal(paymentIntentNeedsCustomer({ status: "requires_payment_method", next_action: { type: "use_stripe_sdk" } }), true);
+  assert.equal(paymentIntentNeedsCustomer({
+    status: "requires_payment_method",
+    last_payment_error: { decline_code: "authentication_required" },
+  }), true);
+});
+
+test("a hard decline or detached payment method needs a new method", () => {
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method", last_payment_error: { decline_code: "stolen_card" } },
+    { id: "pm_visa", customer: "cus_1" },
+    "cus_1",
+  ), true);
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method" },
+    { id: "pm_visa", customer: null },
+    "cus_1",
+  ), true);
+});
+
+test("paused or frozen memberships cannot retry", () => {
+  assert.equal(
+    invoiceRetryBlock({ invoice: openFailed, client: { membership_paused: true } }).code,
+    "invoice_skipped",
+  );
+});
+
+test("an imminent Stripe automatic retry is treated as processing", () => {
+  const soon = Math.floor(Date.now() / 1000) + 60;
+  const block = invoiceRetryBlock({
+    invoice: { ...openFailed, next_payment_attempt: soon },
+    paymentIntent: openFailed.payment_intent,
+  });
+  assert.equal(block.code, "automatic_retry_imminent");
+  assert.equal(block.outcome, "processing");
 });
 
 test("classifies succeeded, declined, processing, and needs_customer_action", () => {

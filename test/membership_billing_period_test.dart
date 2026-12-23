@@ -190,4 +190,43 @@ void main() {
     expect(period.contains("2026-12-22"), isTrue);
     expect(period.contains("2027-01-25"), isTrue);
   });
+
+  test("an unpaid fallback does not open the next anchor-day allowance", () {
+    final unpaid = resolveMembershipPeriod(
+      today: "2027-01-22",
+      enrollment: const ClientPlanEnrollment(planId: "ten", status: "active", startDate: "2026-06-21"),
+      anchorDay: 21,
+      unpaid: true,
+    );
+    expect(unpaid.start, "2026-12-21");
+    expect(unpaid.openEnded, isTrue);
+  });
+
+  test("a December override stays bound to the Dec 21 period on Jan 1", () {
+    expect(
+      overrideStampApplies("2026-12", membership: true, periodKey: "2026-12-21", today: "2027-01-01", periodStart: "2026-12-21"),
+      isTrue,
+    );
+    expect(
+      overrideStampApplies("2027-01", membership: true, periodKey: "2026-12-21", today: "2027-01-01", periodStart: "2026-12-21"),
+      isFalse,
+    );
+  });
+
+  test("held freeze sessions stay in force before heldFrom", () {
+    const entry = ClientPlanEnrollment(
+      planId: "ten",
+      status: "active",
+      startDate: "2026-06-21",
+      heldSessions: 3,
+      frozenFrom: "2026-12-10",
+      heldFrom: "2026-12-20",
+      heldUntil: "2027-01-21",
+      billingPeriodStart: "2026-12-21",
+      billingPeriodEnd: "2027-01-21",
+    );
+    expect(entry.holdActiveOn("2026-12-15"), isTrue);
+    expect(entry.holdActiveOn("2026-12-20"), isTrue);
+    expect(entry.holdActiveOn("2027-01-21"), isFalse);
+  });
 }

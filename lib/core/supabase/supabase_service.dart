@@ -3,6 +3,7 @@ import "dart:typed_data";
 import "package:flutter/foundation.dart" show debugPrint, kIsWeb;
 import "package:http/http.dart" as http;
 import "package:supabase_flutter/supabase_flutter.dart";
+import "../auth/biometric_sign_in.dart";
 import "../auth/password_rules.dart";
 import "../auth/portal_session.dart";
 import "../auth/recovery_link.dart";
@@ -574,6 +575,9 @@ class SupabaseService {
 
   static Future<void> signOut() async {
     final id = currentUser?.id;
+    try {
+      await BiometricSignIn.platform().clearSessionsOnSignOut();
+    } catch (_) {}
     await client.auth.signOut();
     await BootstrapCache.deleteFor(id);
     afterSignOut?.call();
@@ -7547,16 +7551,40 @@ class SupabaseService {
   }
 
   /// Pays the existing open Stripe invoice. Never creates a new charge.
-  static Future<InvoiceRetryResult> retryInvoicePayment({required String clientId, String? invoiceId}) async {
-    final data = await _invokeFunction("retry-invoice-payment", {
-      "action": "retry",
-      "clientId": clientId,
-      if (invoiceId != null && invoiceId.isNotEmpty) "invoiceId": invoiceId,
-    });
-    if (data["ok"] != true && data["outcome"] == null) {
-      throw Exception(data["error"] ?? "The payment retry could not be completed.");
+  /// The confirmed invoice, amount, and payment method are rechecked on
+  /// the server before Stripe is asked to pay.
+  static Future<InvoiceRetryResult> retryInvoicePayment({
+    required String clientId,
+    String? invoiceId,
+    required String confirmedInvoiceId,
+    required int confirmedAmountDueCents,
+    required String confirmedPaymentMethodId,
+  }) async {
+    try {
+      final res = await client.functions.invoke(
+        "retry-invoice-payment",
+        body: {
+          "action": "retry",
+          "clientId": clientId,
+          if (invoiceId != null && invoiceId.isNotEmpty) "invoiceId": invoiceId,
+          "confirmedInvoiceId": confirmedInvoiceId,
+          "confirmedAmountDueCents": confirmedAmountDueCents,
+          "confirmedPaymentMethodId": confirmedPaymentMethodId,
+        },
+      );
+      final data = res.data is Map ? (res.data as Map).cast<String, dynamic>() : <String, dynamic>{};
+      if (data["ok"] != true && data["outcome"] == null && data["code"] != "confirmation_stale") {
+        throw Exception(data["error"] ?? "The payment retry could not be completed.");
+      }
+      return InvoiceRetryResult.fromJson(data);
+    } on FunctionException catch (e) {
+      final details = e.details;
+      if (details is Map && details["code"] == "confirmation_stale") {
+        return InvoiceRetryResult.fromJson(Map<String, dynamic>.from(details));
+      }
+      final detail = details is Map ? details["error"]?.toString() : null;
+      throw Exception(detail ?? e.reasonPhrase ?? "Request failed.");
     }
-    return InvoiceRetryResult.fromJson(data);
   }
 
   /// Cards / bank accounts saved on the client's Stripe Customer — saved
