@@ -6,22 +6,40 @@ import "app_update.dart";
 
 /// The optional sheet and the blocking screen for an old install.
 class AppUpdateNotice extends StatelessWidget {
-  const AppUpdateNotice({super.key, required this.config, required this.blocking, this.onDismiss});
+  const AppUpdateNotice({
+    super.key,
+    required this.config,
+    required this.blocking,
+    this.onDismiss,
+    this.platform,
+  });
 
   final AppUpdateConfig config;
   final bool blocking;
   final VoidCallback? onDismiss;
+  final UpdatePlatform? platform;
+
+  UpdatePlatform get _platform => platform ?? currentUpdatePlatform();
+
+  String get _storeUrl => config.storeUrlFor(_platform);
 
   Future<void> _open() async {
-    if (!appStoreLinkReady(config.appStoreUrl)) return;
-    final uri = Uri.tryParse(config.appStoreUrl);
+    if (!storeLinkReady(_storeUrl)) return;
+    final uri = Uri.tryParse(_storeUrl);
     if (uri == null) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  String get _missingLinkCopy {
+    if (_platform == UpdatePlatform.android) {
+      return "The Google Play link isn't in yet.";
+    }
+    return "The App Store link isn't in yet.";
+  }
+
   @override
   Widget build(BuildContext context) {
-    final linkReady = appStoreLinkReady(config.appStoreUrl);
+    final linkReady = storeLinkReady(_storeUrl);
     return Material(
       color: AppColors.bg,
       child: SafeArea(
@@ -54,7 +72,7 @@ class AppUpdateNotice extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    "The App Store link isn't in yet.",
+                    _missingLinkCopy,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.mute, fontSize: 12),
                   ),
