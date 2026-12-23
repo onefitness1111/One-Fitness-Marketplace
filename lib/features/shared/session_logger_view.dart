@@ -38,6 +38,7 @@ import "../../data/models/program_day.dart";
 import "../../data/models/saved_program.dart";
 import "../../data/models/workout_log.dart";
 import "../client/plans/exercise_set_grid.dart";
+import "../client/plans/weight_logging_settings.dart";
 import "live_log_widgets.dart";
 
 /// The session-logging state machine — active-programs list -> day list
@@ -1312,12 +1313,19 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          prog.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                prog.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                            const WeightLoggingGearButton(),
+                          ],
                         ),
                       ),
                       if (days.isEmpty)

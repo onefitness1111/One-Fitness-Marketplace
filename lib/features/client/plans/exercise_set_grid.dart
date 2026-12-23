@@ -14,10 +14,11 @@ import "package:shared_preferences/shared_preferences.dart";
 import "../../../core/live_log/live_log_store.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
-import "../../../core/utils/plate_math.dart";
 import "../../../core/utils/program_utils.dart";
+import "../../../core/utils/weight_logging_prefs.dart";
 import "../../../core/utils/weight_suggestion.dart";
 import "../../../core/utils/workout_logging.dart";
+import "load_breakdown_sheet.dart";
 import "../../../core/widgets/exercise_video.dart";
 import "../../../core/widgets/slide_to_confirm_tile.dart";
 import "../../trainer/programs/exercise_picker_sheet.dart";
@@ -127,8 +128,10 @@ class ExerciseSetGrid extends StatefulWidget {
 }
 
 class _ExerciseSetGridState extends State<ExerciseSetGrid> {
-  static const _unit = "lbs";
   final _setScroll = ScrollController();
+  WeightLoggingPrefs _prefs = WeightLoggingStore.instance.prefs;
+  LoadKind _loadKind = LoadKind.other;
+  bool _controllersReady = false;
   late List<TextEditingController> _repsControllers;
   late List<TextEditingController> _weightControllers;
   late List<FocusNode> _repsFocus;
@@ -139,7 +142,41 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   @override
   void initState() {
     super.initState();
+    WeightLoggingStore.instance.addListener(_onWeightPrefs);
+    WeightLoggingStore.instance.load();
     _buildControllers();
+    _controllersReady = true;
+  }
+
+  void _onWeightPrefs() {
+    if (!mounted) return;
+    final next = WeightLoggingStore.instance.prefs;
+    if (next == _prefs) return;
+    _prefs = next;
+    _refreshWeightDisplay();
+    setState(() {});
+  }
+
+  void _refreshWeightDisplay() {
+    if (!_controllersReady) return;
+    for (var i = 0; i < _weightControllers.length; i++) {
+      if (_weightFocus[i].hasFocus) continue;
+      final stored = _canonicalStoredWeight(i + 1);
+      final text = stored == null ? "" : _displayWeight(stored);
+      if (_weightControllers[i].text != text) {
+        syncControllerText(_weightControllers[i], text);
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = _kindFor(widget.exercise);
+    if (next != _loadKind) {
+      _loadKind = next;
+      _refreshWeightDisplay();
+    }
   }
 
   @override
@@ -156,6 +193,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         node.unfocus();
       }
       _disposeControllers();
+      _loadKind = _kindFor(widget.exercise);
       _buildControllers();
     } else if (old.syncTick != widget.syncTick) {
       _pullFromStore();
@@ -213,9 +251,12 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         }
       }
       if (!_weightFocus[i].hasFocus) {
-        final want = _stored("weight", setNum);
-        if (want.isNotEmpty && _weightControllers[i].text != want) {
-          syncControllerText(_weightControllers[i], want);
+        final stored = _canonicalFromRaw(_stored("weight", setNum));
+        if (stored != null) {
+          final want = _displayWeight(stored);
+          if (_weightControllers[i].text != want) {
+            syncControllerText(_weightControllers[i], want);
+          }
         }
       }
     }
@@ -233,8 +274,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       final saved = _stored("weight", i + 1);
       final draft = widget.sessionData["${widget.logExerciseId}__${i + 1}"] ??
           widget.sessionData["${widget.exercise.name}__${i + 1}"];
-      final fallback = draft?.weight == null ? "" : _fmtNum(draft!.weight!);
-      return TextEditingController(text: saved.isNotEmpty ? saved : fallback);
+      final stored = _canonicalFromRaw(saved) ?? draft?.weight;
+      final fallback = stored == null ? "" : _displayWeight(stored);
+      return TextEditingController(text: fallback);
     });
     _repsFocus = List.generate(numSets, (_) => FocusNode());
     _weightFocus = List.generate(numSets, (_) => FocusNode());
@@ -254,16 +296,67 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
 
   @override
   void dispose() {
+    WeightLoggingStore.instance.removeListener(_onWeightPrefs);
     _setScroll.dispose();
+    _controllersReady = false;
     _disposeControllers();
     super.dispose();
+  }
+
+  List<String> _equipmentFor(ExercisePrescription exercise) {
+    try {
+      final catalog = ProviderScope.containerOf(context, listen: false).read(exerciseCatalogProvider);
+      final matches = catalog.where((d) =>
+          (exercise.exerciseId != null && d.id == exercise.exerciseId) ||
+          (exercise.exerciseId == null && d.name.toLowerCase() == exercise.name.toLowerCase()));
+      return matches.isEmpty ? const <String>[] : matches.first.equipment;
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
+  LoadKind _kindFor(ExercisePrescription exercise) {
+    return loadKindFor(
+      equipment: _equipmentFor(exercise),
+      name: exercise.name,
+      laterality: exercise.laterality,
+    );
+  }
+
+  double? _canonicalFromRaw(String raw) => liveLogWeight(raw);
+
+  double? _canonicalStoredWeight(int setNum) {
+    final saved = _canonicalFromRaw(_stored("weight", setNum));
+    if (saved != null) return saved;
+    final draft = widget.sessionData["${widget.logExerciseId}__$setNum"] ??
+        widget.sessionData["${widget.exercise.name}__$setNum"];
+    return draft?.weight;
+  }
+
+  String _displayWeight(double totalLbs) {
+    return displayLoggedWeight(totalLbs: totalLbs, prefs: _prefs, kind: _loadKind);
+  }
+
+  double? _canonicalFromEntered(String raw) {
+    final entered = liveLogWeight(raw);
+    if (entered == null) return null;
+    return enteredToCanonicalLbs(entered: entered, prefs: _prefs, kind: _loadKind);
+  }
+
+  String _canonicalRawFromEntered(String raw) {
+    final canonical = _canonicalFromEntered(raw);
+    if (canonical == null) return raw;
+    return canonicalWeightRaw(canonical);
   }
 
   @override
   Widget build(BuildContext context) {
     final exercise = widget.exercise;
+    _prefs = WeightLoggingStore.instance.prefs;
+    _loadKind = _kindFor(exercise);
     final numSets = exercise.sets > 0 ? exercise.sets : 3;
     final sets = List.generate(numSets, (i) => i + 1);
+    final unit = _prefs.unitLabel;
 
     return SlideToConfirmTile(
       right: SlideConfirmAction(
@@ -328,11 +421,12 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
             kind: plateKindFor(equipment),
           );
           if (bump == null) return const SizedBox.shrink();
-          final pounds = _fmtNum(bump);
+          final shown = displayLoggedWeight(totalLbs: bump, prefs: _prefs, kind: _loadKind);
+          final unitWord = _prefs.unit == WeightUnit.kg ? "kg" : "lb";
           return Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              widget.coachLed ? "suggested $pounds lb" : "Try $pounds lb next time",
+              widget.coachLed ? "suggested $shown $unitWord" : "Try $shown $unitWord next time",
               style: TextStyle(
                 fontSize: widget.coachLed ? 11 : 13,
                 fontWeight: widget.coachLed ? FontWeight.w500 : FontWeight.w600,
@@ -344,7 +438,11 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         if (widget.coachLed)
           _LiftTrend(logs: widget.client.workoutLogs, exerciseName: exercise.name),
         if (widget.showSwipeHint && widget.onSwap != null) const _SwipeHint(),
-        _PrescriptionFacts(exercise: exercise, onPlates: (pounds) => _showPlates(context, pounds)),
+        _PrescriptionFacts(
+          exercise: exercise,
+          weightLabel: _prescribedWeightLabel(exercise),
+          onPlates: (pounds) => _showPlates(context, pounds),
+        ),
         Consumer(builder: (context, ref, _) {
           final catalog = ref.watch(exerciseCatalogProvider);
           final canEdit = mayEditClientWorkouts(
@@ -449,11 +547,11 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
                 for (final n in sets) _repsInputCell(exercise, n),
               ]),
               TableRow(children: [
-                _RowLabel("Last Wt ($_unit)"),
+                _RowLabel("Last Wt ($unit)"),
                 for (final n in sets) _lastWeightCell(exercise, n),
               ]),
               TableRow(children: [
-                _RowLabel("Wt ($_unit)"),
+                _RowLabel("Wt ($unit)"),
                 for (final n in sets) _weightInputCell(exercise, n),
               ]),
             ],
@@ -483,9 +581,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       widget.onSetChange(exercise.name, setNum, "reps", reps);
     }
     if (weight != null && weight > 0) {
-      final text = _fmtNum(weight);
+      final text = _displayWeight(weight);
       syncControllerText(_weightControllers[setNum - 1], text);
-      _remember("weight", setNum, text);
+      _remember("weight", setNum, canonicalWeightRaw(weight));
       widget.onSetChange(exercise.name, setNum, "weight", weight);
     }
     setState(() {});
@@ -520,7 +618,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       return;
     }
     final reps = liveLogReps(_repsControllers[next - 2].text);
-    final weight = liveLogWeight(_weightControllers[next - 2].text);
+    final weight = _canonicalFromEntered(_weightControllers[next - 2].text);
     if (reps == null) {
       _tell("Log your first set, then swipe to repeat it.");
       return;
@@ -529,42 +627,22 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   }
 
   void _showPlates(BuildContext context, double? total) {
-    final catalog = ProviderScope.containerOf(context).read(exerciseCatalogProvider);
-    final matches = catalog.where((d) =>
-        (widget.exercise.exerciseId != null && d.id == widget.exercise.exerciseId) ||
-        (widget.exercise.exerciseId == null && d.name.toLowerCase() == widget.exercise.name.toLowerCase()));
-    final kind = plateKindFor(matches.isEmpty ? const <String>[] : matches.first.equipment);
-    if (kind != PlateKind.barbell) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Plate math is for a barbell.")),
-      );
-      return;
-    }
-    final plan = total == null ? null : platesPerSide(total);
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.card,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Plates per side", style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800, fontSize: 16)),
-            const SizedBox(height: 6),
-            Text(
-              "45 lb bar. Plates: 45, 35, 25, 10, 5, 2.5.",
-              style: TextStyle(color: AppColors.mute, fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              plan?.label ?? "Enter a weight first.",
-              style: TextStyle(color: AppColors.txt, fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
-      ),
+    showLoadBreakdownSheet(
+      context,
+      kind: _kindFor(widget.exercise),
+      totalLbs: total,
+      prefs: _prefs,
     );
+  }
+
+  String? _prescribedWeightLabel(ExercisePrescription exercise) {
+    final raw = filledText(exercise.weight);
+    if (raw == null) return null;
+    final pounds = parseTargetWeight(raw);
+    if (pounds == null) return "@ $raw ${_prefs.unit == WeightUnit.kg ? "kg" : "lbs"}";
+    final shown = _displayWeight(pounds);
+    final unit = _prefs.unit == WeightUnit.kg ? "kg" : "lbs";
+    return "@ $shown $unit";
   }
 
   Future<void> _editCue(String current) async {
@@ -674,7 +752,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   Widget _lastWeightCell(ExercisePrescription exercise, int setNum) {
     final last = _previousSet(exercise, setNum);
     final suggested = double.tryParse(exercise.weight ?? "");
-    final label = last.weight > 0 ? "${_fmtNum(last.weight)}×${last.reps}" : (suggested != null ? "Sugg. ${_fmtNum(suggested)}" : "—");
+    final label = last.weight > 0
+        ? "${_displayWeight(last.weight)}×${last.reps}"
+        : (suggested != null ? "Sugg. ${_displayWeight(suggested)}" : "—");
     return _cellWrap(TapHighlight(
       onTap: () => _showPlates(context, last.weight > 0 ? last.weight : parseTargetWeight(exercise.weight)),
       child: Container(
@@ -693,14 +773,15 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     final hasPrev = last.weight > 0;
     final suggested = double.tryParse(exercise.weight ?? "");
     final entered = weight != null && weight > 0;
+    final enteredCanonical = weight;
 
     Color bg = AppColors.card, border = AppColors.line, color = AppColors.txt;
     if (entered && hasPrev) {
-      if (weight > last.weight) {
+      if (enteredCanonical! > last.weight) {
         bg = AppColors.statusGreen.withValues(alpha: 0.14);
         border = AppColors.statusGreen;
         color = AppColors.statusGreen;
-      } else if (weight == last.weight) {
+      } else if (enteredCanonical == last.weight) {
         bg = AppColors.mute.withValues(alpha: 0.12);
         border = AppColors.mute;
         color = AppColors.mute;
@@ -710,11 +791,11 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         color = AppColors.danger;
       }
     } else if (entered && suggested != null) {
-      if (weight > suggested) {
+      if (enteredCanonical! > suggested) {
         bg = AppColors.statusGreen.withValues(alpha: 0.14);
         border = AppColors.statusGreen;
         color = AppColors.statusGreen;
-      } else if (weight == suggested) {
+      } else if (enteredCanonical == suggested) {
         bg = AppColors.mute.withValues(alpha: 0.12);
         border = AppColors.mute;
         color = AppColors.mute;
@@ -749,12 +830,12 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 7),
           border: InputBorder.none,
-          hintText: last.weight > 0 ? _fmtNum(last.weight) : (suggested != null ? _fmtNum(suggested) : ""),
+          hintText: last.weight > 0 ? _displayWeight(last.weight) : (suggested != null ? _displayWeight(suggested) : ""),
           hintStyle: TextStyle(color: AppColors.mute),
         ),
         onChanged: (v) {
-          _remember("weight", setNum, v);
-          widget.onSetChange(exercise.name, setNum, "weight", liveLogWeight(v));
+          _remember("weight", setNum, _canonicalRawFromEntered(v));
+          widget.onSetChange(exercise.name, setNum, "weight", _canonicalFromEntered(v));
           setState(() {});
         },
       ),
@@ -776,8 +857,6 @@ class _RowLabel extends StatelessWidget {
     );
   }
 }
-
-String _fmtNum(double n) => n % 1 == 0 ? n.toInt().toString() : n.toString();
 
 /// The note, with the edit control at the end of the words.
 class _CueLine extends StatelessWidget {
@@ -964,10 +1043,11 @@ class _EquipmentPicture extends StatelessWidget {
 }
 
 class _PrescriptionFacts extends StatelessWidget {
-  const _PrescriptionFacts({required this.exercise, required this.onPlates});
+  const _PrescriptionFacts({required this.exercise, required this.onPlates, this.weightLabel});
 
   final ExercisePrescription exercise;
   final void Function(double? pounds) onPlates;
+  final String? weightLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -987,7 +1067,7 @@ class _PrescriptionFacts extends StatelessWidget {
           if (weight != null)
             TapHighlight(
               onTap: () => onPlates(parseTargetWeight(weight)),
-              child: Text("@ $weight lbs", style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600)),
+              child: Text(weightLabel ?? "@ $weight lbs", style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600)),
             ),
           if (time != null)
             Text("Time: $time", style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600)),
