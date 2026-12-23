@@ -1,0 +1,219 @@
+import "package:flutter/foundation.dart";
+import "package:shared_preferences/shared_preferences.dart";
+
+import "plate_math.dart";
+import "weight_suggestion.dart";
+
+/// Pounds in one kilogram. Canonical storage stays in pounds.
+const lbsPerKg = 2.2046226218;
+
+enum WeightUnit { lbs, kg }
+
+enum BarbellLogMode { addedToBar, totalIncludingBar }
+
+enum DumbbellLogMode { perDumbbell, totalWeight }
+
+/// How a logged lift is entered. Canonical records stay total pounds.
+enum LoadKind { barbell, bilateralDumbbell, other }
+
+/// Local weight-logging choices. Defaults match the previous logger:
+/// pounds, total bar weight, and total dumbbell weight.
+class WeightLoggingPrefs {
+  const WeightLoggingPrefs({
+    this.unit = WeightUnit.lbs,
+    this.barbell = BarbellLogMode.totalIncludingBar,
+    this.dumbbell = DumbbellLogMode.totalWeight,
+  });
+
+  final WeightUnit unit;
+  final BarbellLogMode barbell;
+  final DumbbellLogMode dumbbell;
+
+  String get unitLabel => unit == WeightUnit.kg ? "kg" : "lbs";
+
+  WeightLoggingPrefs copyWith({
+    WeightUnit? unit,
+    BarbellLogMode? barbell,
+    DumbbellLogMode? dumbbell,
+  }) {
+    return WeightLoggingPrefs(
+      unit: unit ?? this.unit,
+      barbell: barbell ?? this.barbell,
+      dumbbell: dumbbell ?? this.dumbbell,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WeightLoggingPrefs &&
+        other.unit == unit &&
+        other.barbell == barbell &&
+        other.dumbbell == dumbbell;
+  }
+
+  @override
+  int get hashCode => Object.hash(unit, barbell, dumbbell);
+}
+
+/// Phone-local prefs. Trainer and client each keep their own display
+/// choices; saved weights stay canonical total pounds.
+class WeightLoggingStore extends ChangeNotifier {
+  WeightLoggingStore({Future<SharedPreferences> Function()? preferences})
+      : _preferences = preferences ?? SharedPreferences.getInstance;
+
+  static final instance = WeightLoggingStore();
+
+  static const unitKey = "weight_logging_unit_v1";
+  static const barbellKey = "weight_logging_barbell_v1";
+  static const dumbbellKey = "weight_logging_dumbbell_v1";
+
+  final Future<SharedPreferences> Function() _preferences;
+
+  WeightLoggingPrefs _prefs = const WeightLoggingPrefs();
+  Future<void>? _loading;
+
+  WeightLoggingPrefs get prefs => _prefs;
+
+  Future<void> load() {
+    return _loading ??= _read();
+  }
+
+  Future<void> _read() async {
+    try {
+      final prefs = await _preferences();
+      _prefs = WeightLoggingPrefs(
+        unit: prefs.getString(unitKey) == "kg" ? WeightUnit.kg : WeightUnit.lbs,
+        barbell: prefs.getString(barbellKey) == "added"
+            ? BarbellLogMode.addedToBar
+            : BarbellLogMode.totalIncludingBar,
+        dumbbell: prefs.getString(dumbbellKey) == "per"
+            ? DumbbellLogMode.perDumbbell
+            : DumbbellLogMode.totalWeight,
+      );
+      notifyListeners();
+    } catch (_) {
+      _prefs = const WeightLoggingPrefs();
+    }
+  }
+
+  Future<void> save(WeightLoggingPrefs next) async {
+    _prefs = next;
+    notifyListeners();
+    try {
+      final prefs = await _preferences();
+      await prefs.setString(unitKey, next.unit == WeightUnit.kg ? "kg" : "lbs");
+      await prefs.setString(
+        barbellKey,
+        next.barbell == BarbellLogMode.addedToBar ? "added" : "total",
+      );
+      await prefs.setString(
+        dumbbellKey,
+        next.dumbbell == DumbbellLogMode.perDumbbell ? "per" : "total",
+      );
+    } catch (_) {}
+  }
+
+  /// Tests start from a known in-memory value.
+  @visibleForTesting
+  void debugReset([WeightLoggingPrefs prefs = const WeightLoggingPrefs()]) {
+    _prefs = prefs;
+    _loading = Future.value();
+    notifyListeners();
+  }
+}
+
+double kgToLbs(double kg) => kg * lbsPerKg;
+
+double lbsToKg(double lbs) => lbs / lbsPerKg;
+
+/// Clean number for a weight field. Kilograms keep one decimal when needed.
+String formatLoggedWeight(double n, {WeightUnit unit = WeightUnit.lbs}) {
+  if (unit == WeightUnit.kg) {
+    final rounded = (n * 10).round() / 10;
+    if ((rounded - rounded.roundToDouble()).abs() < 0.001) {
+      return rounded.round().toString();
+    }
+    return rounded.toStringAsFixed(1);
+  }
+  if ((n - n.roundToDouble()).abs() < 0.001) return n.round().toString();
+  final one = (n * 10).round() / 10;
+  if ((one - one.roundToDouble()).abs() < 0.001) return one.round().toString();
+  if ((n - one).abs() < 0.001) return one.toStringAsFixed(1);
+  return n.toString();
+}
+
+bool _nameHas(String name, String word) => name.toLowerCase().contains(word);
+
+bool isDumbbellLoad({required Iterable<String> equipment, required String name}) {
+  if (plateKindFor(equipment) == PlateKind.dumbbell) return true;
+  return _nameHas(name, "dumbbell") || _nameHas(name, "dumbell");
+}
+
+bool isBarbellLoad({required Iterable<String> equipment, required String name}) {
+  if (isDumbbellLoad(equipment: equipment, name: name)) return false;
+  if (equipment.isNotEmpty) return plateKindFor(equipment) == PlateKind.barbell;
+  // Unknown kit still uses plate math, matching the previous logger.
+  return true;
+}
+
+/// Unilateral dumbbells stay a single implement. Only a pair is doubled.
+LoadKind loadKindFor({
+  required Iterable<String> equipment,
+  required String name,
+  required String laterality,
+}) {
+  if (isDumbbellLoad(equipment: equipment, name: name)) {
+    if (laterality.trim().toLowerCase() == "unilateral") return LoadKind.other;
+    return LoadKind.bilateralDumbbell;
+  }
+  if (isBarbellLoad(equipment: equipment, name: name)) return LoadKind.barbell;
+  return LoadKind.other;
+}
+
+/// Turns the number in the box into canonical total pounds.
+double enteredToCanonicalLbs({
+  required double entered,
+  required WeightLoggingPrefs prefs,
+  required LoadKind kind,
+}) {
+  var lbs = prefs.unit == WeightUnit.kg ? kgToLbs(entered) : entered;
+  if (kind == LoadKind.barbell && prefs.barbell == BarbellLogMode.addedToBar) {
+    lbs += barWeightLb;
+  }
+  if (kind == LoadKind.bilateralDumbbell && prefs.dumbbell == DumbbellLogMode.perDumbbell) {
+    lbs *= 2;
+  }
+  return lbs;
+}
+
+/// Turns stored total pounds into the number the current toggles expect.
+double canonicalLbsToEntered({
+  required double totalLbs,
+  required WeightLoggingPrefs prefs,
+  required LoadKind kind,
+}) {
+  var lbs = totalLbs;
+  if (kind == LoadKind.barbell && prefs.barbell == BarbellLogMode.addedToBar) {
+    lbs = lbs - barWeightLb;
+    if (lbs < 0) lbs = 0;
+  }
+  if (kind == LoadKind.bilateralDumbbell && prefs.dumbbell == DumbbellLogMode.perDumbbell) {
+    lbs = lbs / 2;
+  }
+  return prefs.unit == WeightUnit.kg ? lbsToKg(lbs) : lbs;
+}
+
+String displayLoggedWeight({
+  required double totalLbs,
+  required WeightLoggingPrefs prefs,
+  required LoadKind kind,
+}) {
+  return formatLoggedWeight(
+    canonicalLbsToEntered(totalLbs: totalLbs, prefs: prefs, kind: kind),
+    unit: prefs.unit,
+  );
+}
+
+/// Canonical pounds as the live-log / session text. Display conversion
+/// happens only in the field.
+String canonicalWeightRaw(double totalLbs) => formatLoggedWeight(totalLbs);
