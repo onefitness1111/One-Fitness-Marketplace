@@ -1,10 +1,12 @@
+import "dart:convert";
+
 import "package:flutter/foundation.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:local_auth/local_auth.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
-/// Which sign-in form a saved biometric credential belongs to.
+/// Which sign-in form a saved biometric session belongs to.
 ///
 /// Client, coach, and owner each keep their own slot so the same person
 /// can use Face ID on both a client account and a staff account, and so
@@ -33,11 +35,36 @@ class BiometricAvailability {
   String get settingLabel => "$methodLabel sign-in";
 }
 
-class BiometricCredentials {
-  const BiometricCredentials({required this.email, required this.password});
+/// A Supabase session snapshot stored for biometric unlock. Passwords are
+/// never stored.
+class BiometricSession {
+  const BiometricSession({
+    required this.email,
+    required this.refreshToken,
+    this.accessToken,
+    this.sessionJson,
+  });
 
   final String email;
-  final String password;
+  final String refreshToken;
+  final String? accessToken;
+  final String? sessionJson;
+
+  Map<String, dynamic> toJson() => {
+        "email": email,
+        "refreshToken": refreshToken,
+        if (accessToken != null) "accessToken": accessToken,
+        if (sessionJson != null) "sessionJson": sessionJson,
+      };
+
+  factory BiometricSession.fromJson(Map<String, dynamic> json) => BiometricSession(
+        email: json["email"] as String? ?? "",
+        refreshToken: json["refreshToken"] as String? ?? "",
+        accessToken: json["accessToken"] as String?,
+        sessionJson: json["sessionJson"] as String?,
+      );
+
+  bool get isValid => email.trim().isNotEmpty && refreshToken.trim().isNotEmpty;
 }
 
 enum BiometricAuthOutcome { success, canceled, failed, locked, unavailable }
@@ -50,20 +77,20 @@ class BiometricAuthResult {
   bool get ok => outcome == BiometricAuthOutcome.success;
 }
 
-/// Result of unlocking saved credentials with a biometric prompt.
+/// Result of unlocking a saved session with a biometric prompt.
 class BiometricUnlockResult {
-  const BiometricUnlockResult._({this.credentials, this.message});
+  const BiometricUnlockResult._({this.session, this.message});
 
-  factory BiometricUnlockResult.ok(BiometricCredentials credentials) =>
-      BiometricUnlockResult._(credentials: credentials);
+  factory BiometricUnlockResult.ok(BiometricSession session) =>
+      BiometricUnlockResult._(session: session);
 
   factory BiometricUnlockResult.fail(String message) =>
       BiometricUnlockResult._(message: message);
 
-  final BiometricCredentials? credentials;
+  final BiometricSession? session;
   final String? message;
 
-  bool get ok => credentials != null;
+  bool get ok => session != null;
 }
 
 /// Hardware / OS biometric prompt. Tests supply a fake.
@@ -74,8 +101,8 @@ abstract class BiometricAuthBackend {
   Future<BiometricAuthResult> authenticate({required String reason});
 }
 
-/// Secret store for the saved email and password. Production uses the
-/// iOS Keychain / Android Keystore via [FlutterSecureStorage].
+/// Secret store for the saved session. Production uses the iOS Keychain /
+/// Android Keystore via [FlutterSecureStorage].
 abstract class BiometricSecretStore {
   Future<void> write(String key, String value);
   Future<String?> read(String key);
@@ -89,40 +116,62 @@ abstract class BiometricFlagStore {
   Future<void> delete(String key);
 }
 
-/// Face ID / Touch ID / device-biometric sign-in.
+/// Reads and restores the live Supabase session. Tests supply a fake.
+abstract class BiometricSessionGateway {
+  Future<BiometricSession?> currentSession();
+  Future<void> restore(BiometricSession session);
+  Future<bool> mfaChallengeRequired();
+}
+
+/// Face ID / Touch ID / device-biometric unlock of a stored Supabase session.
 ///
-/// Credentials live only in [BiometricSecretStore]. Signing out does not
-/// clear them and does not start a prompt — the sign-in screen waits for
-/// a tap on [BiometricAvailability.signInLabel].
+/// The session lives only in [BiometricSecretStore]. Signing out clears the
+/// stored session. Passwords are never written or replayed.
 class BiometricSignIn {
   BiometricSignIn({
     required this.auth,
     required this.secrets,
     required this.flags,
+    this.sessions,
     this.isWeb = kIsWeb,
     TargetPlatform? platform,
   }) : platform = platform ?? defaultTargetPlatform;
 
-  factory BiometricSignIn.platform() => BiometricSignIn(
+  factory BiometricSignIn.platform({BiometricSessionGateway? sessions}) => BiometricSignIn(
         auth: PluginBiometricAuth(),
         secrets: SecureBiometricStore(),
         flags: PrefsBiometricFlags(),
+        sessions: sessions,
       );
 
   final BiometricAuthBackend auth;
   final BiometricSecretStore secrets;
   final BiometricFlagStore flags;
+  final BiometricSessionGateway? sessions;
   final bool isWeb;
   final TargetPlatform platform;
 
   static String emailKey(BiometricAccountRole role) =>
       "biometric_signin_${role.name}_email";
+  static String sessionKey(BiometricAccountRole role) =>
+      "biometric_signin_${role.name}_session";
   static String passwordKey(BiometricAccountRole role) =>
       "biometric_signin_${role.name}_password";
   static String declinedKey(BiometricAccountRole role) =>
       "biometric_signin_${role.name}_declined";
+  static String enabledKey(BiometricAccountRole role) =>
+      "biometric_signin_${role.name}_enabled";
+
+  Future<void> scrubLegacyPasswords() async {
+    try {
+      for (final role in BiometricAccountRole.values) {
+        await secrets.delete(passwordKey(role));
+      }
+    } catch (_) {}
+  }
 
   Future<BiometricAvailability> availability() async {
+    await scrubLegacyPasswords();
     if (isWeb) return BiometricAvailability.unavailable;
     try {
       final canCheck = await auth.canCheckBiometrics();
@@ -139,15 +188,25 @@ class BiometricSignIn {
     }
   }
 
+  Future<BiometricSession?> storedSession(BiometricAccountRole role) async {
+    try {
+      final raw = await secrets.read(sessionKey(role));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final session = BiometricSession.fromJson(Map<String, dynamic>.from(decoded));
+      return session.isValid ? session : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> isEnabled(BiometricAccountRole role) async {
     if (isWeb) return false;
+    await scrubLegacyPasswords();
     try {
-      final email = await secrets.read(emailKey(role));
-      final password = await secrets.read(passwordKey(role));
-      return email != null &&
-          email.isNotEmpty &&
-          password != null &&
-          password.isNotEmpty;
+      if (!await flags.readBool(enabledKey(role))) return false;
+      return await storedSession(role) != null;
     } catch (_) {
       return false;
     }
@@ -163,7 +222,7 @@ class BiometricSignIn {
   }
 
   /// True when this role can show a biometric button: hardware is ready
-  /// and credentials for that role are saved.
+  /// and a session for that role is saved.
   Future<bool> canOfferSignIn(BiometricAccountRole role) async {
     final available = await availability();
     if (!available.supported) return false;
@@ -178,10 +237,14 @@ class BiometricSignIn {
   }) async {
     final available = await availability();
     if (!available.supported) return false;
-    final saved = await enabledEmail(role);
-    if (saved != null && saved.toLowerCase() == email.trim().toLowerCase()) {
-      return false;
-    }
+    try {
+      if (await flags.readBool(enabledKey(role))) {
+        final saved = await secrets.read(emailKey(role));
+        if (saved != null && saved.toLowerCase() == email.trim().toLowerCase()) {
+          return false;
+        }
+      }
+    } catch (_) {}
     try {
       if (await flags.readBool(declinedKey(role))) return false;
     } catch (_) {}
@@ -194,11 +257,42 @@ class BiometricSignIn {
     } catch (_) {}
   }
 
-  /// Prompt biometrics, then save [email] and [password] for [role].
+  Future<void> persistCurrentSession({
+    required BiometricAccountRole role,
+    required String email,
+    BiometricSession? session,
+  }) async {
+    final snapshot = session ?? await sessions?.currentSession();
+    if (snapshot == null || !snapshot.isValid) return;
+    await secrets.write(emailKey(role), email.trim());
+    await secrets.write(sessionKey(role), jsonEncode(snapshot.toJson()));
+    await secrets.delete(passwordKey(role));
+    await flags.writeBool(enabledKey(role), true);
+    await flags.delete(declinedKey(role));
+  }
+
+  /// After a later password sign-in, refresh the stored session when Face
+  /// ID is already on for this account.
+  Future<void> refreshSessionIfEnabled({
+    required BiometricAccountRole role,
+    required String email,
+    BiometricSession? session,
+  }) async {
+    try {
+      if (!await flags.readBool(enabledKey(role))) return;
+      final saved = await secrets.read(emailKey(role));
+      if (saved == null || saved.toLowerCase() != email.trim().toLowerCase()) {
+        return;
+      }
+      await persistCurrentSession(role: role, email: email, session: session);
+    } catch (_) {}
+  }
+
+  /// Prompt biometrics, then save the current Supabase session for [role].
   Future<BiometricAuthResult> enable({
     required BiometricAccountRole role,
     required String email,
-    required String password,
+    BiometricSession? session,
   }) async {
     final available = await availability();
     if (!available.supported) {
@@ -209,9 +303,10 @@ class BiometricSignIn {
     );
     if (!result.ok) return result;
     try {
-      await secrets.write(emailKey(role), email.trim());
-      await secrets.write(passwordKey(role), password);
-      await flags.delete(declinedKey(role));
+      await persistCurrentSession(role: role, email: email, session: session);
+      if (await storedSession(role) == null) {
+        return const BiometricAuthResult(BiometricAuthOutcome.failed);
+      }
     } catch (_) {
       return const BiometricAuthResult(BiometricAuthOutcome.failed);
     }
@@ -221,13 +316,32 @@ class BiometricSignIn {
   Future<void> disable(BiometricAccountRole role) async {
     try {
       await secrets.delete(emailKey(role));
+      await secrets.delete(sessionKey(role));
       await secrets.delete(passwordKey(role));
       await flags.delete(declinedKey(role));
+      await flags.delete(enabledKey(role));
     } catch (_) {}
   }
 
-  /// Prompt biometrics and return the saved credentials for [role].
-  /// Does not talk to Supabase — the sign-in screen does that.
+  /// Drop stored sessions after sign-out. The enable preference stays so
+  /// the next password sign-in can save a fresh session.
+  Future<void> clearSessionsOnSignOut() async {
+    await scrubLegacyPasswords();
+    try {
+      for (final role in BiometricAccountRole.values) {
+        await secrets.delete(sessionKey(role));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> clearSession(BiometricAccountRole role) async {
+    try {
+      await secrets.delete(sessionKey(role));
+      await secrets.delete(passwordKey(role));
+    } catch (_) {}
+  }
+
+  /// Prompt biometrics and return the saved session for [role].
   Future<BiometricUnlockResult> unlock(BiometricAccountRole role) async {
     final available = await availability();
     if (!available.supported) {
@@ -248,42 +362,25 @@ class BiometricSignIn {
         biometricFailureMessage(result.outcome, available.methodLabel),
       );
     }
-    String? email;
-    String? password;
-    try {
-      email = await secrets.read(emailKey(role));
-      password = await secrets.read(passwordKey(role));
-    } catch (_) {
+    final session = await storedSession(role);
+    if (session == null) {
+      await clearSession(role);
       return BiometricUnlockResult.fail(
         "Saved sign-in details are missing. Sign in with your email and password.",
       );
     }
-    if (email == null ||
-        email.isEmpty ||
-        password == null ||
-        password.isEmpty) {
-      await disable(role);
-      return BiometricUnlockResult.fail(
-        "Saved sign-in details are missing. Sign in with your email and password.",
-      );
-    }
-    return BiometricUnlockResult.ok(
-      BiometricCredentials(email: email, password: password),
-    );
+    return BiometricUnlockResult.ok(session);
   }
 
-  /// Keep saved biometric passwords in step after a password change.
-  Future<void> syncPasswordForEmail(String email, String password) async {
-    final needle = email.trim().toLowerCase();
-    if (needle.isEmpty || password.isEmpty) return;
-    try {
-      for (final role in BiometricAccountRole.values) {
-        final saved = await secrets.read(emailKey(role));
-        if (saved != null && saved.toLowerCase() == needle) {
-          await secrets.write(passwordKey(role), password);
-        }
-      }
-    } catch (_) {}
+  Future<void> restoreUnlockedSession(BiometricSession session) async {
+    final gateway = sessions;
+    if (gateway == null) {
+      throw StateError("No session gateway is configured.");
+    }
+    await gateway.restore(session);
+    if (await gateway.mfaChallengeRequired()) {
+      throw const BiometricMfaRequired();
+    }
   }
 
   /// Keep the saved email in step after a profile email change.
@@ -299,12 +396,24 @@ class BiometricSignIn {
         final saved = await secrets.read(emailKey(role));
         if (saved != null && saved.toLowerCase() == previous) {
           await secrets.write(emailKey(role), next);
+          final session = await storedSession(role);
+          if (session != null) {
+            await secrets.write(
+              sessionKey(role),
+              jsonEncode(BiometricSession(
+                email: next,
+                refreshToken: session.refreshToken,
+                accessToken: session.accessToken,
+                sessionJson: session.sessionJson,
+              ).toJson()),
+            );
+          }
         }
       }
     } catch (_) {}
   }
 
-  /// Drop saved credentials for a deleted or signed-out-of account email.
+  /// Drop saved sessions for a deleted or signed-out-of account email.
   Future<void> clearForEmail(String email) async {
     final needle = email.trim().toLowerCase();
     if (needle.isEmpty) return;
@@ -319,13 +428,21 @@ class BiometricSignIn {
   }
 
   /// A different account signed in with a password on this form. Drop the
-  /// previous account's saved credentials so Face ID cannot sign them in.
+  /// previous account's saved session so Face ID cannot sign them in.
   Future<void> clearIfOtherAccount({
     required BiometricAccountRole role,
     required String email,
   }) async {
     final saved = await enabledEmail(role);
-    if (saved == null) return;
+    if (saved == null) {
+      try {
+        final storedEmail = await secrets.read(emailKey(role));
+        if (storedEmail != null && storedEmail.toLowerCase() != email.trim().toLowerCase()) {
+          await disable(role);
+        }
+      } catch (_) {}
+      return;
+    }
     if (saved.toLowerCase() != email.trim().toLowerCase()) {
       await disable(role);
     }
@@ -338,6 +455,14 @@ class BiometricSignIn {
       return const BiometricAuthResult(BiometricAuthOutcome.failed);
     }
   }
+}
+
+class BiometricMfaRequired implements Exception {
+  const BiometricMfaRequired();
+
+  @override
+  String toString() =>
+      "This account needs its second sign-in step. Sign in with your email and password.";
 }
 
 String biometricMethodLabel(List<BiometricType> types, TargetPlatform platform) {
@@ -369,7 +494,10 @@ String biometricFailureMessage(BiometricAuthOutcome outcome, String methodLabel)
 }
 
 const kBiometricCredentialsRejected =
-    "Those saved sign-in details no longer work. Sign in with your email and password.";
+    "That saved session is no longer valid. Sign in with your email and password.";
+
+const kBiometricMfaRequired =
+    "This account needs its second sign-in step. Sign in with your email and password.";
 
 class PluginBiometricAuth implements BiometricAuthBackend {
   PluginBiometricAuth({LocalAuthentication? plugin})
@@ -494,6 +622,29 @@ class MemoryBiometricFlags implements BiometricFlagStore {
   Future<void> delete(String key) async => values.remove(key);
 }
 
+class MemoryBiometricSessions implements BiometricSessionGateway {
+  BiometricSession? current;
+  bool mfaRequired = false;
+  bool restoreFails = false;
+  int restores = 0;
+
+  @override
+  Future<BiometricSession?> currentSession() async => current;
+
+  @override
+  Future<void> restore(BiometricSession session) async {
+    restores += 1;
+    if (restoreFails) throw Exception("session expired");
+    current = session;
+  }
+
+  @override
+  Future<bool> mfaChallengeRequired() async => mfaRequired;
+}
+
 final biometricSignInProvider = Provider<BiometricSignIn>(
   (ref) => BiometricSignIn.platform(),
 );
+
+// The live session gateway is attached from supabase_biometric_session.dart
+// after Supabase is initialized. Tests override this provider.

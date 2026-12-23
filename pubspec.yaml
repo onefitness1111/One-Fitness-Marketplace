@@ -144,8 +144,8 @@ dependencies:
   # Face ID / Touch ID / fingerprint sign-in. Availability is checked on
   # the device; the website never offers it.
   local_auth: ^3.0.4
-  # Saved sign-in email and password for biometric unlock. iOS Keychain
-  # and Android Keystore only — never SharedPreferences or plaintext.
+  # Saved Supabase session for biometric unlock. iOS Keychain and Android
+  # Keystore only — never SharedPreferences, plaintext, or passwords.
   flutter_secure_storage: ^10.3.4
 
 dev_dependencies:

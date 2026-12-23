@@ -68,7 +68,9 @@ void main() {
     expect(json["frozenFrom"], "2026-11-05");
     expect(json["heldFrom"], "2026-12-10");
     expect(json["heldUntil"], "2026-12-21");
-    expect(e.holdActiveOn("2026-12-09"), isFalse);
+    expect(e.holdActiveOn("2026-11-04"), isFalse);
+    expect(e.holdActiveOn("2026-11-05"), isTrue);
+    expect(e.holdActiveOn("2026-12-09"), isTrue);
     expect(e.holdActiveOn("2026-12-10"), isTrue);
     expect(e.holdActiveOn("2026-12-21"), isFalse);
   });

@@ -93,7 +93,11 @@ class _InvoiceDetailsScreenState extends ConsumerState<InvoiceDetailsScreen> {
             Text("Retry payment", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.txt)),
             const SizedBox(height: 12),
             _ConfirmRow(label: "Client", value: invoice.clientName),
-            _ConfirmRow(label: "Balance due", value: invoice.amountDueLabel),
+            _ConfirmRow(label: "Invoice ID", value: invoice.invoiceId),
+            _ConfirmRow(label: "Amount due", value: invoice.amountDueLabel),
+            _ConfirmRow(label: "Payment method ID", value: invoice.paymentMethodId ?? "No payment method on file."),
+            _ConfirmRow(label: "Card brand", value: invoice.paymentMethodBrand ?? "—"),
+            _ConfirmRow(label: "Last 4", value: invoice.paymentMethodLast4 ?? "—"),
             _ConfirmRow(label: "Saved payment method", value: invoice.savedPaymentMethodLabel),
             if (!invoice.paymentMethodOnFile) ...[
               const SizedBox(height: 8),
@@ -132,8 +136,21 @@ class _InvoiceDetailsScreenState extends ConsumerState<InvoiceDetailsScreen> {
           : await SupabaseService.retryInvoicePayment(
               clientId: widget.clientId,
               invoiceId: _invoice?.invoiceId ?? widget.invoiceId,
+              confirmedInvoiceId: _invoice?.invoiceId ?? widget.invoiceId ?? "",
+              confirmedAmountDueCents: _invoice?.amountDueCents ?? 0,
+              confirmedPaymentMethodId: _invoice?.paymentMethodId ?? "",
             );
       if (!mounted) return;
+      if (result.confirmationStale) {
+        setState(() {
+          _retrying = false;
+          _result = result;
+          if (result.refreshed != null) _invoice = result.refreshed;
+          _error = invoiceRetryOutcomeBody(result);
+        });
+        await _load();
+        return;
+      }
       setState(() {
         _result = result;
         _retrying = false;
@@ -151,6 +168,9 @@ class _InvoiceDetailsScreenState extends ConsumerState<InvoiceDetailsScreen> {
           hostedInvoiceUrl: paid.hostedInvoiceUrl,
           paymentMethodLabel: paid.paymentMethodLabel,
           paymentMethodOnFile: paid.paymentMethodOnFile,
+          paymentMethodId: paid.paymentMethodId,
+          paymentMethodBrand: paid.paymentMethodBrand,
+          paymentMethodLast4: paid.paymentMethodLast4,
           paymentIntentStatus: "succeeded",
           retryEligible: false,
           blockCode: "invoice_paid",
@@ -188,12 +208,15 @@ class _InvoiceDetailsScreenState extends ConsumerState<InvoiceDetailsScreen> {
                 _DetailLine(label: "Invoice", value: invoice.invoiceId),
                 _DetailLine(label: "Status", value: invoice.paid ? "Paid" : invoice.status),
                 _DetailLine(label: "Balance due", value: invoice.amountDueLabel),
+                _DetailLine(label: "Payment method ID", value: invoice.paymentMethodId ?? "—"),
                 _DetailLine(label: "Saved payment method", value: invoice.savedPaymentMethodLabel),
               ],
             ),
           ),
           if (invoice.blockMessage != null && !invoice.retryEligible)
             _GoldNotice(text: invoice.blockMessage!),
+          if (!invoice.paymentMethodOnFile)
+            const _GoldNotice(text: "No payment method on file."),
           if (_result != null) ...[
             const SizedBox(height: 8),
             _GoldNotice(

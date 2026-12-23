@@ -1,6 +1,7 @@
 // Owner/admin retry of a failed Stripe invoice that is still open.
-// Pays that exact invoice with Stripe invoices.pay. Never creates a new
-// charge, PaymentIntent, or invoice.
+// Pays that exact invoice with Stripe invoices.pay, bound to the payment
+// method the admin confirmed. Never creates a new charge, PaymentIntent,
+// or invoice.
 //
 // Deploy after the invoice_payment_retry_audit migration, with the login
 // check on. Do not deploy from this change until go-live:
@@ -10,9 +11,11 @@ import Stripe from "https://esm.sh/stripe@17.4.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   classifyInvoicePay,
+  confirmationIsStale,
   invoiceRetryBlock,
   isOwnerOrAdmin,
   paymentIntentIdOf,
+  paymentMethodIsAttached,
   paymentMethodSummary,
   retryEligible,
   retryIdempotencyKey,
@@ -37,6 +40,11 @@ serve(async (req) => {
     const action = String(body.action ?? "details");
     const clientId = String(body.clientId ?? "");
     const requestedInvoiceId = String(body.invoiceId ?? "").trim();
+    const confirmedInvoiceId = String(body.confirmedInvoiceId ?? "").trim();
+    const confirmedPaymentMethodId = String(body.confirmedPaymentMethodId ?? "").trim();
+    const confirmedAmountDueCents = body.confirmedAmountDueCents == null
+      ? null
+      : Number(body.confirmedAmountDueCents);
     if (!clientId) return json({ ok: false, error: "Choose a client.", code: "client_required" }, 400);
 
     const url = Deno.env.get("SUPABASE_URL") ?? "";
@@ -65,7 +73,7 @@ serve(async (req) => {
     if (!secret) return json({ ok: false, error: "Card payments aren't set up yet.", code: "stripe_unconfigured" }, 400);
     const stripe = new Stripe(secret, { apiVersion: "2024-06-20", httpClient: Stripe.createFetchHttpClient() });
 
-    const invoiceId = requestedInvoiceId || String(clientRow.outstanding_invoice_id ?? "");
+    const invoiceId = requestedInvoiceId || confirmedInvoiceId || String(clientRow.outstanding_invoice_id ?? "");
     if (!invoiceId) {
       return json({ ok: false, error: "This client has no failed invoice to retry.", code: "invoice_not_found" }, 404);
     }
@@ -85,12 +93,43 @@ serve(async (req) => {
       clientRow,
       paymentIntent,
       method,
+      customerId,
     });
 
     if (action === "details") return json({ ok: true, ...details });
     if (action !== "retry") return json({ ok: false, error: "Unknown action.", code: "unknown_action" }, 400);
 
-    const block = invoiceRetryBlock({ invoice, client: clientRow, paymentIntent });
+    if (!confirmedInvoiceId || confirmedAmountDueCents == null || !Number.isFinite(confirmedAmountDueCents) || !confirmedPaymentMethodId) {
+      return json({
+        ok: false,
+        error: "Confirm the invoice, amount due, and payment method before retrying.",
+        code: "confirmation_required",
+      }, 400);
+    }
+
+    const confirmedMethod = await loadConfirmedPaymentMethod(stripe, confirmedPaymentMethodId);
+    if (confirmationIsStale({
+      invoice,
+      paymentMethod: confirmedMethod,
+      confirmedInvoiceId,
+      confirmedAmountDueCents,
+      confirmedPaymentMethodId,
+    }) || !paymentMethodIsAttached(confirmedMethod, customerId)) {
+      return json({
+        ok: false,
+        error: "The invoice or payment method changed. Confirm the refreshed details before retrying.",
+        code: "confirmation_stale",
+        ...details,
+      }, 409);
+    }
+
+    const block = invoiceRetryBlock({
+      invoice,
+      client: clientRow,
+      paymentIntent,
+      paymentMethod: confirmedMethod,
+      customerId,
+    });
     if (block) {
       await writeAudit(admin, {
         invoiceId,
@@ -101,6 +140,8 @@ serve(async (req) => {
         declineReason: block.code,
         hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
         paymentIntentId: paymentIntent?.id ?? paymentIntentIdOf(invoice),
+        confirmedPaymentMethodId,
+        confirmedAmountDueCents,
       });
       if (block.outcome === "processing" || block.outcome === "needs_customer_action") {
         return json({
@@ -126,6 +167,8 @@ serve(async (req) => {
         declineReason: "retry_in_flight",
         hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
         paymentIntentId: paymentIntent?.id ?? paymentIntentIdOf(invoice),
+        confirmedPaymentMethodId,
+        confirmedAmountDueCents,
       });
       return json({
         ok: true,
@@ -141,7 +184,37 @@ serve(async (req) => {
     // Recheck Stripe after the lock so a webhook or Smart Retry cannot sneak in.
     const fresh = await stripe.invoices.retrieve(invoiceId, { expand: ["payment_intent"] });
     const freshIntent = await loadPaymentIntent(stripe, fresh);
-    const freshBlock = invoiceRetryBlock({ invoice: fresh, client: clientRow, paymentIntent: freshIntent });
+    const freshMethod = await loadConfirmedPaymentMethod(stripe, confirmedPaymentMethodId);
+    const freshDetails = detailsBody({
+      clientId,
+      clientName,
+      invoice: fresh,
+      clientRow,
+      paymentIntent: freshIntent,
+      method: freshMethod,
+      customerId,
+    });
+    if (confirmationIsStale({
+      invoice: fresh,
+      paymentMethod: freshMethod,
+      confirmedInvoiceId,
+      confirmedAmountDueCents,
+      confirmedPaymentMethodId,
+    }) || !paymentMethodIsAttached(freshMethod, customerId)) {
+      return json({
+        ok: false,
+        error: "The invoice or payment method changed. Confirm the refreshed details before retrying.",
+        code: "confirmation_stale",
+        ...freshDetails,
+      }, 409);
+    }
+    const freshBlock = invoiceRetryBlock({
+      invoice: fresh,
+      client: clientRow,
+      paymentIntent: freshIntent,
+      paymentMethod: freshMethod,
+      customerId,
+    });
     if (freshBlock) {
       await writeAudit(admin, {
         invoiceId,
@@ -152,6 +225,8 @@ serve(async (req) => {
         declineReason: freshBlock.code,
         hostedInvoiceUrl: fresh.hosted_invoice_url ?? null,
         paymentIntentId: freshIntent?.id ?? paymentIntentIdOf(fresh),
+        confirmedPaymentMethodId,
+        confirmedAmountDueCents,
       });
       if (freshBlock.outcome === "processing" || freshBlock.outcome === "needs_customer_action") {
         return json({
@@ -169,13 +244,17 @@ serve(async (req) => {
     const idempotencyKey = retryIdempotencyKey(
       fresh.id,
       fresh.attempt_count,
-      freshIntent?.id ?? paymentIntentIdOf(fresh),
+      confirmedPaymentMethodId,
     );
 
     let paidInvoice = fresh;
     let payError: { code?: string; message?: string; decline_code?: string } | null = null;
     try {
-      paidInvoice = await stripe.invoices.pay(fresh.id, { off_session: true }, { idempotencyKey });
+      paidInvoice = await stripe.invoices.pay(
+        fresh.id,
+        { payment_method: confirmedPaymentMethodId, off_session: true },
+        { idempotencyKey },
+      );
     } catch (err) {
       payError = stripeError(err);
       try {
@@ -199,6 +278,8 @@ serve(async (req) => {
       declineReason: classified.declineReason ?? null,
       hostedInvoiceUrl: classified.hostedInvoiceUrl ?? paidInvoice.hosted_invoice_url ?? null,
       paymentIntentId: paidIntent?.id ?? paymentIntentIdOf(paidInvoice),
+      confirmedPaymentMethodId,
+      confirmedAmountDueCents,
     });
 
     return json({
@@ -231,16 +312,25 @@ function detailsBody({
   clientRow,
   paymentIntent,
   method,
+  customerId,
 }: {
   clientId: string;
   clientName: string;
   invoice: Stripe.Invoice;
   clientRow: Record<string, unknown>;
   paymentIntent: Stripe.PaymentIntent | null;
-  method: ReturnType<typeof paymentMethodSummary>;
+  method: Stripe.PaymentMethod | null;
+  customerId: string | null;
 }) {
-  const block = invoiceRetryBlock({ invoice, client: clientRow, paymentIntent });
-  const amountDueCents = Number(invoice.amount_remaining ?? invoice.amount_due ?? 0);
+  const summary = paymentMethodSummary(method);
+  const block = invoiceRetryBlock({
+    invoice,
+    client: clientRow,
+    paymentIntent,
+    paymentMethod: method,
+    customerId,
+  });
+  const amountDueCents = Number(invoice.amount_due ?? invoice.amount_remaining ?? 0);
   return {
     clientId,
     clientName,
@@ -250,9 +340,15 @@ function detailsBody({
     attempted: invoice.attempted === true,
     amountDueCents,
     hostedInvoiceUrl: invoice.hosted_invoice_url ?? clientRow.outstanding_invoice_url ?? null,
-    paymentMethod: method,
+    paymentMethod: summary,
     paymentIntentStatus: paymentIntent?.status ?? null,
-    retryEligible: retryEligible({ invoice, client: clientRow, paymentIntent }),
+    retryEligible: retryEligible({
+      invoice,
+      client: clientRow,
+      paymentIntent,
+      paymentMethod: method,
+      customerId,
+    }),
     blockCode: block?.code ?? null,
     blockMessage: block?.message ?? null,
     membershipPaused: clientRow.membership_paused === true,
@@ -271,6 +367,15 @@ async function loadPaymentIntent(stripe: Stripe, invoice: Stripe.Invoice) {
   }
 }
 
+async function loadConfirmedPaymentMethod(stripe: Stripe, paymentMethodId: string) {
+  if (!paymentMethodId) return null;
+  try {
+    return await stripe.paymentMethods.retrieve(paymentMethodId);
+  } catch (_) {
+    return null;
+  }
+}
+
 async function savedPaymentMethod(
   stripe: Stripe,
   customerId: string | null,
@@ -279,26 +384,22 @@ async function savedPaymentMethod(
   const invoiceDefault = invoice.default_payment_method;
   const invoicePmId = typeof invoiceDefault === "string" ? invoiceDefault : invoiceDefault?.id ?? null;
   if (invoicePmId) {
-    try {
-      return paymentMethodSummary(await stripe.paymentMethods.retrieve(invoicePmId));
-    } catch (_) { /* fall through to the customer default */ }
+    const method = await loadConfirmedPaymentMethod(stripe, invoicePmId);
+    if (paymentMethodIsAttached(method, customerId)) return method;
   }
-  if (!customerId) return paymentMethodSummary(null);
+  if (!customerId) return null;
   try {
     const customer = await stripe.customers.retrieve(customerId);
     if (!("deleted" in customer && customer.deleted)) {
       const d = (customer as Stripe.Customer).invoice_settings?.default_payment_method;
       const id = typeof d === "string" ? d : d?.id ?? null;
-      if (id) return paymentMethodSummary(await stripe.paymentMethods.retrieve(id));
+      if (id) {
+        const method = await loadConfirmedPaymentMethod(stripe, id);
+        if (paymentMethodIsAttached(method, customerId)) return method;
+      }
     }
   } catch (_) { /* no default */ }
-  try {
-    const cards = await stripe.paymentMethods.list({ customer: customerId, type: "card", limit: 1 });
-    if (cards.data[0]) return paymentMethodSummary(cards.data[0]);
-    const banks = await stripe.paymentMethods.list({ customer: customerId, type: "us_bank_account", limit: 1 });
-    if (banks.data[0]) return paymentMethodSummary(banks.data[0]);
-  } catch (_) { /* none on file */ }
-  return paymentMethodSummary(null);
+  return null;
 }
 
 async function claimLock(admin: ReturnType<typeof createClient>, invoiceId: string, adminId: string) {
@@ -325,6 +426,8 @@ async function writeAudit(
     declineReason: string | null;
     hostedInvoiceUrl: string | null;
     paymentIntentId: string | null;
+    confirmedPaymentMethodId?: string | null;
+    confirmedAmountDueCents?: number | null;
   },
 ) {
   const { error } = await admin.from("invoice_payment_retry_audit").insert({
@@ -336,6 +439,8 @@ async function writeAudit(
     decline_reason: row.declineReason,
     hosted_invoice_url: row.hostedInvoiceUrl,
     stripe_payment_intent_id: row.paymentIntentId,
+    confirmed_payment_method_id: row.confirmedPaymentMethodId ?? null,
+    confirmed_amount_cents: row.confirmedAmountDueCents ?? null,
     created_at: new Date().toISOString(),
   });
   if (error) console.error("retry-invoice-payment audit failed:", error.message);

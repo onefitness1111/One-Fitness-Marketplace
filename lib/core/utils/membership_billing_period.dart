@@ -105,6 +105,7 @@ MembershipPeriod resolveMembershipPeriod({
   required String today,
   ClientPlanEnrollment? enrollment,
   int? anchorDay,
+  bool unpaid = false,
 }) {
   if (_storedPeriod(enrollment)) {
     final start = enrollment!.billingPeriodStart!;
@@ -112,10 +113,22 @@ MembershipPeriod resolveMembershipPeriod({
     final open = today.compareTo(end) >= 0;
     return MembershipPeriod(start: start, end: end, openEnded: open, source: "stripe");
   }
-  return fallbackPeriodForDay(
+  final current = fallbackPeriodForDay(
     today,
     anchorDay: anchorDay,
     startDate: enrollment?.startDate,
+  );
+  if (!unpaid) return current;
+  final previous = fallbackPeriodForDay(
+    _dayBefore(current.start),
+    anchorDay: anchorDay,
+    startDate: enrollment?.startDate ?? current.start,
+  );
+  return MembershipPeriod(
+    start: previous.start,
+    end: previous.end,
+    openEnded: true,
+    source: "fallback",
   );
 }
 
@@ -128,15 +141,16 @@ MembershipPeriod membershipPeriodFor(
     today: today ?? isoTodayPacific(),
     enrollment: enrollment,
     anchorDay: info.billingAnchorDay,
+    unpaid: info.hasOutstandingBalance,
   );
 }
 
 /// True when a YYYY-MM or YYYY-MM-DD stamp belongs to this period.
 ///
 /// A new stamp is the period start. An older YYYY-MM stamp still matches
-/// when today is in that month, or when the period started in that month,
-/// so a December override is not applied twice and is not dropped on Jan 1
-/// of a period that began in December.
+/// when the period started in that month, so a December override is not
+/// dropped on Jan 1 of a period that began in December. Today's calendar
+/// month is not enough on its own.
 bool periodStampApplies(
   String? stamp, {
   required String periodKey,
@@ -147,13 +161,13 @@ bool periodStampApplies(
   if (stamp == periodKey) return true;
   if (!_isoMonth.hasMatch(stamp)) return false;
   if (periodKey == stamp || periodKey.startsWith("$stamp-")) return true;
-  if (today.startsWith(stamp)) return true;
   final start = periodStart ?? periodKey;
   return start.startsWith(stamp);
 }
 
 /// Override stamps: an empty stamp stays in force (packages, and older
-/// rows). A membership stamp uses [periodStampApplies].
+/// rows). A membership stamp uses [periodStampApplies] and the active
+/// billing period key, never the calendar month.
 bool overrideStampApplies(
   String? stamp, {
   required bool membership,
@@ -163,7 +177,7 @@ bool overrideStampApplies(
 }) {
   if (stamp == null || stamp.isEmpty) return true;
   if (!membership) return stamp == periodKey || stamp == today.substring(0, 7) || periodStampApplies(stamp, periodKey: periodKey, today: today, periodStart: periodStart);
-  if (stamp == periodKey || stamp == today.substring(0, 7)) return true;
+  if (stamp == periodKey) return true;
   return periodStampApplies(stamp, periodKey: periodKey, today: today, periodStart: periodStart);
 }
 

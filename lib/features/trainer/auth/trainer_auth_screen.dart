@@ -112,7 +112,6 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
           biometric: ref.read(biometricSignInProvider),
           role: BiometricAccountRole.coach,
           email: email,
-          password: password,
         );
       }
       // The role read overlaps the first data round. A non-coach account
@@ -149,16 +148,18 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
       });
       return;
     }
-    final credentials = unlocked.credentials!;
+    final session = unlocked.session!;
     try {
-      await SupabaseService.signIn(credentials.email, credentials.password);
+      await restoreUnlockedBiometricSession(session);
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "coach", roleGate: roleF);
     } catch (e) {
-      await biometric.disable(BiometricAccountRole.coach);
+      await biometric.clearSession(BiometricAccountRole.coach);
       if (!mounted) return;
       setState(() {
-        _biometricNotice = kBiometricCredentialsRejected;
+        _biometricNotice = e is BiometricMfaRequired
+            ? kBiometricMfaRequired
+            : kBiometricCredentialsRejected;
         _coachBiometric = BiometricSignInSnapshot(
           availability: _coachBiometric.availability,
           enabled: false,
@@ -190,7 +191,6 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
           biometric: ref.read(biometricSignInProvider),
           role: BiometricAccountRole.owner,
           email: email,
-          password: password,
         );
       }
       final roleF = SupabaseService.currentRole();
@@ -226,16 +226,18 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
       });
       return;
     }
-    final credentials = unlocked.credentials!;
+    final session = unlocked.session!;
     try {
-      await SupabaseService.signIn(credentials.email, credentials.password);
+      await restoreUnlockedBiometricSession(session);
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "owner", roleGate: roleF);
     } catch (e) {
-      await biometric.disable(BiometricAccountRole.owner);
+      await biometric.clearSession(BiometricAccountRole.owner);
       if (!mounted) return;
       setState(() {
-        _ownerBiometricNotice = kBiometricCredentialsRejected;
+        _ownerBiometricNotice = e is BiometricMfaRequired
+            ? kBiometricMfaRequired
+            : kBiometricCredentialsRejected;
         _ownerBiometric = BiometricSignInSnapshot(
           availability: _ownerBiometric.availability,
           enabled: false,

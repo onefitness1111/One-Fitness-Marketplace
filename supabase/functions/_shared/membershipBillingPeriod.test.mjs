@@ -229,7 +229,38 @@ test("period rollover counts the closed paid window and ignores January 1", () =
   assert.equal(again.changed, false);
 });
 
-test("a January calendar stamp still matches a period that started in December", () => {
-  assert.equal(periodStampApplies("2027-01", { periodKey: "2026-12-21", today: "2027-01-05", periodStart: "2026-12-21" }), true);
+test("a January calendar stamp does not apply until the January period opens", () => {
+  assert.equal(periodStampApplies("2027-01", { periodKey: "2026-12-21", today: "2027-01-05", periodStart: "2026-12-21" }), false);
+  assert.equal(periodStampApplies("2026-12", { periodKey: "2026-12-21", today: "2027-01-05", periodStart: "2026-12-21" }), true);
   assert.equal(periodStampApplies("2026-11", { periodKey: "2026-12-21", today: "2026-12-22", periodStart: "2026-12-21" }), false);
+});
+
+test("an unpaid fallback does not open the next anchor-day window", () => {
+  const unpaid = resolveMembershipPeriod({
+    today: "2027-01-22",
+    enrollment: { startDate: "2026-06-21" },
+    anchorDay: 21,
+    unpaid: true,
+  });
+  assert.equal(unpaid.start, "2026-12-21");
+  assert.equal(unpaid.openEnded, true);
+  const paid = resolveMembershipPeriod({
+    today: "2027-01-22",
+    enrollment: { startDate: "2026-06-21" },
+    anchorDay: 21,
+    unpaid: false,
+  });
+  assert.equal(paid.start, "2027-01-21");
+});
+
+test("invoice period prefers the subscription line over a proration line", () => {
+  const period = periodFromInvoice({
+    lines: {
+      data: [
+        { type: "invoiceitem", proration: true, period: { start: Date.UTC(2026, 11, 1, 8, 0) / 1000, end: Date.UTC(2026, 11, 21, 8, 0) / 1000 } },
+        { type: "subscription", period: { start: Date.UTC(2026, 11, 21, 8, 0) / 1000, end: Date.UTC(2027, 0, 21, 8, 0) / 1000 } },
+      ],
+    },
+  });
+  assert.deepEqual(period, { start: "2026-12-21", end: "2027-01-21" });
 });

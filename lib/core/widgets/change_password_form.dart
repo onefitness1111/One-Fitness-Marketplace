@@ -1,6 +1,5 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
-import "../auth/biometric_sign_in.dart";
 import "../auth/password_rules.dart";
 import "../supabase/supabase_service.dart";
 import "../theme/app_colors.dart";
@@ -55,15 +54,6 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     if (problem != null) return;
     try {
       await SupabaseService.updatePassword(_next.text);
-      final email = (widget.email ?? SupabaseService.currentUser?.email ?? "").trim();
-      if (email.isNotEmpty) {
-        try {
-          await BiometricSignIn.platform().syncPasswordForEmail(email, _next.text);
-        } catch (_) {
-          // Password change already succeeded. A storage miss just means
-          // the next Face ID sign-in will ask them to type the new password.
-        }
-      }
       _next.clear();
       _confirm.clear();
       _say("Password updated.", error: false);
@@ -232,12 +222,6 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
     });
     try {
       await SupabaseService.updatePassword(_next.text);
-      final email = (SupabaseService.currentUser?.email ?? "").trim();
-      if (email.isNotEmpty) {
-        try {
-          await BiometricSignIn.platform().syncPasswordForEmail(email, _next.text);
-        } catch (_) {}
-      }
       await widget.onDone();
     } catch (e) {
       if (!mounted) return;

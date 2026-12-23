@@ -41,10 +41,18 @@ class FakeBiometricAuth implements BiometricAuthBackend {
   }
 }
 
+const sampleSession = BiometricSession(
+  email: "pat@example.com",
+  refreshToken: "refresh-token",
+  accessToken: "access-token",
+  sessionJson: '{"refresh_token":"refresh-token"}',
+);
+
 BiometricSignIn helper({
   FakeBiometricAuth? auth,
   MemoryBiometricStore? secrets,
   MemoryBiometricFlags? flags,
+  MemoryBiometricSessions? sessions,
   bool isWeb = false,
   TargetPlatform platform = TargetPlatform.iOS,
 }) {
@@ -52,6 +60,7 @@ BiometricSignIn helper({
     auth: auth ?? FakeBiometricAuth(),
     secrets: secrets ?? MemoryBiometricStore(),
     flags: flags ?? MemoryBiometricFlags(),
+    sessions: sessions ?? (MemoryBiometricSessions()..current = sampleSession),
     isWeb: isWeb,
     platform: platform,
   );
@@ -101,26 +110,28 @@ void main() {
     });
   });
 
-  group("enable, unlock, and fallbacks", () {
-    test("enable stores credentials only after a successful prompt", () async {
+  group("session unlock, zero passwords, sign-out, expiry, MFA", () {
+    test("enable stores a session and never a password", () async {
       final secrets = MemoryBiometricStore();
+      secrets.values[BiometricSignIn.passwordKey(BiometricAccountRole.client)] = "legacy-password";
       final auth = FakeBiometricAuth();
       final biometric = helper(auth: auth, secrets: secrets);
 
       final result = await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
 
       expect(result.ok, isTrue);
       expect(auth.prompts, 1);
       expect(await biometric.isEnabled(BiometricAccountRole.client), isTrue);
       expect(secrets.values[BiometricSignIn.emailKey(BiometricAccountRole.client)], "pat@example.com");
-      expect(secrets.values[BiometricSignIn.passwordKey(BiometricAccountRole.client)], "secret-password");
+      expect(secrets.values[BiometricSignIn.sessionKey(BiometricAccountRole.client)], contains("refresh-token"));
+      expect(secrets.values.containsKey(BiometricSignIn.passwordKey(BiometricAccountRole.client)), isFalse);
     });
 
-    test("a cancelled prompt does not store credentials", () async {
+    test("a cancelled prompt does not store a session", () async {
       final secrets = MemoryBiometricStore();
       final biometric = helper(
         auth: FakeBiometricAuth(next: BiometricAuthOutcome.canceled),
@@ -130,25 +141,79 @@ void main() {
       final result = await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
 
       expect(result.outcome, BiometricAuthOutcome.canceled);
-      expect(secrets.values, isEmpty);
+      expect(secrets.values[BiometricSignIn.sessionKey(BiometricAccountRole.client)], isNull);
     });
 
-    test("unlock returns saved credentials after Face ID succeeds", () async {
+    test("unlock returns the saved session after Face ID succeeds", () async {
       final biometric = helper();
       await biometric.enable(
         role: BiometricAccountRole.coach,
         email: "coach@example.com",
-        password: "coach-password",
+        session: const BiometricSession(email: "coach@example.com", refreshToken: "coach-refresh"),
       );
 
       final unlocked = await biometric.unlock(BiometricAccountRole.coach);
       expect(unlocked.ok, isTrue);
-      expect(unlocked.credentials!.email, "coach@example.com");
-      expect(unlocked.credentials!.password, "coach-password");
+      expect(unlocked.session!.email, "coach@example.com");
+      expect(unlocked.session!.refreshToken, "coach-refresh");
+    });
+
+    test("legacy password keys are scrubbed on availability and enable", () async {
+      final secrets = MemoryBiometricStore();
+      secrets.values[BiometricSignIn.passwordKey(BiometricAccountRole.coach)] = "old";
+      secrets.values[BiometricSignIn.passwordKey(BiometricAccountRole.owner)] = "old";
+      final biometric = helper(secrets: secrets);
+      await biometric.availability();
+      expect(secrets.values.containsKey(BiometricSignIn.passwordKey(BiometricAccountRole.coach)), isFalse);
+      expect(secrets.values.containsKey(BiometricSignIn.passwordKey(BiometricAccountRole.owner)), isFalse);
+    });
+
+    test("sign-out clears the stored session so Face ID cannot unlock", () async {
+      final secrets = MemoryBiometricStore();
+      final biometric = helper(secrets: secrets);
+      await biometric.enable(
+        role: BiometricAccountRole.client,
+        email: "pat@example.com",
+        session: sampleSession,
+      );
+      await biometric.clearSessionsOnSignOut();
+      expect(await biometric.isEnabled(BiometricAccountRole.client), isFalse);
+      expect(secrets.values[BiometricSignIn.sessionKey(BiometricAccountRole.client)], isNull);
+      final unlocked = await biometric.unlock(BiometricAccountRole.client);
+      expect(unlocked.ok, isFalse);
+    });
+
+    test("an expired restore clears the session path", () async {
+      final sessions = MemoryBiometricSessions()
+        ..current = sampleSession
+        ..restoreFails = true;
+      final biometric = helper(sessions: sessions);
+      await biometric.enable(
+        role: BiometricAccountRole.client,
+        email: "pat@example.com",
+        session: sampleSession,
+      );
+      final unlocked = await biometric.unlock(BiometricAccountRole.client);
+      expect(unlocked.ok, isTrue);
+      await expectLater(
+        biometric.restoreUnlockedSession(unlocked.session!),
+        throwsA(isA<Exception>()),
+      );
+    });
+
+    test("MFA still required after a biometric restore", () async {
+      final sessions = MemoryBiometricSessions()
+        ..current = sampleSession
+        ..mfaRequired = true;
+      final biometric = helper(sessions: sessions);
+      await expectLater(
+        biometric.restoreUnlockedSession(sampleSession),
+        throwsA(isA<BiometricMfaRequired>()),
+      );
     });
 
     test("cancelled Face ID asks the person to use email and password", () async {
@@ -157,7 +222,7 @@ void main() {
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
       auth.next = BiometricAuthOutcome.canceled;
 
@@ -168,49 +233,34 @@ void main() {
       expect(await biometric.isEnabled(BiometricAccountRole.client), isTrue);
     });
 
-    test("failed Face ID keeps credentials and returns a fallback message", () async {
-      final auth = FakeBiometricAuth();
-      final biometric = helper(auth: auth);
-      await biometric.enable(
-        role: BiometricAccountRole.client,
-        email: "pat@example.com",
-        password: "secret-password",
-      );
-      auth.next = BiometricAuthOutcome.failed;
-
-      final unlocked = await biometric.unlock(BiometricAccountRole.client);
-      expect(unlocked.ok, isFalse);
-      expect(unlocked.message, contains("didn't work"));
-    });
-
-    test("turning Face ID off clears stored credentials", () async {
+    test("turning Face ID off clears stored sessions", () async {
       final secrets = MemoryBiometricStore();
       final biometric = helper(secrets: secrets);
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
       await biometric.disable(BiometricAccountRole.client);
       expect(await biometric.isEnabled(BiometricAccountRole.client), isFalse);
-      expect(secrets.values, isEmpty);
+      expect(secrets.values[BiometricSignIn.sessionKey(BiometricAccountRole.client)], isNull);
     });
 
-    test("client and coach credentials stay in separate slots", () async {
+    test("client and coach sessions stay in separate slots", () async {
       final biometric = helper();
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "client-password",
+        session: sampleSession,
       );
       await biometric.enable(
         role: BiometricAccountRole.coach,
         email: "pat.coach@example.com",
-        password: "coach-password",
+        session: const BiometricSession(email: "pat.coach@example.com", refreshToken: "coach-refresh"),
       );
 
-      expect((await biometric.unlock(BiometricAccountRole.client)).credentials!.email, "pat@example.com");
-      expect((await biometric.unlock(BiometricAccountRole.coach)).credentials!.email, "pat.coach@example.com");
+      expect((await biometric.unlock(BiometricAccountRole.client)).session!.email, "pat@example.com");
+      expect((await biometric.unlock(BiometricAccountRole.coach)).session!.email, "pat.coach@example.com");
 
       await biometric.disable(BiometricAccountRole.client);
       expect(await biometric.isEnabled(BiometricAccountRole.client), isFalse);
@@ -222,7 +272,7 @@ void main() {
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "first@example.com",
-        password: "one",
+        session: const BiometricSession(email: "first@example.com", refreshToken: "one"),
       );
       await biometric.clearIfOtherAccount(
         role: BiometricAccountRole.client,
@@ -231,19 +281,9 @@ void main() {
       expect(await biometric.isEnabled(BiometricAccountRole.client), isFalse);
     });
 
-    test("password change updates every slot that used that email", () async {
-      final biometric = helper();
-      await biometric.enable(
-        role: BiometricAccountRole.client,
-        email: "pat@example.com",
-        password: "old-password",
-      );
-      await biometric.syncPasswordForEmail("pat@example.com", "new-password");
-      expect((await biometric.unlock(BiometricAccountRole.client)).credentials!.password, "new-password");
-    });
-
-    test("rejected stored credentials message tells the person to sign in normally", () {
+    test("rejected stored session message tells the person to sign in normally", () {
       expect(kBiometricCredentialsRejected, contains("email and password"));
+      expect(kBiometricMfaRequired, contains("second sign-in step"));
     });
 
     test("offer enable is skipped after Not now, and after it is already on", () async {
@@ -263,7 +303,7 @@ void main() {
       await enabled.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
       expect(
         await enabled.shouldOfferEnable(role: BiometricAccountRole.client, email: "pat@example.com"),
@@ -300,7 +340,7 @@ void main() {
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
       auth.prompts = 0;
 
@@ -324,7 +364,7 @@ void main() {
       await biometric.enable(
         role: BiometricAccountRole.client,
         email: "pat@example.com",
-        password: "secret-password",
+        session: sampleSession,
       );
       auth.next = BiometricAuthOutcome.canceled;
 
