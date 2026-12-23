@@ -166,6 +166,9 @@ void main() {
     final thumb = tester.getRect(find.byKey(const Key("swipe-to-confirm-thumb")));
     final track = tester.getRect(find.byKey(const Key("swipe-to-confirm")));
     expect(thumb.left, lessThan(track.left + 12));
+    expect(tester.getSize(find.byKey(const Key("swipe-to-confirm-fill"))).width, 0);
+    final label = tester.getRect(find.byKey(const Key("swipe-to-confirm-label")));
+    expect(label.left, greaterThanOrEqualTo(thumb.right - 0.5));
   });
 
   testWidgets("SwipeToConfirmSlider confirms past the threshold and morphs through success", (tester) async {

@@ -1440,7 +1440,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               "How should ${info.name}'s access end?",
@@ -1988,7 +1988,7 @@ class _AddChargeFormState extends State<_AddChargeForm> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BackBar(onBack: widget.onCancel, title: "Profile"),
           const SizedBox(height: 10),

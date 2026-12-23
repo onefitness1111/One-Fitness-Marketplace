@@ -42,6 +42,8 @@ class SwipeToConfirmSliderState extends State<SwipeToConfirmSlider>
   static const trackHeight = 52.0;
   static const thumbSize = 44.0;
   static const inset = 4.0;
+  static const labelGap = 8.0;
+  static const pillRadius = BorderRadius.all(Radius.circular(99));
 
   late final AnimationController _snap = AnimationController(
     vsync: this,
@@ -353,9 +355,20 @@ class _Track extends StatelessWidget {
                   .clamp(1.0, width);
           final thumbLeft =
               SwipeToConfirmSliderState.inset + travel * progress;
-          final fill = (thumbLeft + SwipeToConfirmSliderState.thumbSize)
-              .clamp(0.0, width);
+          // Resting thumbs must not paint a trail. The fill used to span the
+          // handle even at progress 0, which left a gray box around the circle.
+          final fill = progress <= 0
+              ? 0.0
+              : (thumbLeft + SwipeToConfirmSliderState.thumbSize)
+                  .clamp(0.0, width);
           final labelOpacity = (1.0 - progress * 1.15).clamp(0.0, 1.0);
+          final labelLeft = (SwipeToConfirmSliderState.inset +
+                  SwipeToConfirmSliderState.thumbSize +
+                  SwipeToConfirmSliderState.labelGap)
+              .clamp(0.0, width);
+          final labelRight =
+              (SwipeToConfirmSliderState.inset + SwipeToConfirmSliderState.labelGap)
+                  .clamp(0.0, width);
 
           return Opacity(
             opacity: enabled ? 1 : 0.45,
@@ -374,35 +387,51 @@ class _Track extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: SwipeToConfirmSliderState.pillRadius,
                     border: Border.all(color: AppColors.goldDim),
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: SwipeToConfirmSliderState.pillRadius,
                     child: Stack(
                       children: [
                         Align(
                           alignment: Alignment.centerLeft,
-                          child: SizedBox(
-                            key: const Key("swipe-to-confirm-fill"),
-                            width: fill,
-                            height: SwipeToConfirmSliderState.trackHeight,
-                            child: ColoredBox(
-                              color: AppColors.gold.withValues(alpha: 0.22),
+                          child: ClipRRect(
+                            borderRadius: SwipeToConfirmSliderState.pillRadius,
+                            child: SizedBox(
+                              key: const Key("swipe-to-confirm-fill"),
+                              width: fill,
+                              height: SwipeToConfirmSliderState.trackHeight,
+                              child: fill <= 0
+                                  ? null
+                                  : ColoredBox(
+                                      color: AppColors.gold.withValues(alpha: 0.22),
+                                    ),
                             ),
                           ),
                         ),
-                        Center(
+                        Positioned(
+                          left: labelLeft,
+                          right: labelRight,
+                          top: 0,
+                          bottom: 0,
                           child: Opacity(
                             opacity: labelOpacity,
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppColors.txt,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  label,
+                                  key: const Key("swipe-to-confirm-label"),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: AppColors.txt,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -464,7 +493,7 @@ class _ConfirmMorph extends StatelessWidget {
             child: Material(
               color: AppColors.gold,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(99),
+                borderRadius: SwipeToConfirmSliderState.pillRadius,
               ),
               child: Center(
                 child: success

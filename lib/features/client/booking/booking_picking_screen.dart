@@ -55,7 +55,7 @@ class BookingPickingScreen extends StatelessWidget {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BackBar(onBack: onBack),
           const SizedBox(height: 10),

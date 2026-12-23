@@ -1115,7 +1115,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 children: [
             AppCard(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (board.primary != null) ...[
                     Row(
@@ -1424,7 +1424,7 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                     child: Opacity(
                       opacity: isCurrent && !bankProcessing ? 0.75 : 1,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
                             children: [
@@ -1924,7 +1924,7 @@ class _CatalogCard extends StatelessWidget {
     return AppCard(
       borderColor: isCurrent ? AppColors.gold : null,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
