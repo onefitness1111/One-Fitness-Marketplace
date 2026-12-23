@@ -200,6 +200,8 @@ class _RootGateState extends ConsumerState<_RootGate> {
   }
 
   Future<void> _checkAppUpdate() async {
+    // The web portal has no App Store or Play Store listing to open.
+    if (kIsWeb) return;
     final row = await SupabaseService.loadAppConfig();
     if (!mounted || row == null) return;
     final config = AppUpdateConfig.fromJson(row);
