@@ -7,6 +7,8 @@
 //
 // Deploy this function after applying
 // supabase/migrations/20261120213000_coach_unavailability.sql.
+// An edit sends update: true and calls update_coach_unavailability, after
+// supabase/migrations/20261224180000_update_coach_unavailability.sql.
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -43,10 +45,14 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_ANON_KEY") ?? "",
       { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } },
     );
-    const { data, error } = await authed.rpc("apply_coach_unavailability", {
-      p_trainer_id: trainerId,
-      p_entry: body.entry ?? {},
-    });
+    const updating = body.update === true;
+    const { data, error } = await authed.rpc(
+      updating ? "update_coach_unavailability" : "apply_coach_unavailability",
+      {
+        p_trainer_id: trainerId,
+        p_entry: body.entry ?? {},
+      },
+    );
     if (error) throw new Error(error.message);
     const result = (data ?? {}) as {
       shouldNotify?: boolean;

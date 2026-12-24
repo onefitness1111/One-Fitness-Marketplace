@@ -188,6 +188,10 @@ class BlockedTimesNotifier extends Notifier<List<BlockedTime>> {
   List<BlockedTime> build() => [];
 
   void add(BlockedTime b) => state = [...state, b];
+  void upsert(BlockedTime b) {
+    final exists = state.any((e) => e.id == b.id);
+    state = exists ? state.map((e) => e.id == b.id ? b : e).toList() : [...state, b];
+  }
   void remove(String id) => state = state.where((b) => b.id != id).toList();
   void setAll(List<BlockedTime> next) => state = next;
 }
