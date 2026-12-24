@@ -111,6 +111,16 @@ class _FormFillerScreenState extends ConsumerState<FormFillerScreen> {
 
   bool _shouldShow(IntakeQuestion q) => intakeQuestionVisible(q, _answers);
 
+  String? _lastVisibleTextId() {
+    String? last;
+    for (final sec in widget.schema.sections) {
+      for (final q in sec.questions) {
+        if (_shouldShow(q) && q.type == "text") last = q.id;
+      }
+    }
+    return last;
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     setState(() {
@@ -197,6 +207,9 @@ class _FormFillerScreenState extends ConsumerState<FormFillerScreen> {
                                     : null,
                                 onText: (v) => _setText(q.id, v),
                                 onToggle: (opt) => _toggleMulti(q.id, opt),
+                                isLastText: q.type == "text" && q.id == _lastVisibleTextId(),
+                                saving: _saving,
+                                onSubmitForm: _save,
                               ),
                             ],
                           ),
@@ -278,6 +291,9 @@ class _QuestionInput extends StatelessWidget {
     required this.onText,
     required this.onToggle,
     this.controller,
+    this.isLastText = false,
+    this.saving = false,
+    this.onSubmitForm,
   });
   final IntakeQuestion question;
   final dynamic value;
@@ -287,6 +303,9 @@ class _QuestionInput extends StatelessWidget {
   final TextEditingController? controller;
   final ValueChanged<dynamic> onText;
   final ValueChanged<String> onToggle;
+  final bool isLastText;
+  final bool saving;
+  final VoidCallback? onSubmitForm;
 
   @override
   Widget build(BuildContext context) {
@@ -301,6 +320,13 @@ class _QuestionInput extends StatelessWidget {
           placeholder: "Type here…",
           controller: controller,
           onChanged: onText,
+          textInputAction: isLastText ? TextInputAction.go : TextInputAction.next,
+          onSubmitted: isLastText
+              ? (_) {
+                  if (saving) return;
+                  onSubmitForm?.call();
+                }
+              : null,
         );
       case "textarea":
         return TextField(
@@ -308,6 +334,8 @@ class _QuestionInput extends StatelessWidget {
           onChanged: onText,
           minLines: 3,
           maxLines: 6,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
           style: TextStyle(color: AppColors.txt, fontSize: 14),
           decoration: InputDecoration(
             hintText: "Type here…",

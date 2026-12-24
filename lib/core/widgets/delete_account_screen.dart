@@ -166,7 +166,12 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
             child: AppField(kind: FieldKind.code,
               controller: _confirm,
               placeholder: "DELETE",
+              textInputAction: TextInputAction.go,
               onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) {
+                if (!_typedDelete || _busy) return;
+                _delete();
+              },
             ),
           ),
           if (_error != null) ...[

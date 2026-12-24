@@ -124,7 +124,7 @@ class _AddMealScreenState extends State<AddMealScreen> {
               style: TextStyle(fontSize: 12.5, color: AppColors.mute, height: 1.4),
             ),
             const SizedBox(height: 14),
-            FieldLabeled(label: "Meal name", child: AppField(kind: FieldKind.name, controller: _name, placeholder: "e.g. Chicken rice bowl")),
+            FieldLabeled(label: "Meal name", child: AppField(kind: FieldKind.name, controller: _name, placeholder: "e.g. Chicken rice bowl", textInputAction: TextInputAction.next)),
             const SizedBox(height: 14),
             const SectionLabel("Photo"),
             if (_photo != null)
@@ -177,6 +177,8 @@ class _AddMealScreenState extends State<AddMealScreen> {
             TextField(
               controller: _steps,
               maxLines: 5,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
               style: TextStyle(color: AppColors.txt, fontSize: 13),
               decoration: InputDecoration(
                 hintText: "What to do, step by step",

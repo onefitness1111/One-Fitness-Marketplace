@@ -325,6 +325,7 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
           key: const Key("barcode-serving"),
           controller: _serving,
           kind: FieldKind.decimal,
+          textInputAction: TextInputAction.next,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),
@@ -334,7 +335,12 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
           key: const Key("barcode-quantity"),
           controller: _quantity,
           kind: FieldKind.decimal,
+          textInputAction: TextInputAction.go,
           onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (item == null) return;
+            Navigator.pop(context, BarcodeScanOutcome.logged(item));
+          },
         ),
         const SizedBox(height: 16),
         _MacroLine(label: "Calories", value: item == null ? "—" : "${item.calories} kcal", valueKey: const Key("barcode-calories")),

@@ -1885,6 +1885,11 @@ class _SessionOverrideRowState extends State<_SessionOverrideRow> {
                 controller: _draft,
                 placeholder: "$_defaultRemaining",
                 keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) {
+                  if (_busy) return;
+                  _save();
+                },
               ),
             ),
             const SizedBox(width: 8),
@@ -2187,7 +2192,7 @@ class _EditSectionState extends State<_EditSection> {
           const SectionLabel("Edit Profile"),
           FieldLabeled(
             label: "Name",
-            child: AppField(kind: FieldKind.name, controller: _name),
+            child: AppField(kind: FieldKind.name, controller: _name, textInputAction: TextInputAction.next),
           ),
           const SizedBox(height: 10),
           if (widget.showContact) ...[
@@ -2196,6 +2201,7 @@ class _EditSectionState extends State<_EditSection> {
               child: AppField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
               ),
             ),
             const SizedBox(height: 10),
@@ -2204,11 +2210,21 @@ class _EditSectionState extends State<_EditSection> {
               child: AppField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
               ),
             ),
             const SizedBox(height: 10),
           ],
-          CityStateFields(city: _city, state: _state, helper: null),
+          CityStateFields(
+            city: _city,
+            state: _state,
+            helper: null,
+            lastAction: TextInputAction.go,
+            onLastSubmitted: (_) {
+              if (_busy) return;
+              _submit();
+            },
+          ),
           if (widget.showContact) ...[
             const SizedBox(height: 14),
             OwnerBillingAddress(clientId: widget.info.id, clientName: widget.info.name),

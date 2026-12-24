@@ -81,10 +81,10 @@ class _MiniFieldState extends State<MiniField> {
           enableSuggestions: autocorrectForKind(widget.kind),
           inputFormatters: formattersForKind(widget.kind),
           // A number pad has no return key on iOS, so tapping outside is
-          // the way out of it.
+          // the way out of it. On keyboards that do show an action key,
+          // Next walks the compact grid the same way Tab would.
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          textInputAction: TextInputAction.next,
           style: TextStyle(color: AppColors.txt, fontSize: 13),
           decoration: InputDecoration(
             hintText: widget.ph,

@@ -133,7 +133,11 @@ class _PhoneDialogState extends State<_PhoneDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            onSubmitted: (_) => _busy ? null : _save(),
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) {
+              if (_busy) return;
+              _save();
+            },
           ),
           const SizedBox(height: 8),
           Text(
@@ -263,7 +267,12 @@ class _AddPhoneScreenState extends ConsumerState<AddPhoneScreen> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               placeholder: "e.g. (555) 010-0199",
+              textInputAction: TextInputAction.go,
               onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) {
+                if (_busy) return;
+                _save();
+              },
             ),
           ),
           Padding(

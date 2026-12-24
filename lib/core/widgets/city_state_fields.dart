@@ -26,6 +26,8 @@ class CityStateFields extends StatelessWidget {
     this.cityLabel = "City",
     this.stateLabel = "State",
     this.showMapButton = true,
+    this.lastAction = TextInputAction.next,
+    this.onLastSubmitted,
   });
 
   final TextEditingController city;
@@ -40,6 +42,14 @@ class CityStateFields extends StatelessWidget {
   /// "Set on map / search / use current location" — fills City and State
   /// from wherever the pin lands.
   final bool showMapButton;
+
+  /// Keyboard action on the State field. Next when more fields follow;
+  /// Go when State is the last typed field on the form.
+  final TextInputAction lastAction;
+
+  /// Runs when the State field's keyboard action fires and [lastAction]
+  /// is Go. Intermediate Next still moves focus.
+  final ValueChanged<String>? onLastSubmitted;
 
   Future<void> _pickOnMap(BuildContext context) async {
     final picked = await showMapLocationPicker(
@@ -77,6 +87,7 @@ class CityStateFields extends StatelessWidget {
                 child: AppField(kind: FieldKind.name, 
                   controller: city,
                   placeholder: "e.g. Burbank",
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => onChanged?.call(),
                 ),
               ),
@@ -93,7 +104,9 @@ class CityStateFields extends StatelessWidget {
                   // but the profile reads better and matches how the state
                   // is shown everywhere else.
                   inputFormatters: [UpperCaseTextFormatter()],
+                  textInputAction: lastAction,
                   onChanged: (_) => onChanged?.call(),
+                  onSubmitted: lastAction == TextInputAction.next ? null : onLastSubmitted,
                 ),
               ),
             ),

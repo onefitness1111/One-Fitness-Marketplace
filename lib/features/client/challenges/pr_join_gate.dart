@@ -101,7 +101,14 @@ class _PrJoinGateSheetState extends State<PrJoinGateSheet> {
               key: const Key("pr-join-lift-field"),
               controller: _lift,
               placeholder: "e.g. Deadlift",
+              textInputAction: TextInputAction.go,
               onChanged: (_) => setState(() {}),
+              onSubmitted: (_) {
+                if (!_canConfirm) return;
+                Navigator.of(context).pop(
+                  PrJoinChoice(exercise: _locked ? _lockedLift : _lift.text.trim()),
+                );
+              },
             ),
           ],
           const SizedBox(height: 16),

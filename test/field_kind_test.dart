@@ -164,6 +164,7 @@ void main() {
       final f = await pumpField(tester, const AppField(maxLines: 4));
       expect(f.keyboardType, TextInputType.multiline);
       expect(f.textCapitalization, TextCapitalization.sentences);
+      expect(f.textInputAction, TextInputAction.newline);
     });
 
     testWidgets("minLines alone is enough", (tester) async {
@@ -216,6 +217,18 @@ void main() {
     });
   });
 
+  group("keyboard action keys", () {
+    testWidgets("a single-line field offers Go", (tester) async {
+      final f = await pumpField(tester, const AppField());
+      expect(f.textInputAction, TextInputAction.go);
+    });
+
+    testWidgets("a search field offers Search", (tester) async {
+      final f = await pumpField(tester, const AppField(kind: FieldKind.search));
+      expect(f.textInputAction, TextInputAction.search);
+    });
+  });
+
   group("MiniField", () {
     // Sets, reps, calories, macros, dollar minimums — these are the boxes
     // the complaint was really about.
@@ -227,6 +240,7 @@ void main() {
       expect(f.keyboardType, const TextInputType.numberWithOptions(decimal: true));
       expect(f.textCapitalization, TextCapitalization.none);
       expect(f.autocorrect, isFalse);
+      expect(f.textInputAction, TextInputAction.next);
     });
 
     testWidgets("whole-number boxes refuse a decimal point", (tester) async {

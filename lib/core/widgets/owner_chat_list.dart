@@ -155,6 +155,8 @@ class _ClientSearchState extends State<_ClientSearch> {
       key: const Key("owner-chat-search"),
       controller: _controller,
       onChanged: widget.onQuery,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: TextStyle(color: AppColors.txt, fontSize: 14),
       decoration: InputDecoration(
         hintText: "Search by client name",

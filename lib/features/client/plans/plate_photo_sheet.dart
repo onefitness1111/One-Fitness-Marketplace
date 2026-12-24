@@ -112,9 +112,11 @@ class _PlatePhotoSheetState extends State<PlatePhotoSheet> {
                       controller: _amount,
                       kind: FieldKind.decimal,
                       placeholder: "Weight",
+                      textInputAction: TextInputAction.go,
                       onChanged: (_) {
                         if (_error != null) setState(() => _error = null);
                       },
+                      onSubmitted: (_) => _submit(),
                     ),
                   ),
                   const SizedBox(width: 8),

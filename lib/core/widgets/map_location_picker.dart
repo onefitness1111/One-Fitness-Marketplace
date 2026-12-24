@@ -233,7 +233,10 @@ class _MapPickerSheetState extends State<_MapPickerSheet> {
                     controller: _search,
                     placeholder: "Search an address or place",
                     textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _runSearch(),
+                    onSubmitted: (_) {
+                      if (_searching) return;
+                      _runSearch();
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),

@@ -113,6 +113,7 @@ class _LiveNotesBoxState extends State<LiveNotesBox> {
                       controller: _text,
                       minLines: 1,
                       maxLines: 3,
+                      textInputAction: TextInputAction.newline,
                       textCapitalization: TextCapitalization.sentences,
                       style: const TextStyle(fontSize: 13),
                       decoration: const InputDecoration(hintText: "Add a note…", isDense: true),

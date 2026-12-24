@@ -313,13 +313,14 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                     controller: _email,
                                     placeholder: "name@email.com",
                                     keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.next,
                                     onChanged: (_) => setState(() => _error = null),
                                   ),
                                 ),
                                 const SizedBox(height: 5),
                                 FieldLabeled(
                                   label: "Password",
-                                  child: AppField(kind: FieldKind.password, controller: _password, placeholder: "••••••", obscureText: true, onChanged: (_) => setState(() => _error = null)),
+                                  child: AppField(kind: FieldKind.password, controller: _password, placeholder: "••••••", obscureText: true, textInputAction: TextInputAction.go, onChanged: (_) => setState(() => _error = null), onSubmitted: (_) { if (_busy) return; _signIn(); }),
                                 ),
                                 Align(
                                   alignment: Alignment.centerRight,
@@ -446,6 +447,7 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                       controller: _ownerEmail,
                                       placeholder: "name@email.com",
                                       keyboardType: TextInputType.emailAddress,
+                                      textInputAction: TextInputAction.next,
                                       onChanged: (_) => setState(() => _ownerError = null),
                                     ),
                                   ),
@@ -456,7 +458,12 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
                                       controller: _ownerPassword,
                                       placeholder: "••••••",
                                       obscureText: true,
+                                      textInputAction: TextInputAction.go,
                                       onChanged: (_) => setState(() => _ownerError = null),
+                                      onSubmitted: (_) {
+                                        if (_ownerBusy) return;
+                                        _ownerSignIn();
+                                      },
                                     ),
                                   ),
                                   Align(

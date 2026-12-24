@@ -107,6 +107,7 @@ class _SignaturePadState extends State<SignaturePad> {
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.name,
                       textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.done,
                       autocorrect: false,
                       onChanged: (_) {
                         setState(() {});

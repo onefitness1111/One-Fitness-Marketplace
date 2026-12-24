@@ -293,7 +293,7 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                         ),
                       )
                     else ...[
-                      AppField(controller: _exerciseController, placeholder: "Exercise name"),
+                      AppField(controller: _exerciseController, placeholder: "Exercise name", textInputAction: TextInputAction.next),
                       const SizedBox(height: 8),
                     ],
                     Row(
@@ -303,6 +303,7 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                             controller: _startController,
                             placeholder: "Start lbs",
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            textInputAction: TextInputAction.next,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -311,6 +312,8 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                             controller: _currentController,
                             placeholder: scoringKey(challenge) == "pr" ? "PR lbs" : "Now lbs",
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            textInputAction: TextInputAction.go,
+                            onSubmitted: (_) => logEntry(),
                           ),
                         ),
                       ],
@@ -325,6 +328,8 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                             controller: _progressController,
                             placeholder: "Enter ${challenge.metric}…",
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            textInputAction: TextInputAction.go,
+                            onSubmitted: (_) => logEntry(),
                           ),
                         ),
                         const SizedBox(width: 8),

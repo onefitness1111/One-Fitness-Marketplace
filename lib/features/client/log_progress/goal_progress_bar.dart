@@ -223,11 +223,14 @@ class _GoalDialogState extends State<_GoalDialog> {
             if (_kind == "lift")
               TextField(
                 controller: _lift,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(labelText: "Exercise"),
               ),
             TextField(
               controller: _target,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _save(),
               decoration: InputDecoration(labelText: _kind == "inches" ? "Target inches" : "Target lb"),
             ),
           ],

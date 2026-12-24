@@ -875,7 +875,7 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
           const SizedBox(height: 6),
           FieldLabeled(
             label: "Name",
-            child: AppField(kind: FieldKind.name, controller: _name),
+            child: AppField(kind: FieldKind.name, controller: _name, textInputAction: TextInputAction.next),
           ),
           const SizedBox(height: 10),
           FieldLabeled(
@@ -883,6 +883,7 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
             child: AppField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
             ),
           ),
           const SizedBox(height: 10),
@@ -891,12 +892,24 @@ class _EditProfileSectionState extends ConsumerState<_EditProfileSection> {
             child: AppField(
               controller: _phone,
               keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
             ),
           ),
           const SizedBox(height: 10),
-          FieldLabeled(label: "City", child: AppField(kind: FieldKind.name, controller: _city)),
+          FieldLabeled(label: "City", child: AppField(kind: FieldKind.name, controller: _city, textInputAction: TextInputAction.next)),
           const SizedBox(height: 8),
-          FieldLabeled(label: "State", child: AppField(kind: FieldKind.text, controller: _state)),
+          FieldLabeled(
+            label: "State",
+            child: AppField(
+              kind: FieldKind.text,
+              controller: _state,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) {
+                if (_saving) return;
+                _save();
+              },
+            ),
+          ),
           Padding(
             padding: EdgeInsets.only(top: 4),
             child: Text(

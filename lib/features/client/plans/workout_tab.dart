@@ -177,6 +177,8 @@ class _WorkoutTabState extends ConsumerState<WorkoutTab> {
                   TextField(
                     controller: controller,
                     maxLines: 4,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
                     autofocus: true,
                     style: TextStyle(color: AppColors.txt, fontSize: 14),
                     decoration: InputDecoration(

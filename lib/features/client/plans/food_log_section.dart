@@ -1466,7 +1466,31 @@ class _FoodSearchSheetState extends State<_FoodSearchSheet> {
                 if (_picked != null) ...[
                   Row(
                     children: [
-                      SizedBox(width: 80, child: AppField(controller: _qty, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}))),
+                      SizedBox(
+                        width: 80,
+                        child: AppField(
+                          controller: _qty,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          textInputAction: TextInputAction.go,
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (_) {
+                            if (qty <= 0) return;
+                            Navigator.pop(
+                              context,
+                              LoggedSelection.only(FoodLogItem(
+                                id: "log-${DateTime.now().microsecondsSinceEpoch}",
+                                name: _picked!.name,
+                                qty: qty,
+                                unit: _picked!.unit,
+                                calories: (_picked!.calories * qty).round(),
+                                protein: _picked!.protein * qty,
+                                carbs: _picked!.carbs * qty,
+                                fats: _picked!.fats * qty,
+                              )),
+                            );
+                          },
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Text(_picked!.unit, style: TextStyle(color: AppColors.mute)),
                       const Spacer(),
@@ -1921,6 +1945,7 @@ Widget _estimateFields({
   required TextEditingController protein,
   required TextEditingController carbs,
   required TextEditingController fat,
+  VoidCallback? onSubmit,
 }) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1932,6 +1957,7 @@ Widget _estimateFields({
           kind: FieldKind.name,
           controller: name,
           placeholder: "What you ate",
+          textInputAction: TextInputAction.next,
         ),
       ),
       const SizedBox(height: 8),
@@ -1942,6 +1968,7 @@ Widget _estimateFields({
           controller: calories,
           placeholder: "kcal",
           keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
         ),
       ),
       const SizedBox(height: 8),
@@ -1956,6 +1983,7 @@ Widget _estimateFields({
                 controller: protein,
                 placeholder: "grams",
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
               ),
             ),
           ),
@@ -1968,6 +1996,7 @@ Widget _estimateFields({
                 controller: carbs,
                 placeholder: "grams",
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
               ),
             ),
           ),
@@ -1980,6 +2009,8 @@ Widget _estimateFields({
                 controller: fat,
                 placeholder: "grams",
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => onSubmit?.call(),
               ),
             ),
           ),
@@ -2197,7 +2228,14 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
           ],
           IgnorePointer(
             ignoring: _busy,
-            child: _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f),
+            child: _estimateFields(
+              name: _name,
+              calories: _cal,
+              protein: _p,
+              carbs: _c,
+              fat: _f,
+              onSubmit: _busy ? null : (_review ? _logReviewed : _submit),
+            ),
           ),
           if (_notice != null) ...[
             const SizedBox(height: 10),
@@ -2269,6 +2307,26 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
     super.dispose();
   }
 
+  void _log() {
+    final calories = int.tryParse(_cal.text.trim());
+    if (_name.text.trim().isEmpty || calories == null) return;
+    Navigator.pop(
+      context,
+      FoodLogItem(
+        id: "snap-${DateTime.now().microsecondsSinceEpoch}",
+        name: _name.text.trim(),
+        qty: 1,
+        unit: "plate",
+        calories: calories,
+        protein: double.tryParse(_p.text.trim()) ?? 0,
+        carbs: double.tryParse(_c.text.trim()) ?? 0,
+        fats: double.tryParse(_f.text.trim()) ?? 0,
+        lines: foodLogLinesFromPlateFoods(widget.plate.foods, widget.portionUnit),
+        note: plateNoteText(widget.note ?? ""),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -2309,29 +2367,11 @@ class _PlateEstimateConfirmState extends State<PlateEstimateConfirm> {
               ),
             ],
             const SizedBox(height: 10),
-            _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f),
+            _estimateFields(name: _name, calories: _cal, protein: _p, carbs: _c, fat: _f, onSubmit: _log),
             const SizedBox(height: 12),
             FluidActionButton(
               full: true,
-              onPressed: () {
-                final calories = int.tryParse(_cal.text.trim());
-                if (_name.text.trim().isEmpty || calories == null) return;
-                Navigator.pop(
-                  context,
-                  FoodLogItem(
-                    id: "snap-${DateTime.now().microsecondsSinceEpoch}",
-                    name: _name.text.trim(),
-                    qty: 1,
-                    unit: "plate",
-                    calories: calories,
-                    protein: double.tryParse(_p.text.trim()) ?? 0,
-                    carbs: double.tryParse(_c.text.trim()) ?? 0,
-                    fats: double.tryParse(_f.text.trim()) ?? 0,
-                    lines: foodLogLinesFromPlateFoods(widget.plate.foods, widget.portionUnit),
-                    note: plateNoteText(widget.note ?? ""),
-                  ),
-                );
-              },
+              onPressed: _log,
               child: const Text("Log this estimate"),
             ),
           ],

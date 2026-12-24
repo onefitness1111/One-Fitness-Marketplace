@@ -170,10 +170,15 @@ class AppField extends StatelessWidget {
   final TextCapitalization? textCapitalization;
   final bool? autocorrect;
 
-  /// e.g. a Search key on a search box. Single-line fields default to Done.
+  /// e.g. a Search key on a search box. Single-line fields default to Go
+  /// (Search when [kind] is [FieldKind.search]) so the keyboard action can
+  /// submit the entered value. Intermediate fields in a multi-field form
+  /// should pass [TextInputAction.next].
   final TextInputAction? textInputAction;
 
-  /// Runs on the keyboard's action key, after the keyboard closes.
+  /// Runs on the keyboard's action key. For Go / Search / Send / Done the
+  /// keyboard closes first, matching a tap on the primary button. For Next
+  /// the caret moves to the following field instead.
   final ValueChanged<String>? onSubmitted;
 
   /// When the caller needs to know focus (for example, to avoid rewriting
@@ -218,11 +223,24 @@ class AppField extends StatelessWidget {
       inputFormatters: [...formattersForKind(effectiveKind), ...?inputFormatters],
       // Ways out of the keyboard, since a phone/number pad has no return
       // key on iOS: tapping anywhere outside the field closes it, and so
-      // does the keyboard's own Done/return key on a single-line field.
+      // does the keyboard's own Go/return key on a single-line field.
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-      textInputAction: textInputAction ?? (singleLine ? TextInputAction.done : null),
+      textInputAction: textInputAction ??
+          (singleLine
+              ? (effectiveKind == FieldKind.search ? TextInputAction.search : TextInputAction.go)
+              : TextInputAction.newline),
       onSubmitted: singleLine || onSubmitted != null
           ? (v) {
+              final action = textInputAction ??
+                  (singleLine
+                      ? (effectiveKind == FieldKind.search ? TextInputAction.search : TextInputAction.go)
+                      : TextInputAction.newline);
+              if (action == TextInputAction.next) {
+                // Flutter already moves focus to the next field for Next.
+                // Calling nextFocus again would skip a field.
+                onSubmitted?.call(v);
+                return;
+              }
               FocusManager.instance.primaryFocus?.unfocus();
               onSubmitted?.call(v);
             }

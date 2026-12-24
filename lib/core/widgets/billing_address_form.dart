@@ -55,9 +55,12 @@ Future<BillingGate> collectBillingAddress(
 }
 
 class BillingAddressFields extends StatefulWidget {
-  const BillingAddressFields({super.key, this.initial, required this.onChanged});
+  const BillingAddressFields({super.key, this.initial, required this.onChanged, this.onSubmitted});
   final BillingAddress? initial;
   final ValueChanged<BillingAddress> onChanged;
+
+  /// Keyboard Go on the last field — same handler as Continue / Save.
+  final VoidCallback? onSubmitted;
 
   @override
   State<BillingAddressFields> createState() => _BillingAddressFieldsState();
@@ -106,19 +109,26 @@ class _BillingAddressFieldsState extends State<BillingAddressFields> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        AppField(controller: _name, kind: FieldKind.name, placeholder: "Name on the address", onChanged: (_) => _emit()),
+        AppField(controller: _name, kind: FieldKind.name, placeholder: "Name on the address", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _line1, kind: FieldKind.text, placeholder: "Street address", onChanged: (_) => _emit()),
+        AppField(controller: _line1, kind: FieldKind.text, placeholder: "Street address", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _line2, kind: FieldKind.text, placeholder: "Apt or suite (optional)", onChanged: (_) => _emit()),
+        AppField(controller: _line2, kind: FieldKind.text, placeholder: "Apt or suite (optional)", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _city, kind: FieldKind.name, placeholder: "City", onChanged: (_) => _emit()),
+        AppField(controller: _city, kind: FieldKind.name, placeholder: "City", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _state, kind: FieldKind.text, placeholder: "State", onChanged: (_) => _emit()),
+        AppField(controller: _state, kind: FieldKind.text, placeholder: "State", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _zip, kind: FieldKind.text, placeholder: "ZIP code", onChanged: (_) => _emit()),
+        AppField(controller: _zip, kind: FieldKind.text, placeholder: "ZIP code", textInputAction: TextInputAction.next, onChanged: (_) => _emit()),
         const SizedBox(height: 8),
-        AppField(controller: _country, kind: FieldKind.text, placeholder: "Country", onChanged: (_) => _emit()),
+        AppField(
+          controller: _country,
+          kind: FieldKind.text,
+          placeholder: "Country",
+          textInputAction: TextInputAction.go,
+          onChanged: (_) => _emit(),
+          onSubmitted: (_) => widget.onSubmitted?.call(),
+        ),
       ],
     );
   }
@@ -197,7 +207,11 @@ class BillingAddressStepView extends StatelessWidget {
               style: TextStyle(color: AppColors.txt, fontSize: 16, fontWeight: FontWeight.w700),
             )
           else
-            BillingAddressFields(initial: prefill, onChanged: onChanged ?? (_) {}),
+            BillingAddressFields(
+              initial: prefill,
+              onChanged: onChanged ?? (_) {},
+              onSubmitted: busy ? null : onContinue,
+            ),
           if (error != null) ...[
             const SizedBox(height: 10),
             Text(error!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
