@@ -19,6 +19,10 @@ class NotificationTarget {
     this.planId,
     this.messageId,
     this.openSmsPrompt = false,
+    this.openAppUpdateNotice = false,
+    this.announcementId,
+    this.announcementUrl,
+    this.announcementBody,
     this.teamChat = false,
     this.fallback = false,
   });
@@ -37,6 +41,10 @@ class NotificationTarget {
   final String? planId;
   final String? messageId;
   final bool openSmsPrompt;
+  final bool openAppUpdateNotice;
+  final String? announcementId;
+  final String? announcementUrl;
+  final String? announcementBody;
   final bool teamChat;
   final bool fallback;
 
@@ -105,6 +113,7 @@ NotificationTarget _route(Map<String, dynamic> raw, String? role) {
     String? useClient,
     String? useThread,
     bool sms = false,
+    bool updateNotice = false,
     bool team = false,
     bool fallback = false,
   }) {
@@ -122,6 +131,10 @@ NotificationTarget _route(Map<String, dynamic> raw, String? role) {
       planId: planId,
       messageId: messageId,
       openSmsPrompt: sms,
+      openAppUpdateNotice: updateNotice,
+      announcementId: updateNotice ? _field(raw, const ["announcement_id", "announcementId"]) : null,
+      announcementUrl: updateNotice ? _field(raw, const ["url", "announcement_url", "announcementUrl"]) : null,
+      announcementBody: updateNotice ? _field(raw, const ["body", "text", "message"]) : null,
       teamChat: team,
       fallback: fallback,
     );
@@ -206,7 +219,10 @@ NotificationTarget _route(Map<String, dynamic> raw, String? role) {
     if (staff) return target(screen: clientId != null ? "clients" : "dashboard", useClient: clientId);
     return target(screen: "dashboard");
   }
-  if (_home.contains(type) || type == "app-update" || type == "announcement") {
+  if (type == "app-update") {
+    return target(screen: "dashboard", updateNotice: client);
+  }
+  if (_home.contains(type) || type == "announcement") {
     return target(screen: "dashboard");
   }
   if (type == "moderation" || type == "report" || type == "block") {

@@ -6,6 +6,8 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/calendar/calendar_sync_ui.dart";
 import "../../../core/chat/unread_chat.dart";
 import "../../../core/legal/sms_opt_in_prompt.dart";
+import "../../../core/updates/app_announcement.dart";
+import "../../../core/updates/app_announcement_notice.dart";
 import "../../../core/navigation/back_swipe.dart";
 import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/notifications/notification_handoff.dart";
@@ -16,6 +18,7 @@ import "../../../core/session/login_prompts.dart";
 import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/updates/app_update.dart";
 import "../../../core/theme/text_scale.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/web/portal_sidebar.dart";
@@ -138,7 +141,9 @@ class ClientShell extends ConsumerStatefulWidget {
 class _ClientShellState extends ConsumerState<ClientShell> {
   OverlayEntry? _dashboardTourEntry;
   StreamSubscription<void>? _smsPromptOpens;
+  StreamSubscription<AppAnnouncement?>? _announcementOpens;
   bool _smsSheetOpen = false;
+  bool _announcementSheetOpen = false;
   // Closes the drawer directly (bypassing Navigator.pop) so it doesn't get
   // swallowed by the PopScope below, which intercepts pop attempts whenever
   // canPop is false to run its own back-history logic instead.
@@ -183,6 +188,11 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     _smsPromptOpens = SmsOptInPromptBus.opens.listen((_) {
       _openSmsPromptFromPush();
     });
+    _announcementOpens = AppAnnouncementBus.opens.listen((announcement) {
+      if (!AppAnnouncementBus.pendingFromPush) return;
+      final held = AppAnnouncementBus.takePending() ?? announcement;
+      _openAnnouncementNotice(fromPush: true, announcement: held);
+    });
     Future.microtask(() {
       if (!mounted) return;
       ref.read(clientScreenProvider.notifier).reset();
@@ -196,6 +206,14 @@ class _ClientShellState extends ConsumerState<ClientShell> {
           role: "client",
           apply: (target) => applyClientNotification(ref, target),
         );
+        if (AppAnnouncementBus.pendingFromPush) {
+          _openAnnouncementNotice(
+            fromPush: true,
+            announcement: AppAnnouncementBus.takePending(),
+          );
+        } else {
+          unawaited(_openAnnouncementNotice());
+        }
       });
     });
   }
@@ -260,6 +278,44 @@ class _ClientShellState extends ConsumerState<ClientShell> {
       await showSmsOptInPromptSheet(context, ref);
     } finally {
       _smsSheetOpen = false;
+    }
+  }
+
+  /// Clients see the latest owner update notice until they tap Skip or
+  /// Update now. Staff never land in this shell. A tapped push still opens
+  /// the notice, even if this announcement was skipped earlier.
+  Future<void> _openAnnouncementNotice({
+    bool fromPush = false,
+    AppAnnouncement? announcement,
+  }) async {
+    if (!mounted || _announcementSheetOpen) return;
+    _announcementSheetOpen = true;
+    try {
+      Map<String, dynamic>? config;
+      try {
+        config = await SupabaseService.loadAppConfig();
+      } catch (_) {}
+      var notice = announcement;
+      if (fromPush) {
+        notice ??= AppAnnouncement.fromConfig(config);
+        notice ??= AppAnnouncement.fromPush(const {}, config: config);
+      } else {
+        notice = AppAnnouncement.fromConfig(config);
+        if (notice != null && await AppAnnouncementStore().isSkipped(notice.id)) {
+          return;
+        }
+      }
+      if (notice == null || !mounted) return;
+      if (notice.message.trim().isEmpty) {
+        notice = AppAnnouncement(
+          id: notice.id,
+          message: AppUpdateConfig.fallbackMessage,
+          url: notice.url,
+        );
+      }
+      await showAppAnnouncementNotice(context, announcement: notice);
+    } finally {
+      _announcementSheetOpen = false;
     }
   }
 
@@ -493,6 +549,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
     if (NotificationHandoff.role == "client") NotificationHandoff.unarm();
     PromptData.ready.removeListener(_onPromptDataReady);
     _smsPromptOpens?.cancel();
+    _announcementOpens?.cancel();
     _dashboardTourEntry?.remove();
     _wideDrawerTourEntry?.remove();
     super.dispose();
