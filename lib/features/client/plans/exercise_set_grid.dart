@@ -830,14 +830,17 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
   }
 
   Widget _repsInputCell(ExercisePrescription exercise, int setNum, _SetGridMetrics metrics) {
+    final typed = liveLogReps(_repsControllers[setNum - 1].text);
     final draft = widget.sessionData["${exercise.name}__$setNum"];
-    final reps = draft?.reps;
+    final reps = typed ?? draft?.reps;
     final hit = reps != null && exercise.reps > 0 && reps >= exercise.reps;
+    final fill = hit ? AppColors.grn : AppColors.card;
+    final fg = hit ? AppColors.onGold : AppColors.txt;
     return _cellWrap(Container(
       alignment: Alignment.center,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: hit ? AppColors.grn : AppColors.card,
+        color: fill,
         border: Border.all(color: hit ? AppColors.grn : AppColors.line),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -847,17 +850,19 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         focusNode: _repsFocus[setNum - 1],
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
+        showCursor: true,
+        cursorColor: _setFieldCursorColor(fill: fill, foreground: fg),
         style: TextStyle(
           fontSize: metrics.compact ? 13 : 15,
           fontWeight: FontWeight.w800,
-          color: hit ? AppColors.onGold : AppColors.txt,
+          color: fg,
         ),
         decoration: InputDecoration(
           isDense: true,
           contentPadding: EdgeInsets.symmetric(vertical: metrics.compact ? 6 : 7, horizontal: 2),
           border: InputBorder.none,
-          hintText: exercise.reps > 0 ? "${exercise.reps}" : "",
-          hintStyle: TextStyle(color: AppColors.mute),
+          // Target reps live in the row above. A number here looks logged.
+          hintText: "",
         ),
         onChanged: (v) {
           _remember("reps", setNum, v);
@@ -991,6 +996,8 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
               focusNode: _weightFocus[setNum - 1],
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               textAlign: TextAlign.center,
+              showCursor: true,
+              cursorColor: _setFieldCursorColor(fill: bg, foreground: color),
               style: TextStyle(
                 fontSize: metrics.compact ? 13 : 15,
                 fontWeight: FontWeight.w800,
@@ -1014,6 +1021,16 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       ],
     );
   }
+}
+
+/// Caret colour for a set box. Solid fills use luminance so a white
+/// hit-target square gets a black blink and a dark card gets a white one.
+/// Tinted weight washes keep the digits' own colour.
+Color _setFieldCursorColor({required Color fill, required Color foreground}) {
+  if (fill.a >= 0.99) {
+    return fill.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+  }
+  return foreground;
 }
 
 class _RowLabel extends StatelessWidget {
