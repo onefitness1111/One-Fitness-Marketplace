@@ -451,7 +451,13 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
       );
       return;
     }
-    final choice = await showConnectDeviceSheet(context, platform: _platform, whoop: _whoop);
+    final choice = await showConnectDeviceSheet(
+      context,
+      platform: _platform,
+      whoop: _whoop,
+      healthConnected: _connected,
+      connecting: _linking,
+    );
     if (choice == null || !mounted) return;
     if (choice == "whoop") {
       await _startWhoop();
@@ -461,6 +467,9 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
       await _disconnectWhoop();
       return;
     }
+    // Watch and Oura share the phone-health permission flow.
+    if (choice != "apple_health" && choice != "health_connect") return;
+    if (_connected) return;
     setState(() {
       _busy = true;
       _linking = true;
@@ -666,6 +675,23 @@ class _HealthSectionState extends ConsumerState<HealthSection> {
                   full: true,
                   child: Text(_deviceButtonLabel(connected)),
                 ),
+                if (connected && !_checking && !kIsWeb) ...[
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: const Key("view-devices"),
+                      onPressed: _busy ? null : _connect,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.mute,
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text("View devices", style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
                 if (connected && !_checking) ...[
                   const SizedBox(height: 4),
                   Align(
