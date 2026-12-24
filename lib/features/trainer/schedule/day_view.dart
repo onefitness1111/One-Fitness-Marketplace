@@ -365,18 +365,39 @@ class _TrainerDaySessions extends ConsumerWidget {
             offering: o,
           ),
         for (final b in blocked)
-          AppCard(
-            child: Row(
-              children: [
-                Icon(LucideIcons.lock, size: 15, color: AppColors.mute),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    "${b.allDay ? 'All day' : fmtSlot(b.startMin ?? 0)} — Blocked${b.reason != null ? ' · ${b.reason}' : ''}",
-                    style: TextStyle(fontSize: 12, color: AppColors.mute),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TactilePress.card(
+              pulseRadius: BorderRadius.circular(12),
+              child: TapHighlight(
+                key: Key("blocked-time-${b.id}"),
+                onTap: isPast
+                    ? null
+                    : () => showBlockTimeSheet(
+                          context,
+                          ref,
+                          date: date,
+                          trainerId: b.trainerId,
+                          existing: b,
+                        ),
+                borderRadius: BorderRadius.circular(12),
+                child: AppCard(
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.lock, size: 15, color: AppColors.mute),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "${b.allDay ? 'All day' : '${fmtSlot(b.startMin ?? 0)}–${fmtSlot(b.endMin ?? 24 * 60)}'} — Blocked${b.reason != null ? ' · ${b.reason}' : ''}",
+                          style: TextStyle(fontSize: 12, color: AppColors.mute),
+                        ),
+                      ),
+                      if (!isPast)
+                        Icon(LucideIcons.pencil, size: 14, color: AppColors.mute),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
       ],

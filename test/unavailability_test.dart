@@ -258,5 +258,47 @@ void main() {
       expect(sql, contains("Cancelled sessions stay cancelled"));
       expect(sql, contains("remove_coach_unavailability"));
     });
+
+    test("the edit function keeps the entry id and refuses other coaches", () {
+      final sql = File("supabase/migrations/20261224180000_update_coach_unavailability.sql").readAsStringSync();
+      expect(sql, contains("update_coach_unavailability"));
+      expect(sql, contains("v_role is distinct from 'owner'"));
+      expect(sql, contains("v_role = 'coach' and v_caller = p_trainer_id"));
+      expect(sql, contains("You can only set unavailability for yourself."));
+      expect(sql, contains("That time off was not found."));
+      expect(sql, contains("The end time has to be after the start time."));
+      expect(sql, contains("when e->>'id' = v_id then v_entry"));
+      expect(sql, contains("'updated', true"));
+      expect(sql.contains("stripe.refunds"), isFalse);
+    });
+  });
+
+  group("draft validation", () {
+    test("an end time before the start is refused", () {
+      expect(
+        unavailabilityDraftProblem(
+          startDate: "2026-11-25",
+          allDay: false,
+          timeRange: true,
+          startMin: 9 * 60,
+          endMin: 8 * 60,
+          reason: "Training",
+        ),
+        "The end time has to be after the start time.",
+      );
+    });
+
+    test("a complete all-day draft is accepted", () {
+      expect(
+        unavailabilityDraftProblem(
+          startDate: "2026-11-25",
+          endDate: "2026-11-27",
+          allDay: true,
+          timeRange: false,
+          reason: "Vacation",
+        ),
+        isNull,
+      );
+    });
   });
 }

@@ -144,7 +144,7 @@ void main() {
     expect(find.textContaining("Appointment"), findsOneWidget);
     expect(find.textContaining("From 2:00 PM"), findsOneWidget);
 
-    await tester.tap(find.byType(IconButton));
+    await tester.tap(find.byKey(const Key("unavailability-remove-u1")));
     await tester.pumpAndSettle();
 
     expect(find.text("Remove this time off?"), findsOneWidget);
@@ -152,5 +152,145 @@ void main() {
       find.text("Clients will be able to book these times again. Sessions that were already cancelled stay cancelled."),
       findsOneWidget,
     );
+  });
+
+  testWidgets("tapping an existing entry opens the editor pre-filled", (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: UnavailabilitySection(
+            trainerId: "coach-1",
+            entries: const [
+              TrainerUnavailability(
+                id: "u1",
+                startDate: "2026-11-25",
+                endDate: "2026-11-27",
+                allDay: false,
+                startMin: 14 * 60,
+                endMin: 16 * 60,
+                reason: "Appointment",
+              ),
+            ],
+            bookings: const [],
+            onChange: (_) {},
+            onUpdate: (_) async => const UnavailabilitySaveResult(cancelled: 0, bookingIds: []),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const Key("unavailability-entry-u1")));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Edit time off"), findsOneWidget);
+    expect(find.text("Wed, Nov 25"), findsWidgets);
+    expect(find.text("Fri, Nov 27"), findsWidgets);
+    expect(find.text("2:00 PM"), findsOneWidget);
+    expect(find.text("4:00 PM"), findsOneWidget);
+    final reason = tester.widget<TextField>(
+      find.descendant(of: find.byKey(const Key("unavailability-reason")), matching: find.byType(TextField)),
+    );
+    expect(reason.controller!.text, "Appointment");
+    expect(find.text("Save changes"), findsOneWidget);
+  });
+
+  testWidgets("saving an edit updates the existing entry in the list", (tester) async {
+    var entries = <TrainerUnavailability>[
+      const TrainerUnavailability(
+        id: "u1",
+        startDate: "2026-11-25",
+        endDate: "2026-11-25",
+        allDay: true,
+        reason: "Vacation",
+      ),
+    ];
+    TrainerUnavailability? updated;
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: StatefulBuilder(
+            builder: (context, setState) => UnavailabilitySection(
+              trainerId: "coach-1",
+              entries: entries,
+              bookings: const [],
+              onChange: (next) => setState(() => entries = next),
+              onUpdate: (entry) async {
+                updated = entry;
+                return const UnavailabilitySaveResult(cancelled: 0, bookingIds: []);
+              },
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const Key("unavailability-edit-u1")));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key("unavailability-reason")), "Doctor");
+    await tester.tap(find.byKey(const Key("unavailability-save")));
+    await tester.pumpAndSettle();
+
+    expect(updated, isNotNull);
+    expect(updated!.id, "u1");
+    expect(updated!.displayReason, "Doctor");
+    expect(updated!.startDate, "2026-11-25");
+    expect(find.textContaining("Doctor"), findsOneWidget);
+    expect(find.textContaining("Vacation"), findsNothing);
+    expect(find.text("Edit time off"), findsNothing);
+  });
+
+  testWidgets("an end time before the start time is refused", (tester) async {
+    var updates = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: UnavailabilitySection(
+            trainerId: "coach-1",
+            entries: const [
+              TrainerUnavailability(
+                id: "u1",
+                startDate: "2026-11-25",
+                endDate: "2026-11-25",
+                allDay: false,
+                startMin: 9 * 60,
+                endMin: 17 * 60,
+                reason: "Training",
+              ),
+            ],
+            bookings: const [],
+            onChange: (_) {},
+            onUpdate: (_) async {
+              updates += 1;
+              return const UnavailabilitySaveResult(cancelled: 0, bookingIds: []);
+            },
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const Key("unavailability-entry-u1")));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key("unavailability-end-time")));
+    await tester.tap(find.byKey(const Key("unavailability-end-time")));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip("Switch to text input mode"));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.first, "8");
+    await tester.pump();
+    await tester.tap(find.descendant(of: find.byType(TimePickerDialog), matching: find.text("AM")));
+    await tester.pump();
+    await tester.tap(find.text("OK"));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key("unavailability-save")));
+    await tester.tap(find.byKey(const Key("unavailability-save")));
+    await tester.pumpAndSettle();
+
+    expect(find.text("The end time has to be after the start time."), findsOneWidget);
+    expect(updates, 0);
+    expect(find.textContaining("Training"), findsWidgets);
   });
 }

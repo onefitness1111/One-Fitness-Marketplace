@@ -105,6 +105,40 @@ List<AffectedSession> affectedSessionsFor(
   return sessions;
 }
 
+/// Why a draft cannot be saved. Null when the dates, times, and reason are fine.
+///
+/// [needsClientNote] is true when saving would cancel at least one session.
+String? unavailabilityDraftProblem({
+  required String? startDate,
+  String? endDate,
+  required bool allDay,
+  required bool timeRange,
+  int? startMin,
+  int? endMin,
+  required String reason,
+  bool needsClientNote = false,
+  String clientNote = "",
+}) {
+  if (startDate == null || startDate.isEmpty) return "Choose a start date.";
+  if (endDate != null && endDate.compareTo(startDate) < 0) {
+    return "The end date cannot be before the start date.";
+  }
+  if (timeRange && (endMin ?? 0) <= (startMin ?? 0)) {
+    return "The end time has to be after the start time.";
+  }
+  if (!allDay && !timeRange && startMin == null) return "Choose a start time.";
+  final why = reason.trim();
+  if (why.isEmpty) return "A reason is required.";
+  if (why.length > kUnavailabilityReasonMax) return "Keep the reason short.";
+  if (needsClientNote && clientNote.trim().isEmpty) {
+    return "Write a note for the clients whose sessions will be cancelled.";
+  }
+  if (clientNote.trim().length > kUnavailabilityNoteMax) {
+    return "Keep the note to clients shorter.";
+  }
+  return null;
+}
+
 String unavailabilityRangeLabel(TrainerUnavailability u) =>
     u.startDate == u.endDate ? niceDate(u.startDate) : "${niceDate(u.startDate)} – ${niceDate(u.endDate)}";
 

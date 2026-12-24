@@ -3038,6 +3038,22 @@ class SupabaseService {
         "entry": entry.toJson(),
       });
 
+  /// Rewrites one existing unavailability block in place, keeping its id.
+  ///
+  /// Sessions the new window newly covers are cancelled the same way a new
+  /// block cancels them. Sessions already cancelled stay cancelled when the
+  /// window shrinks. Push and text for newly cancelled clients go through
+  /// the same edge function as a new save.
+  static Future<Map<String, dynamic>> updateCoachUnavailability({
+    required String trainerId,
+    required TrainerUnavailability entry,
+  }) =>
+      _invokeFunction("save-coach-unavailability", {
+        "trainerId": trainerId,
+        "entry": entry.toJson(),
+        "update": true,
+      });
+
   /// Removes one block. Sessions already cancelled stay cancelled.
   static Future<void> removeCoachUnavailability({
     required String trainerId,
@@ -4740,6 +4756,31 @@ class SupabaseService {
         .select()
         .single();
     return _blockedTimeFromRow(data);
+  }
+
+  /// Rewrites one blocked-time row. RLS lets the coach who owns it, or the
+  /// owner, update it.
+  static Future<BlockedTime> updateBlockedTime(BlockedTime bt) async {
+    final row = {
+      "trainer_id": bt.trainerId,
+      "date": bt.date,
+      "start_min": bt.allDay ? null : bt.startMin,
+      "end_min": bt.allDay ? null : bt.endMin,
+      "full_day": bt.allDay,
+      "reason": bt.reason,
+    };
+    final data = await client
+        .from("blocked_time")
+        .update(row)
+        .eq("id", bt.id)
+        .select()
+        .single();
+    return _blockedTimeFromRow(data);
+  }
+
+  /// Removes one blocked-time row so those slots can be booked again.
+  static Future<void> deleteBlockedTime(String id) async {
+    await client.from("blocked_time").delete().eq("id", id);
   }
 
   /// Cancelled visits for one client (they no longer have a booking row).

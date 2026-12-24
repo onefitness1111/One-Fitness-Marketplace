@@ -3,11 +3,12 @@ import "../../data/models/trainer.dart";
 import "membership_utils.dart";
 import "unavailability.dart";
 
-/// Who may save or delete a coach's unavailability.
+/// Who may save, edit, or delete a coach's unavailability.
 ///
 /// A coach may only change their own. The owner may change any coach's.
 /// Another coach is refused. This is the same rule the
-/// `apply_coach_unavailability` database function enforces.
+/// `apply_coach_unavailability`, `update_coach_unavailability`, and
+/// `remove_coach_unavailability` database functions enforce.
 bool mayEditUnavailability({
   required String role,
   required String callerId,
