@@ -146,6 +146,56 @@ void main() {
     expect(goldNotice, isNotEmpty);
   });
 
+  testWidgets("a subscription card on file shows the method ID, Visa summary, and Retry payment", (tester) async {
+    const invoice = InvoiceDetails(
+      clientId: "client-1",
+      clientName: "Sample Client A",
+      invoiceId: "in_280",
+      status: "open",
+      amountDueCents: 28000,
+      paid: false,
+      attempted: true,
+      retryEligible: true,
+      paymentMethodOnFile: true,
+      paymentMethodLabel: "Visa •••• 4242",
+      paymentMethodId: "pm_visa_debit",
+      paymentMethodBrand: "Visa",
+      paymentMethodLast4: "4242",
+      hostedInvoiceUrl: "https://invoice.stripe.com/i/test",
+    );
+    await pumpScreen(tester, role: "owner", invoice: invoice);
+    expect(find.text("pm_visa_debit"), findsOneWidget);
+    expect(find.text("Visa •••• 4242"), findsOneWidget);
+    expect(find.text("No payment method on file."), findsNothing);
+    expect(find.text("This invoice needs a new payment method before it can be retried."), findsNothing);
+    expect(find.byKey(const Key("invoice-retry-payment")), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("invoice-retry-payment")));
+    await tester.pumpAndSettle();
+    expect(find.text("pm_visa_debit"), findsWidgets);
+    expect(find.text("Visa"), findsWidgets);
+    expect(find.text("4242"), findsWidgets);
+    expect(find.text("Visa •••• 4242"), findsWidgets);
+    expect(find.text("Confirm retry"), findsOneWidget);
+  });
+
+  testWidgets("a permanent decline still asks for a new payment method in gold", (tester) async {
+    await pumpScreen(
+      tester,
+      role: "owner",
+      invoice: failedInvoice(
+        retryEligible: false,
+        onFile: true,
+        blockMessage: "This invoice needs a new payment method before it can be retried.",
+      ),
+    );
+    expect(find.byKey(const Key("invoice-retry-payment")), findsNothing);
+    expect(find.text("This invoice needs a new payment method before it can be retried."), findsOneWidget);
+    final notice = tester.widget<Text>(find.text("This invoice needs a new payment method before it can be retried."));
+    expect(notice.style?.color, AppColors.gold);
+    expect(notice.style?.color, isNot(AppColors.danger));
+  });
+
   testWidgets("retry stays locked while a request is in flight", (tester) async {
     var started = 0;
     await pumpScreen(

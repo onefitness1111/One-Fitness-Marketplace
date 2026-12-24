@@ -12,11 +12,13 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   classifyInvoicePay,
   confirmationIsStale,
+  invoicePayParams,
   invoiceRetryBlock,
   isOwnerOrAdmin,
   paymentIntentIdOf,
   paymentMethodIsAttached,
   paymentMethodSummary,
+  resolveSavedPaymentMethod,
   retryEligible,
   retryIdempotencyKey,
 } from "../_shared/retryInvoicePayment.mjs";
@@ -241,10 +243,20 @@ serve(async (req) => {
       return json({ ok: false, error: freshBlock.message, code: freshBlock.code }, 409);
     }
 
+    const resolvedPayMethod = await savedPaymentMethod(stripe, customerId, fresh);
+    const payPaymentMethodId = confirmedPaymentMethodId || resolvedPayMethod?.id || freshMethod?.id || "";
+    if (!payPaymentMethodId) {
+      return json({
+        ok: false,
+        error: "This invoice needs a new payment method before it can be retried.",
+        code: "needs_new_payment_method",
+      }, 409);
+    }
+
     const idempotencyKey = retryIdempotencyKey(
       fresh.id,
       fresh.attempt_count,
-      confirmedPaymentMethodId,
+      payPaymentMethodId,
     );
 
     let paidInvoice = fresh;
@@ -252,7 +264,7 @@ serve(async (req) => {
     try {
       paidInvoice = await stripe.invoices.pay(
         fresh.id,
-        { payment_method: confirmedPaymentMethodId, off_session: true },
+        invoicePayParams(payPaymentMethodId),
         { idempotencyKey },
       );
     } catch (err) {
@@ -381,25 +393,7 @@ async function savedPaymentMethod(
   customerId: string | null,
   invoice: Stripe.Invoice,
 ) {
-  const invoiceDefault = invoice.default_payment_method;
-  const invoicePmId = typeof invoiceDefault === "string" ? invoiceDefault : invoiceDefault?.id ?? null;
-  if (invoicePmId) {
-    const method = await loadConfirmedPaymentMethod(stripe, invoicePmId);
-    if (paymentMethodIsAttached(method, customerId)) return method;
-  }
-  if (!customerId) return null;
-  try {
-    const customer = await stripe.customers.retrieve(customerId);
-    if (!("deleted" in customer && customer.deleted)) {
-      const d = (customer as Stripe.Customer).invoice_settings?.default_payment_method;
-      const id = typeof d === "string" ? d : d?.id ?? null;
-      if (id) {
-        const method = await loadConfirmedPaymentMethod(stripe, id);
-        if (paymentMethodIsAttached(method, customerId)) return method;
-      }
-    }
-  } catch (_) { /* no default */ }
-  return null;
+  return await resolveSavedPaymentMethod(stripe, customerId, invoice);
 }
 
 async function claimLock(admin: ReturnType<typeof createClient>, invoiceId: string, adminId: string) {

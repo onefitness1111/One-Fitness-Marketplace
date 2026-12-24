@@ -4,18 +4,22 @@ import test from "node:test";
 import {
   classifyInvoicePay,
   confirmationIsStale,
+  invoicePayParams,
   invoiceRetryBlock,
   isOwnerOrAdmin,
   paymentIntentNeedsCustomer,
   paymentIntentNeedsNewMethod,
   paymentMethodSummary,
+  resolveSavedPaymentMethod,
   retryEligible,
   retryIdempotencyKey,
   safeDeclineMessage,
 } from "./retryInvoicePayment.mjs";
 
 const src = readFileSync(new URL("../retry-invoice-payment/index.ts", import.meta.url), "utf8");
+const shared = readFileSync(new URL("./retryInvoicePayment.mjs", import.meta.url), "utf8");
 const code = src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
+const sharedCode = shared.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
 
 const openFailed = {
   id: "in_failed",
@@ -43,7 +47,13 @@ test("the function checks the caller role on the server and pays the existing in
   assert.match(code, /isOwnerOrAdmin\(me\?\.role\)/);
   assert.match(code, /stripe\.invoices\.retrieve/);
   assert.match(code, /stripe\.invoices\.pay\(/);
-  assert.match(code, /payment_method: confirmedPaymentMethodId/);
+  assert.match(code, /invoicePayParams\(payPaymentMethodId\)/);
+  assert.match(code, /resolveSavedPaymentMethod/);
+  assert.match(sharedCode, /invoice\.subscription|invoiceSubscriptionRef/);
+  assert.match(sharedCode, /parent\?\.subscription_details\?\.subscription/);
+  assert.match(sharedCode, /subscriptions\.retrieve/);
+  assert.match(sharedCode, /paymentMethods\.list\(\{ customer: customerId, type: "card", limit: 10 \}\)/);
+  assert.match(sharedCode, /paymentMethods\.list\(\{ customer: customerId, limit: 10 \}\)/);
   assert.match(code, /confirmedInvoiceId/);
   assert.match(code, /confirmedAmountDueCents/);
   assert.match(code, /confirmedPaymentMethodId/);
@@ -161,6 +171,265 @@ test("a hard decline or detached payment method needs a new method", () => {
     { id: "pm_visa", customer: null },
     "cus_1",
   ), true);
+});
+
+test("insufficient_funds with try_again_later stays retryable on an attached card", () => {
+  const method = { id: "pm_visa", customer: "cus_1" };
+  const intent = {
+    status: "requires_payment_method",
+    last_payment_error: { decline_code: "insufficient_funds", advice_code: "try_again_later" },
+  };
+  assert.equal(paymentIntentNeedsNewMethod(intent, method, "cus_1"), false);
+  assert.equal(retryEligible({
+    invoice: openFailed,
+    paymentIntent: intent,
+    paymentMethod: method,
+    customerId: "cus_1",
+  }), true);
+  assert.equal(invoiceRetryBlock({
+    invoice: openFailed,
+    paymentIntent: intent,
+    paymentMethod: method,
+    customerId: "cus_1",
+  }), null);
+});
+
+test("processing_error and try_again_later stay retryable on an attached card", () => {
+  const method = { id: "pm_visa", customer: "cus_1" };
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method", last_payment_error: { decline_code: "processing_error" } },
+    method,
+    "cus_1",
+  ), false);
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method", last_payment_error: { advice_code: "try_again_later" } },
+    method,
+    "cus_1",
+  ), false);
+});
+
+test("permanent card declines still need a new payment method", () => {
+  const method = { id: "pm_visa", customer: "cus_1" };
+  for (const decline of ["expired_card", "stolen_card", "lost_card", "pickup_card", "restricted_card", "fraudulent", "incorrect_number", "invalid_account", "do_not_try_again"]) {
+    assert.equal(paymentIntentNeedsNewMethod(
+      { status: "requires_payment_method", last_payment_error: { decline_code: decline } },
+      method,
+      "cus_1",
+    ), true, decline);
+    assert.equal(invoiceRetryBlock({
+      invoice: openFailed,
+      paymentIntent: { status: "requires_payment_method", last_payment_error: { decline_code: decline } },
+      paymentMethod: method,
+      customerId: "cus_1",
+    }).code, "needs_new_payment_method", decline);
+  }
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method", last_payment_error: { decline_code: "generic_decline", advice_code: "do_not_try_again" } },
+    method,
+    "cus_1",
+  ), true);
+});
+
+test("no attached card still needs a new payment method", () => {
+  assert.equal(paymentIntentNeedsNewMethod(
+    { status: "requires_payment_method", last_payment_error: { decline_code: "insufficient_funds" } },
+    null,
+    "cus_1",
+  ), true);
+  assert.equal(invoiceRetryBlock({
+    invoice: openFailed,
+    paymentIntent: { status: "requires_payment_method", last_payment_error: { decline_code: "insufficient_funds" } },
+    paymentMethod: null,
+    customerId: "cus_1",
+  }).code, "needs_new_payment_method");
+});
+
+function mockStripe({
+  methods = {},
+  subscriptions = {},
+  customer = { id: "cus_1", invoice_settings: { default_payment_method: null } },
+  cards = [],
+  any = [],
+} = {}) {
+  const calls = { retrievePm: [], retrieveSub: [], list: [] };
+  return {
+    calls,
+    paymentMethods: {
+      retrieve: async (id) => {
+        calls.retrievePm.push(id);
+        if (!methods[id]) throw new Error("missing pm");
+        return methods[id];
+      },
+      list: async (params) => {
+        calls.list.push(params);
+        if (params.type === "card") return { data: cards };
+        return { data: any };
+      },
+    },
+    subscriptions: {
+      retrieve: async (id) => {
+        calls.retrieveSub.push(id);
+        if (!subscriptions[id]) throw new Error("missing sub");
+        return subscriptions[id];
+      },
+    },
+    customers: {
+      retrieve: async () => customer,
+    },
+  };
+}
+
+const visa = {
+  id: "pm_visa_debit",
+  customer: "cus_1",
+  type: "card",
+  created: 1_700_000_100,
+  card: { brand: "visa", last4: "4242" },
+};
+
+test("saved method comes from invoice.subscription default_payment_method", async () => {
+  const stripe = mockStripe({
+    methods: { pm_visa_debit: visa },
+    subscriptions: { sub_1: { id: "sub_1", default_payment_method: "pm_visa_debit" } },
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+    subscription: "sub_1",
+  });
+  assert.equal(method.id, "pm_visa_debit");
+  assert.deepEqual(stripe.calls.retrieveSub, ["sub_1"]);
+});
+
+test("saved method comes from invoice.parent.subscription_details.subscription", async () => {
+  const stripe = mockStripe({
+    methods: { pm_visa_debit: visa },
+    subscriptions: { sub_basil: { id: "sub_basil", default_payment_method: "pm_visa_debit" } },
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+    parent: { subscription_details: { subscription: "sub_basil" } },
+  });
+  assert.equal(method.id, "pm_visa_debit");
+  assert.deepEqual(stripe.calls.retrieveSub, ["sub_basil"]);
+});
+
+test("expanded subscription default_payment_method does not need a second retrieve when present", async () => {
+  const stripe = mockStripe({
+    methods: { pm_visa_debit: visa },
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+    subscription: { id: "sub_1", default_payment_method: "pm_visa_debit" },
+  });
+  assert.equal(method.id, "pm_visa_debit");
+  assert.deepEqual(stripe.calls.retrieveSub, []);
+});
+
+test("saved method falls back to the newest attached card from paymentMethods.list", async () => {
+  const older = { ...visa, id: "pm_old", created: 10 };
+  const newer = { ...visa, id: "pm_new", created: 20 };
+  const stripe = mockStripe({
+    cards: [older, newer],
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+    subscription: null,
+  });
+  assert.equal(method.id, "pm_new");
+  assert.equal(stripe.calls.list[0].type, "card");
+  assert.equal(stripe.calls.list[0].customer, "cus_1");
+  assert.equal(stripe.calls.list[0].limit, 10);
+});
+
+test("saved method lists any attached type when no cards are on file", async () => {
+  const bank = { id: "pm_bank", customer: "cus_1", type: "us_bank_account", created: 5 };
+  const stripe = mockStripe({
+    cards: [],
+    any: [bank],
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+  });
+  assert.equal(method.id, "pm_bank");
+  assert.equal(stripe.calls.list.length, 2);
+  assert.equal(stripe.calls.list[1].type, undefined);
+});
+
+test("invoice default still wins over the subscription card", async () => {
+  const invoiceCard = { ...visa, id: "pm_invoice" };
+  const stripe = mockStripe({
+    methods: { pm_invoice: invoiceCard, pm_visa_debit: visa },
+    subscriptions: { sub_1: { id: "sub_1", default_payment_method: "pm_visa_debit" } },
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: "pm_invoice",
+    subscription: "sub_1",
+  });
+  assert.equal(method.id, "pm_invoice");
+  assert.deepEqual(stripe.calls.retrieveSub, []);
+});
+
+test("customer invoice_settings default is used after subscription lookup misses", async () => {
+  const stripe = mockStripe({
+    methods: { pm_customer: { ...visa, id: "pm_customer" } },
+    subscriptions: { sub_1: { id: "sub_1", default_payment_method: null } },
+    customer: { id: "cus_1", invoice_settings: { default_payment_method: "pm_customer" } },
+  });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    id: "in_280",
+    default_payment_method: null,
+    subscription: "sub_1",
+  });
+  assert.equal(method.id, "pm_customer");
+});
+
+test("retry of a subscription-only card pays with that payment_method id", async () => {
+  const stripe = mockStripe({
+    methods: { pm_visa_debit: visa },
+    subscriptions: { sub_1: { id: "sub_1", default_payment_method: "pm_visa_debit" } },
+  });
+  const invoice = {
+    ...openFailed,
+    amount_due: 28000,
+    amount_remaining: 28000,
+    default_payment_method: null,
+    subscription: "sub_1",
+  };
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", invoice);
+  const intent = {
+    status: "requires_payment_method",
+    last_payment_error: { decline_code: "insufficient_funds", advice_code: "try_again_later" },
+  };
+  assert.equal(method.id, "pm_visa_debit");
+  assert.equal(retryEligible({
+    invoice,
+    paymentIntent: intent,
+    paymentMethod: method,
+    customerId: "cus_1",
+  }), true);
+  assert.deepEqual(invoicePayParams(method.id), { payment_method: "pm_visa_debit", off_session: true });
+});
+
+test("retry stays blocked when no attached card exists", async () => {
+  const stripe = mockStripe({ cards: [], any: [] });
+  const method = await resolveSavedPaymentMethod(stripe, "cus_1", {
+    ...openFailed,
+    default_payment_method: null,
+    subscription: null,
+  });
+  assert.equal(method, null);
+  assert.equal(invoiceRetryBlock({
+    invoice: openFailed,
+    paymentIntent: openFailed.payment_intent,
+    paymentMethod: method,
+    customerId: "cus_1",
+  }).code, "needs_new_payment_method");
 });
 
 test("paused or frozen memberships cannot retry", () => {
