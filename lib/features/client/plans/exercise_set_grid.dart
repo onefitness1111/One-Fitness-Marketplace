@@ -44,10 +44,10 @@ class SetDraft {
 /// the sets-as-columns grid). The exercise library's own cue text stays in
 /// the library. The line under the name is this exercise's note.
 ///
-/// Built on a [Table] rather than two independent [Column]s for the label
-/// strip and the value columns — Table guarantees every row lines up across
-/// columns by construction, which a hand-tuned pair of Columns does not
-/// (their per-row paddings drift out of sync over several rows).
+/// The left row labels stay pinned. Set columns size themselves from the
+/// width [LayoutBuilder] reports, so 1–4 sets fit a phone without clipping
+/// and 5+ sets scroll beside those labels. Both sides share explicit row
+/// heights so a PR badge above a weight box cannot drift the labels.
 class ExerciseSetGrid extends StatefulWidget {
   const ExerciseSetGrid({
     super.key,
@@ -194,6 +194,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       }
       _disposeControllers();
       _loadKind = _kindFor(widget.exercise);
+      _buildControllers();
+    } else if (old.exercise.sets != widget.exercise.sets) {
+      _disposeControllers();
       _buildControllers();
     } else if (old.syncTick != widget.syncTick) {
       _pullFromStore();
@@ -508,56 +511,57 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           );
         }),
         const SizedBox(height: 6),
-        Scrollbar(
-          controller: _setScroll,
-          interactive: true,
-          thickness: 4,
-          radius: const Radius.circular(2),
-          child: ScrollConfiguration(
-            behavior: const SlideUnderScrollBehavior(),
-            child: SingleChildScrollView(
-          controller: _setScroll,
-          primary: false,
-          scrollDirection: Axis.horizontal,
-          child: Table(
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-            columnWidths: {
-              0: const FixedColumnWidth(96),
-              for (final n in sets) n: const FixedColumnWidth(76),
-            },
-            children: [
-              TableRow(children: [
-                const SizedBox(),
-                for (final n in sets)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 5, bottom: 4),
-                    child: Text(
-                      "SET $n",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.mute, letterSpacing: 0.4),
-                    ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final metrics = _SetGridMetrics.from(
+              maxWidth: constraints.maxWidth,
+              setCount: sets.length,
+            );
+            final anyPr = sets.any((n) => widget.showsPr?.call(n) ?? false);
+            final weightRowHeight =
+                _SetGridMetrics.setRowHeight + (anyPr ? _SetGridMetrics.prBadgeHeight : 0);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  key: const Key("exercise-set-labels"),
+                  width: metrics.labelColWidth,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: _SetGridMetrics.headerRowHeight),
+                      _labelSlot("Target reps", _SetGridMetrics.setRowHeight),
+                      _labelSlot("Reps Cmpl.", _SetGridMetrics.setRowHeight),
+                      _labelSlot("Last Wt ($unit)", _SetGridMetrics.setRowHeight),
+                      SizedBox(
+                        height: weightRowHeight,
+                        child: Column(
+                          children: [
+                            if (anyPr) const SizedBox(height: _SetGridMetrics.prBadgeHeight),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _RowLabel("Wt ($unit)"),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-              ]),
-              TableRow(children: [
-                const _RowLabel("Target reps"),
-                for (final n in sets) _targetRepsCell(exercise, n),
-              ]),
-              TableRow(children: [
-                const _RowLabel("Reps Cmpl."),
-                for (final n in sets) _repsInputCell(exercise, n),
-              ]),
-              TableRow(children: [
-                _RowLabel("Last Wt ($unit)"),
-                for (final n in sets) _lastWeightCell(exercise, n),
-              ]),
-              TableRow(children: [
-                _RowLabel("Wt ($unit)"),
-                for (final n in sets) _weightInputCell(exercise, n),
-              ]),
-            ],
-          ),
-        ),
-          ),
+                ),
+                SizedBox(width: metrics.labelToSetsGap),
+                Expanded(
+                  child: _setColumnsPane(
+                    metrics: metrics,
+                    sets: sets,
+                    exercise: exercise,
+                    anyPr: anyPr,
+                    weightRowHeight: weightRowHeight,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
       ),
@@ -681,29 +685,157 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     widget.onSwap?.call(picked);
   }
 
-  Widget _cellWrap(Widget child) => Padding(padding: const EdgeInsets.only(left: 5, top: 2.5, bottom: 2.5), child: child);
+  Widget _labelSlot(String text, double height) {
+    return SizedBox(
+      height: height,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: _RowLabel(text),
+      ),
+    );
+  }
 
-  Widget _targetRepsCell(ExercisePrescription exercise, int setNum) {
+  Widget _setColumnsPane({
+    required _SetGridMetrics metrics,
+    required List<int> sets,
+    required ExercisePrescription exercise,
+    required bool anyPr,
+    required double weightRowHeight,
+  }) {
+    final columns = _setColumns(
+      metrics: metrics,
+      sets: sets,
+      exercise: exercise,
+      anyPr: anyPr,
+      weightRowHeight: weightRowHeight,
+    );
+    if (!metrics.scrollSets) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: columns,
+      );
+    }
+    return Scrollbar(
+      controller: _setScroll,
+      interactive: true,
+      thickness: 4,
+      radius: const Radius.circular(2),
+      child: ScrollConfiguration(
+        behavior: const SlideUnderScrollBehavior(),
+        child: SingleChildScrollView(
+          key: const Key("exercise-set-columns-scroll"),
+          controller: _setScroll,
+          primary: false,
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.hardEdge,
+          child: columns,
+        ),
+      ),
+    );
+  }
+
+  /// Row-major so existing tests still see every reps field, then every
+  /// weight field, in set order.
+  Widget _setColumns({
+    required _SetGridMetrics metrics,
+    required List<int> sets,
+    required ExercisePrescription exercise,
+    required bool anyPr,
+    required double weightRowHeight,
+  }) {
+    Widget row(double height, List<Widget> cells) {
+      return SizedBox(
+        height: height,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cells.length; i++) ...[
+              if (i > 0) SizedBox(width: metrics.columnGap),
+              SizedBox(
+                key: height == _SetGridMetrics.headerRowHeight ? Key("exercise-set-col-${sets[i]}") : null,
+                width: metrics.setColWidth,
+                height: height,
+                child: cells[i],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      key: const Key("exercise-set-columns"),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row(_SetGridMetrics.headerRowHeight, [
+          for (final n in sets)
+            Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  "SET $n",
+                  key: Key("exercise-set-header-$n"),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.mute,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+        ]),
+        row(_SetGridMetrics.setRowHeight, [for (final n in sets) _targetRepsCell(exercise, n, metrics)]),
+        row(_SetGridMetrics.setRowHeight, [for (final n in sets) _repsInputCell(exercise, n, metrics)]),
+        row(_SetGridMetrics.setRowHeight, [for (final n in sets) _lastWeightCell(exercise, n, metrics)]),
+        row(weightRowHeight, [
+          for (final n in sets) _weightInputCell(exercise, n, metrics, anyPr: anyPr),
+        ]),
+      ],
+    );
+  }
+
+  Widget _cellWrap(Widget child) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: child,
+      );
+
+  Widget _targetRepsCell(ExercisePrescription exercise, int setNum, _SetGridMetrics metrics) {
     return _cellWrap(Container(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      alignment: Alignment.center,
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(vertical: metrics.compact ? 5 : 7, horizontal: 2),
       decoration: BoxDecoration(
         color: AppColors.gold.withValues(alpha: 0.07),
         border: Border.all(color: AppColors.gold.withValues(alpha: 0.19)),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(
-        exercise.reps > 0 ? "${exercise.reps}" : "—",
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.gold),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          exercise.reps > 0 ? "${exercise.reps}" : "—",
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: metrics.compact ? 13 : 15,
+            fontWeight: FontWeight.w700,
+            color: AppColors.gold,
+          ),
+        ),
       ),
     ));
   }
 
-  Widget _repsInputCell(ExercisePrescription exercise, int setNum) {
+  Widget _repsInputCell(ExercisePrescription exercise, int setNum, _SetGridMetrics metrics) {
     final draft = widget.sessionData["${exercise.name}__$setNum"];
     final reps = draft?.reps;
     final hit = reps != null && exercise.reps > 0 && reps >= exercise.reps;
     return _cellWrap(Container(
+      alignment: Alignment.center,
+      width: double.infinity,
       decoration: BoxDecoration(
         color: hit ? AppColors.grn : AppColors.card,
         border: Border.all(color: hit ? AppColors.grn : AppColors.line),
@@ -715,10 +847,14 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
         focusNode: _repsFocus[setNum - 1],
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: hit ? AppColors.onGold : AppColors.txt),
+        style: TextStyle(
+          fontSize: metrics.compact ? 13 : 15,
+          fontWeight: FontWeight.w800,
+          color: hit ? AppColors.onGold : AppColors.txt,
+        ),
         decoration: InputDecoration(
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 7),
+          contentPadding: EdgeInsets.symmetric(vertical: metrics.compact ? 6 : 7, horizontal: 2),
           border: InputBorder.none,
           hintText: exercise.reps > 0 ? "${exercise.reps}" : "",
           hintStyle: TextStyle(color: AppColors.mute),
@@ -749,7 +885,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     return LastSetData(weight: last.weight ?? 0, reps: last.reps ?? 0);
   }
 
-  Widget _lastWeightCell(ExercisePrescription exercise, int setNum) {
+  Widget _lastWeightCell(ExercisePrescription exercise, int setNum, _SetGridMetrics metrics) {
     final last = _previousSet(exercise, setNum);
     final suggested = double.tryParse(exercise.weight ?? "");
     final label = last.weight > 0
@@ -758,14 +894,29 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     return _cellWrap(TapHighlight(
       onTap: () => _showPlates(context, last.weight > 0 ? last.weight : parseTargetWeight(exercise.weight)),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
+        alignment: Alignment.center,
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(vertical: metrics.compact ? 5 : 7, horizontal: 2),
         decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(8)),
-        child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: AppColors.mute)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            style: TextStyle(fontSize: metrics.compact ? 10 : 11, color: AppColors.mute),
+          ),
+        ),
       ),
     ));
   }
 
-  Widget _weightInputCell(ExercisePrescription exercise, int setNum) {
+  Widget _weightInputCell(
+    ExercisePrescription exercise,
+    int setNum,
+    _SetGridMetrics metrics, {
+    required bool anyPr,
+  }) {
     final pr = widget.showsPr?.call(setNum) ?? false;
     final draft = widget.sessionData["${exercise.name}__$setNum"];
     final weight = draft?.weight;
@@ -810,38 +961,58 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       color = AppColors.statusGreen;
     }
 
-    return _cellWrap(Column(
+    return Column(
       children: [
-        if (pr)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Text("PR", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors.txt, letterSpacing: 0.4)),
+        if (anyPr)
+          SizedBox(
+            height: _SetGridMetrics.prBadgeHeight,
+            child: pr
+                ? Center(
+                    child: Text(
+                      "PR",
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.txt,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  )
+                : null,
           ),
-        Container(
-      decoration: BoxDecoration(color: bg, border: Border.all(color: border), borderRadius: BorderRadius.circular(8)),
-      child: TextField(
-        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-        controller: _weightControllers[setNum - 1],
-        focusNode: _weightFocus[setNum - 1],
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color),
-        decoration: InputDecoration(
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 7),
-          border: InputBorder.none,
-          hintText: last.weight > 0 ? _displayWeight(last.weight) : (suggested != null ? _displayWeight(suggested) : ""),
-          hintStyle: TextStyle(color: AppColors.mute),
-        ),
-        onChanged: (v) {
-          _remember("weight", setNum, _canonicalRawFromEntered(v));
-          widget.onSetChange(exercise.name, setNum, "weight", _canonicalFromEntered(v));
-          setState(() {});
-        },
-      ),
+        Expanded(
+          child: _cellWrap(Container(
+            alignment: Alignment.center,
+            width: double.infinity,
+            decoration: BoxDecoration(color: bg, border: Border.all(color: border), borderRadius: BorderRadius.circular(8)),
+            child: TextField(
+              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              controller: _weightControllers[setNum - 1],
+              focusNode: _weightFocus[setNum - 1],
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: metrics.compact ? 13 : 15,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(vertical: metrics.compact ? 6 : 7, horizontal: 2),
+                border: InputBorder.none,
+                hintText: last.weight > 0 ? _displayWeight(last.weight) : (suggested != null ? _displayWeight(suggested) : ""),
+                hintStyle: TextStyle(color: AppColors.mute),
+              ),
+              onChanged: (v) {
+                _remember("weight", setNum, _canonicalRawFromEntered(v));
+                widget.onSetChange(exercise.name, setNum, "weight", _canonicalFromEntered(v));
+                setState(() {});
+              },
+            ),
+          )),
         ),
       ],
-    ));
+    );
   }
 }
 
@@ -851,9 +1022,75 @@ class _RowLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.5),
-      child: Text(text, style: TextStyle(fontSize: 12, color: AppColors.mute)),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(fontSize: 12, color: AppColors.mute),
+      ),
+    );
+  }
+}
+
+/// Widths for the pinned label column and the set columns.
+class _SetGridMetrics {
+  const _SetGridMetrics({
+    required this.labelColWidth,
+    required this.labelToSetsGap,
+    required this.columnGap,
+    required this.setColWidth,
+    required this.scrollSets,
+    required this.compact,
+  });
+
+  static const headerRowHeight = 22.0;
+  static const setRowHeight = 40.0;
+  static const prBadgeHeight = 14.0;
+  static const minReadableCol = 58.0;
+  static const scrollColWidth = 72.0;
+  static const maxColWidth = 86.0;
+
+  final double labelColWidth;
+  final double labelToSetsGap;
+  final double columnGap;
+  final double setColWidth;
+  final bool scrollSets;
+  final bool compact;
+
+  factory _SetGridMetrics.from({required double maxWidth, required int setCount}) {
+    final width = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 390.0;
+    final count = setCount < 1 ? 1 : setCount;
+    final labelColWidth = (width * 0.22).clamp(78.0, 92.0);
+    final narrow = width < 400;
+    final labelToSetsGap = narrow ? 6.0 : 8.0;
+    final columnGap = narrow ? 6.0 : 8.0;
+    final availableSetsWidth = (width - labelColWidth - labelToSetsGap).clamp(0.0, width);
+    final gaps = count > 1 ? (count - 1) * columnGap : 0.0;
+    final raw = (availableSetsWidth - gaps) / count;
+
+    late final double setColWidth;
+    late final bool scrollSets;
+    if (count <= 4 && raw >= minReadableCol) {
+      setColWidth = raw > maxColWidth ? maxColWidth : raw;
+      scrollSets = false;
+    } else if (count >= 5 && raw >= scrollColWidth) {
+      setColWidth = raw > maxColWidth ? maxColWidth : raw;
+      scrollSets = count * setColWidth + gaps > availableSetsWidth + 0.5;
+    } else {
+      setColWidth = scrollColWidth;
+      scrollSets = count * setColWidth + gaps > availableSetsWidth + 0.5;
+    }
+
+    return _SetGridMetrics(
+      labelColWidth: labelColWidth,
+      labelToSetsGap: labelToSetsGap,
+      columnGap: columnGap,
+      setColWidth: setColWidth,
+      scrollSets: scrollSets,
+      compact: setColWidth < 70,
     );
   }
 }
