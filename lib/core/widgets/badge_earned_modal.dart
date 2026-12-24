@@ -41,32 +41,35 @@ class BadgeEarnedModal extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text("MERIT BADGE EARNED!", style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
-            const SizedBox(height: 14),
-            MeritBadgeShield(badgeKey: badgeKey, size: 110),
-            const SizedBox(height: 14),
-            Text(badge.name, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.txt)),
-            const SizedBox(height: 4),
-            Text(
-              method == "coach" ? "AWARDED BY YOUR COACH" : "EARNED AUTOMATICALLY",
-              style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 1),
-            ),
-            const SizedBox(height: 10),
-            Text(badge.description, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5)),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                if (onViewBadges != null) ...[
-                  Expanded(child: BtnGhost(onPressed: onViewBadges, child: const Text("View my badges"))),
-                  const SizedBox(width: 8),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text("MERIT BADGE EARNED!", textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: AppColors.gold, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+              const SizedBox(height: 14),
+              MeritBadgeShield(badgeKey: badgeKey, size: 110),
+              const SizedBox(height: 14),
+              Text(badge.name, textAlign: TextAlign.center, maxLines: 3, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.txt)),
+              const SizedBox(height: 4),
+              Text(
+                method == "coach" ? "AWARDED BY YOUR COACH" : "EARNED AUTOMATICALLY",
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 1),
+              ),
+              const SizedBox(height: 10),
+              Text(badge.description, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.5)),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  if (onViewBadges != null) ...[
+                    Expanded(child: BtnGhost(onPressed: onViewBadges, child: const Text("View my badges"))),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(child: BtnGold(onPressed: onClose, child: const Text("Continue"))),
                 ],
-                Expanded(child: BtnGold(onPressed: onClose, child: const Text("Continue"))),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );

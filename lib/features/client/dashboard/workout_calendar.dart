@@ -70,7 +70,13 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
                 Icon(LucideIcons.calendar, size: 16, color: AppColors.gold),
                 const SizedBox(width: 10),
                 const Expanded(
-                  child: Text("Workout Calendar", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  child: Text(
+                    "Workout Calendar",
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
                 ),
                 if (!_open) ...[
                   _CountBadge(color: AppColors.calendarDone, value: counts[CalendarDayStatus.done]!),
@@ -87,14 +93,21 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
           if (_open) ...[
             const SizedBox(height: 14),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
                   onPressed: gateLoginTap(() => _shift(-1)),
                   icon: Icon(LucideIcons.chevronLeft, size: 18, color: AppColors.mute),
                   visualDensity: VisualDensity.compact,
                 ),
-                Text(monthName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                Expanded(
+                  child: Text(
+                    monthName,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                ),
                 IconButton(
                   onPressed: gateLoginTap(() => _shift(1)),
                   icon: Icon(LucideIcons.chevronRight, size: 18, color: AppColors.mute),
@@ -163,13 +176,13 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
               },
             ),
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 14,
+              runSpacing: 6,
               children: [
                 _Legend(color: AppColors.calendarDone, label: "Completed"),
-                const SizedBox(width: 14),
                 _Legend(color: AppColors.calendarMissed, label: "Missed"),
-                const SizedBox(width: 14),
                 _Legend(color: AppColors.calendarUpcoming, label: "Upcoming"),
               ],
             ),

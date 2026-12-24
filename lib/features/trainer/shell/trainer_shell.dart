@@ -15,6 +15,7 @@ import "../../../core/notifications/push_service.dart";
 import "../../../core/session/login_prompts.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/theme/text_scale.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/web/portal_sidebar.dart";
 import "../../../core/widgets/widgets.dart";
@@ -586,7 +587,7 @@ class _TrainerShellState extends ConsumerState<TrainerShell> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  height: 68,
+                  height: isLargeText(context) ? 76 : 68,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
@@ -741,6 +742,9 @@ class _TrainerDrawer extends ConsumerWidget {
                       const Expanded(
                         child: Text(
                           "ONE Fitness",
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 17,
@@ -829,12 +833,15 @@ class _TrainerDrawer extends ConsumerWidget {
                       color: AppColors.errorText,
                     ),
                     SizedBox(width: 14),
-                    Text(
-                      "Sign out",
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.errorText,
+                    Expanded(
+                      child: Text(
+                        "Sign out",
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.errorText,
+                        ),
                       ),
                     ),
                   ],
@@ -884,6 +891,9 @@ class _DrawerRow extends StatelessWidget {
             Expanded(
               child: Text(
                 entry.label,
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,

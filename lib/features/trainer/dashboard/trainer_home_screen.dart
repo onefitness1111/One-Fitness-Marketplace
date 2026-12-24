@@ -1026,27 +1026,32 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 ),
               ),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        dayLabel(_viewDate),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (_viewDate == isoToday())
-                        Text(
-                          " · Today",
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.gold,
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: dayLabel(_viewDate),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                    ],
+                          if (_viewDate == isoToday())
+                            TextSpan(
+                              text: " · Today",
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.gold,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   Icon(
                     _calendarOpen
@@ -1069,9 +1074,8 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
             ),
           const SizedBox(height: 10),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              SectionLabel(isOwner ? "Sessions" : "Your sessions"),
+              Expanded(child: SectionLabel(isOwner ? "Sessions" : "Your sessions")),
               TextButton(
                 onPressed: gateLoginTap(() => goMode("schedule")),
                 style: TextButton.styleFrom(
@@ -1081,6 +1085,8 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                 ),
                 child: const Text(
                   "Full schedule →",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -1258,25 +1264,25 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Row(
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
                                           children: [
                                             Text(
                                               attendee.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 fontSize: 14,
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
-                                            if (attendee.isStaff) ...[
-                                              const SizedBox(width: 6),
-                                              const Tag(text: "Staff"),
-                                            ],
-                                            if (b.attendanceStatus != null) ...[
-                                              const SizedBox(width: 6),
+                                            if (attendee.isStaff) const Tag(text: "Staff"),
+                                            if (b.attendanceStatus != null)
                                               _AttendanceBadge(
                                                 status: b.attendanceStatus!,
                                               ),
-                                            ],
                                           ],
                                         ),
                                         Text(

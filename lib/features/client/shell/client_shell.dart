@@ -16,6 +16,7 @@ import "../../../core/session/login_prompts.dart";
 import "../../../core/session/prompt_data.dart";
 import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/theme/text_scale.dart";
 import "../../../core/web/portal_layout.dart";
 import "../../../core/web/portal_sidebar.dart";
 import "../../../core/utils/booking_utils.dart";
@@ -929,7 +930,6 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                     },
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           LucideIcons.calendar,
@@ -937,7 +937,14 @@ class _ClientShellState extends ConsumerState<ClientShell> {
                           color: AppColors.onGold,
                         ),
                         SizedBox(width: 8),
-                        Text("Recurring Booking"),
+                        Flexible(
+                          child: Text(
+                            "Recurring Booking",
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -964,7 +971,7 @@ class _ClientShellState extends ConsumerState<ClientShell> {
           child: SafeArea(
             top: false,
             child: SizedBox(
-              height: 68,
+              height: isLargeText(context) ? 76 : 68,
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
@@ -1091,38 +1098,10 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Image.asset("assets/images/logo.png", height: 24),
-              const SizedBox(height: 14),
               Row(
                 children: [
-                  Avatar(
-                    src: info.photo,
-                    name: info.name,
-                    size: 40,
-                    active: true,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          info.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Text(
-                          info.city ?? "",
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.mute,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  Image.asset("assets/images/logo.png", height: 24),
+                  const Spacer(),
                   // Light/dark here as well as in Profile Settings: the full
                   // picker is the right home for the setting, but nobody
                   // walks to Settings mid-workout to dim a screen.
@@ -1143,6 +1122,46 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
                     constraints: const BoxConstraints(
                       minWidth: 44,
                       minHeight: 44,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Avatar(
+                    src: info.photo,
+                    name: info.name,
+                    size: 40,
+                    active: true,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          info.name,
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          info.city ?? "",
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.mute,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -1183,12 +1202,17 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
                               color: on ? AppColors.onGold : AppColors.mute,
                             ),
                             const SizedBox(width: 12),
-                            Text(
-                              item.label,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: on ? AppColors.onGold : AppColors.txt,
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: on ? AppColors.onGold : AppColors.txt,
+                                ),
                               ),
                             ),
                           ],
@@ -1215,11 +1239,14 @@ class _ClientDrawerState extends ConsumerState<_ClientDrawer> {
                         color: AppColors.errorText,
                       ),
                       SizedBox(width: 12),
-                      Text(
-                        "Sign out",
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.errorText,
+                      Expanded(
+                        child: Text(
+                          "Sign out",
+                          maxLines: 2,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.errorText,
+                          ),
                         ),
                       ),
                     ],

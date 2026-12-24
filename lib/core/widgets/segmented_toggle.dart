@@ -3,6 +3,7 @@ import "package:flutter/material.dart";
 import "../motion/elastic_glide.dart";
 import "../motion/motion.dart";
 import "../theme/app_colors.dart";
+import "../theme/text_scale.dart";
 import "tap_highlight.dart";
 
 /// The nutrition page's pill control, shared for the rest of the app.
@@ -202,58 +203,61 @@ class _SegmentedToggleState extends State<SegmentedToggle> with SingleTickerProv
     final pillColor = widget.pillColor ?? AppColors.gold;
     final activeLabel = widget.activeLabelColor ?? AppColors.onGold;
     final inactiveLabel = widget.inactiveLabelColor ?? AppColors.mute;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: widget.trackColor ?? AppColors.card,
-        border: Border.all(color: widget.trackBorderColor ?? AppColors.line),
-        borderRadius: BorderRadius.circular(widget.trackRadius),
-      ),
-      child: AnimatedBuilder(
-        animation: _glide,
-        builder: (context, _) {
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final count = widget.labels.length;
-              final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
-              final width = count == 0 ? 0.0 : (widget.expand ? maxW / count : _intrinsicSegWidth(context, maxW, count));
-              _syncLayout(width);
-              final rect = widget.position != null ? _positionRect(width) : _tapRect();
-              return Stack(
-                children: [
-                  Positioned(
-                    left: rect.left,
-                    top: 0,
-                    bottom: 0,
-                    width: rect.width <= 0 ? width : rect.width,
-                    child: DecoratedBox(
-                      key: widget.pillKey,
-                      decoration: BoxDecoration(
-                        color: pillColor,
-                        borderRadius: BorderRadius.circular(widget.pillRadius),
+    return clampChromeMediaQuery(
+      context,
+      Container(
+        padding: const EdgeInsets.all(3),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: widget.trackColor ?? AppColors.card,
+          border: Border.all(color: widget.trackBorderColor ?? AppColors.line),
+          borderRadius: BorderRadius.circular(widget.trackRadius),
+        ),
+        child: AnimatedBuilder(
+          animation: _glide,
+          builder: (context, _) {
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final count = widget.labels.length;
+                final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
+                final width = count == 0 ? 0.0 : (widget.expand ? maxW / count : _intrinsicSegWidth(context, maxW, count));
+                _syncLayout(width);
+                final rect = widget.position != null ? _positionRect(width) : _tapRect();
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: rect.left,
+                      top: 0,
+                      bottom: 0,
+                      width: rect.width <= 0 ? width : rect.width,
+                      child: DecoratedBox(
+                        key: widget.pillKey,
+                        decoration: BoxDecoration(
+                          color: pillColor,
+                          borderRadius: BorderRadius.circular(widget.pillRadius),
+                        ),
                       ),
                     ),
-                  ),
-                  Row(
-                    mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < count; i++)
-                        _segment(
-                          i: i,
-                          selected: selected,
-                          width: width,
-                          rect: rect,
-                          activeLabel: activeLabel,
-                          inactiveLabel: inactiveLabel,
-                        ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          );
-        },
+                    Row(
+                      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          _segment(
+                            i: i,
+                            selected: selected,
+                            width: width,
+                            rect: rect,
+                            activeLabel: activeLabel,
+                            inactiveLabel: inactiveLabel,
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -300,16 +304,19 @@ class _SegmentedToggleState extends State<SegmentedToggle> with SingleTickerProv
       child: Container(
         padding: EdgeInsets.symmetric(vertical: widget.verticalPadding, horizontal: widget.horizontalPadding),
         alignment: Alignment.center,
-        child: Text(
-          widget.labels[i],
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.fade,
-          style: TextStyle(
-            fontSize: widget.fontSize,
-            fontWeight: FontWeight.w700,
-            letterSpacing: widget.letterSpacing,
-            color: color,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            widget.labels[i],
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.fade,
+            style: TextStyle(
+              fontSize: widget.fontSize,
+              fontWeight: FontWeight.w700,
+              letterSpacing: widget.letterSpacing,
+              color: color,
+            ),
           ),
         ),
       ),
