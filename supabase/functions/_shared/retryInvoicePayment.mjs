@@ -2,6 +2,8 @@
 // The Edge Function re-reads Stripe and the local client row, then pays
 // that same invoice. These helpers never create a charge of their own.
 
+import { subscriptionIdFromInvoice } from "./stripeSubscriptionRef.mjs";
+
 export const RETRY_OUTCOMES = ["succeeded", "declined", "processing", "needs_customer_action"];
 
 export const NO_PAYMENT_METHOD_NOTICE = "No payment method on file.";
@@ -17,6 +19,7 @@ export const NEW_METHOD_DECLINE_CODES = new Set([
   "card_not_supported",
   "currency_not_supported",
   "do_not_honor",
+  "do_not_try_again",
   "expired_card",
   "fraudulent",
   "generic_decline",
@@ -42,6 +45,13 @@ export const NEW_METHOD_DECLINE_CODES = new Set([
   "stop_payment_order",
   "transaction_not_allowed",
   "withdrawal_count_limit_exceeded",
+]);
+
+/// Soft declines that can be retried on the same attached card.
+export const RETRYABLE_DECLINE_CODES = new Set([
+  "insufficient_funds",
+  "processing_error",
+  "try_again_later",
 ]);
 
 export function isOwnerOrAdmin(role) {
@@ -117,13 +127,105 @@ export function paymentIntentNeedsNewMethod(paymentIntent, method, customerId) {
   if (!paymentIntent) return false;
   const status = String(paymentIntent.status ?? "");
   if (status !== "requires_payment_method") return false;
-  const decline = String(
-    paymentIntent.last_payment_error?.decline_code
-      || paymentIntent.last_payment_error?.code
-      || "",
-  );
+  const err = paymentIntent.last_payment_error ?? {};
+  const decline = String(err.decline_code || err.code || "");
+  const advice = String(err.advice_code || "");
+  if (NEW_METHOD_DECLINE_CODES.has(decline) || advice === "do_not_try_again") return true;
+  if (RETRYABLE_DECLINE_CODES.has(decline) || RETRYABLE_DECLINE_CODES.has(advice)) return false;
   if (!decline) return false;
   return NEW_METHOD_DECLINE_CODES.has(decline);
+}
+
+export function stripeObjectId(value) {
+  if (typeof value === "string" && value) return value;
+  if (value && typeof value === "object" && typeof value.id === "string" && value.id) return value.id;
+  return null;
+}
+
+function invoiceSubscriptionRef(invoice) {
+  if (!invoice || typeof invoice !== "object") return null;
+  return invoice.subscription
+    ?? invoice.parent?.subscription_details?.subscription
+    ?? invoice.subscription_details?.subscription
+    ?? null;
+}
+
+async function attachedPaymentMethod(stripe, customerId, paymentMethodId) {
+  if (!paymentMethodId || !stripe?.paymentMethods?.retrieve) return null;
+  try {
+    const method = await stripe.paymentMethods.retrieve(paymentMethodId);
+    if (paymentMethodIsAttached(method, customerId)) return method;
+  } catch (_) { /* missing or detached */ }
+  return null;
+}
+
+function newestAttached(list, customerId) {
+  const data = Array.isArray(list?.data) ? list.data : [];
+  const attached = data.filter((method) => paymentMethodIsAttached(method, customerId));
+  attached.sort((a, b) => Number(b?.created ?? 0) - Number(a?.created ?? 0));
+  return attached[0] ?? null;
+}
+
+/// Resolve a payment method attached to customerId.
+/// Order: invoice default, subscription default (either invoice shape),
+/// customer invoice_settings default, then the newest attached method.
+export async function resolveSavedPaymentMethod(stripe, customerId, invoice) {
+  const fromInvoice = await attachedPaymentMethod(
+    stripe,
+    customerId,
+    stripeObjectId(invoice?.default_payment_method),
+  );
+  if (fromInvoice) return fromInvoice;
+
+  const subRef = invoiceSubscriptionRef(invoice);
+  const subscriptionId = stripeObjectId(subRef) ?? subscriptionIdFromInvoice(invoice);
+  if (subscriptionId || (subRef && typeof subRef === "object")) {
+    let subscription = subRef && typeof subRef === "object" ? subRef : null;
+    if ((!subscription || subscription.default_payment_method == null) && subscriptionId && stripe?.subscriptions?.retrieve) {
+      try {
+        subscription = await stripe.subscriptions.retrieve(subscriptionId);
+      } catch (_) { /* cancelled or missing subscription */ }
+    }
+    const fromSubscription = await attachedPaymentMethod(
+      stripe,
+      customerId,
+      stripeObjectId(subscription?.default_payment_method),
+    );
+    if (fromSubscription) return fromSubscription;
+  }
+
+  if (!customerId) return null;
+
+  try {
+    const customer = await stripe.customers.retrieve(customerId);
+    if (!(customer && customer.deleted)) {
+      const fromCustomer = await attachedPaymentMethod(
+        stripe,
+        customerId,
+        stripeObjectId(customer?.invoice_settings?.default_payment_method),
+      );
+      if (fromCustomer) return fromCustomer;
+    }
+  } catch (_) { /* no customer default */ }
+
+  try {
+    const cards = await stripe.paymentMethods.list({ customer: customerId, type: "card", limit: 10 });
+    const card = newestAttached(cards, customerId);
+    if (card) return card;
+  } catch (_) { /* no cards listed */ }
+
+  try {
+    const any = await stripe.paymentMethods.list({ customer: customerId, limit: 10 });
+    return newestAttached(any, customerId);
+  } catch (_) { /* no attached methods */ }
+
+  return null;
+}
+
+/// invoices.pay payload: always charge the resolved attached method.
+export function invoicePayParams(paymentMethodId) {
+  const id = String(paymentMethodId ?? "").trim();
+  return { payment_method: id, off_session: true };
 }
 
 export function confirmationIsStale({

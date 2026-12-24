@@ -45,6 +45,30 @@ void main() {
     expect(showRetryPaymentButton(role: "owner", invoice: invoice(paymentMethodOnFile: false)), isFalse);
   });
 
+  test("fromJson reads a resolved subscription card", () {
+    final details = InvoiceDetails.fromJson({
+      "clientId": "client-1",
+      "clientName": "Sample Client A",
+      "invoiceId": "in_280",
+      "status": "open",
+      "amountDueCents": 28000,
+      "paid": false,
+      "attempted": true,
+      "retryEligible": true,
+      "paymentMethod": {
+        "onFile": true,
+        "id": "pm_visa_debit",
+        "brand": "Visa",
+        "last4": "4242",
+        "label": "Visa •••• 4242",
+      },
+    });
+    expect(details.paymentMethodOnFile, isTrue);
+    expect(details.paymentMethodId, "pm_visa_debit");
+    expect(details.savedPaymentMethodLabel, "Visa •••• 4242");
+    expect(showRetryPaymentButton(role: "owner", invoice: details), isTrue);
+  });
+
   test("outcome copy names the four server states", () {
     expect(
       invoiceRetryOutcomeBody(const InvoiceRetryResult(outcome: "succeeded", message: "Succeeded")),
