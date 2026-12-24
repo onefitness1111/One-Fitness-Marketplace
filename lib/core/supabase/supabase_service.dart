@@ -5584,8 +5584,15 @@ class SupabaseService {
   }
 
   /// Owner only. Sends the draft they typed. Nothing calls this on its own.
-  static Future<Map<String, dynamic>> announceAppUpdate({required String text}) =>
-      _invokeFunction("announce-app-update", {"title": "ONE Fitness", "text": text});
+  static Future<Map<String, dynamic>> announceAppUpdate({
+    required String text,
+    String? url,
+  }) =>
+      _invokeFunction("announce-app-update", {
+        "title": "ONE Fitness",
+        "text": text,
+        if (url != null && url.trim().isNotEmpty) "url": url.trim(),
+      });
 
   /// Owner only. In-app push to clients who have not agreed to texts.
   /// The function does not send an SMS. Nothing calls this except the

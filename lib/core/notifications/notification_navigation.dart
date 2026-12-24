@@ -8,12 +8,20 @@ import "../../features/trainer/chat/coach_chat_screen.dart";
 import "../../features/trainer/schedule/schedule_screen.dart";
 import "../../features/trainer/shell/trainer_shell_state.dart";
 import "../legal/sms_opt_in_prompt.dart";
+import "../updates/app_announcement.dart";
 import "notification_router.dart";
 
 /// Opens the screen [target] names for the person who is signed in now.
 void applyClientNotification(WidgetRef ref, NotificationTarget target) {
   if (target.openSmsPrompt && smsOptInPushOpensPrompt(const {"kind": "sms-opt-in"})) {
     SmsOptInPromptBus.open();
+  }
+  if (target.openAppUpdateNotice) {
+    AppAnnouncementBus.open(AppAnnouncement.fromPush({
+      "announcement_id": target.announcementId,
+      "url": target.announcementUrl,
+      "body": target.announcementBody,
+    }));
   }
   if (target.screen == "chat") {
     final thread = target.threadId;
