@@ -103,6 +103,8 @@ class _SessionRatingCardState extends State<SessionRatingCard> {
                 controller: _text,
                 enabled: _stars > 0 && !_submitting,
                 maxLines: 3,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: _stars > 0 ? "Optional note" : "Choose stars first",

@@ -286,14 +286,14 @@ class _ClientSignupScreenState extends ConsumerState<ClientSignupScreen> {
                   Expanded(
                     child: FieldLabeled(
                       label: "First name",
-                      child: AppField(kind: FieldKind.name, controller: _firstName, onChanged: (_) => setState(() => _error = null)),
+                      child: AppField(kind: FieldKind.name, controller: _firstName, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: FieldLabeled(
                       label: "Last name",
-                      child: AppField(kind: FieldKind.name, controller: _lastName, onChanged: (_) => setState(() => _error = null)),
+                      child: AppField(kind: FieldKind.name, controller: _lastName, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
                     ),
                   ),
                 ],
@@ -301,22 +301,22 @@ class _ClientSignupScreenState extends ConsumerState<ClientSignupScreen> {
               const SizedBox(height: 10),
               FieldLabeled(
                 label: "Email",
-                child: AppField(controller: _email, placeholder: "name@email.com", keyboardType: TextInputType.emailAddress, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(controller: _email, placeholder: "name@email.com", keyboardType: TextInputType.emailAddress, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
               const SizedBox(height: 10),
               FieldLabeled(
                 label: "Password",
-                child: AppField(kind: FieldKind.password, controller: _password, placeholder: "At least 6 characters", obscureText: true, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(kind: FieldKind.password, controller: _password, placeholder: "At least 6 characters", obscureText: true, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
               const SizedBox(height: 10),
               FieldLabeled(
                 label: "Confirm password",
-                child: AppField(kind: FieldKind.password, controller: _password2, placeholder: "••••••", obscureText: true, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(kind: FieldKind.password, controller: _password2, placeholder: "••••••", obscureText: true, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
               const SizedBox(height: 10),
               FieldLabeled(
                 label: "Phone number (optional)",
-                child: AppField(controller: _phone, keyboardType: TextInputType.phone, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(controller: _phone, keyboardType: TextInputType.phone, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
               Padding(
                 padding: EdgeInsets.only(top: 4),
@@ -357,7 +357,17 @@ class _ClientSignupScreenState extends ConsumerState<ClientSignupScreen> {
               const SizedBox(height: 10),
               FieldLabeled(
                 label: "Coach Code (optional)",
-                child: AppField(kind: FieldKind.code, controller: _coachCode, placeholder: "e.g. JESS10", onChanged: (_) => setState(() => _error = null)),
+                child: AppField(
+                  kind: FieldKind.code,
+                  controller: _coachCode,
+                  placeholder: "e.g. JESS10",
+                  textInputAction: TextInputAction.go,
+                  onChanged: (_) => setState(() => _error = null),
+                  onSubmitted: (_) {
+                    if (_busy) return;
+                    _submit();
+                  },
+                ),
               ),
               Padding(
                 padding: EdgeInsets.only(top: 4),

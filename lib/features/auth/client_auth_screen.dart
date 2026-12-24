@@ -275,6 +275,7 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                   controller: _email,
                                   placeholder: "name@email.com",
                                   keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
                                   onChanged: (_) => setState(() => _error = null),
                                 ),
                               ),
@@ -285,7 +286,12 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                   controller: _password,
                                   placeholder: "••••••",
                                   obscureText: true,
+                                  textInputAction: TextInputAction.go,
                                   onChanged: (_) => setState(() => _error = null),
+                                  onSubmitted: (_) {
+                                    if (_busy) return;
+                                    _signIn();
+                                  },
                                 ),
                               ),
                               const SizedBox(height: 5),

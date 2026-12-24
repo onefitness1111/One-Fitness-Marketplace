@@ -212,7 +212,11 @@ class _MealEditorSheetState extends State<_MealEditorSheet> {
                             child: AppField(
                               controller: _controllers[i],
                               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              textInputAction: i == _controllers.length - 1 ? TextInputAction.go : TextInputAction.next,
                               onChanged: (v) => _setQty(i, v),
+                              onSubmitted: i == _controllers.length - 1
+                                  ? (_) => Navigator.of(context).pop(_working)
+                                  : null,
                             ),
                           ),
                           if (ing.unit != null) ...[

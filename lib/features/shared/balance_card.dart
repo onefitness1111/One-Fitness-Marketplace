@@ -402,6 +402,7 @@ class _AdjustBalanceDialogState extends State<AdjustBalanceDialog> {
             TextField(
               key: const Key("adjust-balance-amount"),
               controller: _amount,
+              textInputAction: TextInputAction.next,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -421,6 +422,11 @@ class _AdjustBalanceDialogState extends State<AdjustBalanceDialog> {
               key: const Key("adjust-balance-note"),
               controller: _note,
               maxLength: 200,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) {
+                if (preview == null) return;
+                _save();
+              },
               style: TextStyle(color: AppColors.txt),
               decoration: InputDecoration(
                 labelText: "Note (optional)",

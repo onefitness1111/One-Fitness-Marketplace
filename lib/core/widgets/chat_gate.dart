@@ -236,6 +236,11 @@ class _OwnPhoneSheetState extends State<_OwnPhoneSheet> {
             onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
             controller: _controller,
             keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) {
+              if (_busy) return;
+              _save();
+            },
             autofocus: true,
             style: TextStyle(color: AppColors.txt, fontSize: 15),
             decoration: InputDecoration(

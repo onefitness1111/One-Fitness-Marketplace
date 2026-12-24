@@ -6,6 +6,7 @@ import "../../../core/supabase/supabase_service.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/widgets/widgets.dart";
+import "../../../data/models/client_info.dart";
 import "../../../data/models/roster_client.dart";
 import "../../../data/models/squad.dart";
 import "../../../data/providers/client_providers.dart";
@@ -123,6 +124,39 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
     super.dispose();
   }
 
+  Future<void> _createSquad(ClientInfo info) async {
+    if (_billingChoice == null) return;
+    final name = _newSquadNameController.text.trim();
+    final newSquad = Squad(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: name.isEmpty ? null : name,
+      leadId: info.id,
+      memberIds: [info.id],
+      memberMeta: {
+        info.id: const SquadMemberMeta(
+          paymentEnabled: true,
+        ),
+      },
+      billingShared: _billingChoice!,
+    ).withActivity(
+      "squad_created",
+      actorName: info.name,
+      description: "${info.name} created the Squad",
+    );
+    try {
+      await SupabaseService.insertSquad(newSquad);
+    } catch (e) {
+      if (!mounted) return;
+      _showMutateError(context);
+      return;
+    }
+    ref.read(squadsProvider.notifier).createSquad(newSquad);
+    setState(() {
+      _creating = false;
+      _billingChoice = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final info = ref.watch(clientInfoProvider);
@@ -149,6 +183,8 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
                   child: AppField(kind: FieldKind.name,
                     controller: _newSquadNameController,
                     placeholder: "e.g. The Smith Family",
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) => _createSquad(info),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -168,39 +204,7 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
                 ),
                 const SizedBox(height: 18),
                 BtnGold(
-                  onPressed: _billingChoice == null
-                      ? null
-                      : () async {
-                          final name = _newSquadNameController.text.trim();
-                          final newSquad =
-                              Squad(
-                                id: DateTime.now().microsecondsSinceEpoch.toString(),
-                                name: name.isEmpty ? null : name,
-                                leadId: info.id,
-                                memberIds: [info.id],
-                                memberMeta: {
-                                  info.id: const SquadMemberMeta(
-                                    paymentEnabled: true,
-                                  ),
-                                },
-                                billingShared: _billingChoice!,
-                              ).withActivity(
-                                "squad_created",
-                                actorName: info.name,
-                                description: "${info.name} created the Squad",
-                              );
-                          try {
-                            await SupabaseService.insertSquad(newSquad);
-                          } catch (e) {
-                            _showMutateError(context);
-                            return;
-                          }
-                          ref.read(squadsProvider.notifier).createSquad(newSquad);
-                          setState(() {
-                            _creating = false;
-                            _billingChoice = null;
-                          });
-                        },
+                  onPressed: _billingChoice == null ? null : () => _createSquad(info),
                   full: true,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -349,6 +353,19 @@ class _SquadDashboardScreenState extends ConsumerState<SquadDashboardScreen> {
                   child: AppField(kind: FieldKind.name,
                     controller: _nameDraftController,
                     placeholder: "Squad name…",
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) async {
+                      final ok = await mutateSquad(
+                        ref,
+                        squad,
+                        (s) => s.copyWith(name: _nameDraftController.text.trim()),
+                      );
+                      if (!ok) {
+                        _showMutateError(context);
+                        return;
+                      }
+                      setState(() => _nameEditing = false);
+                    },
                   ),
                 ),
                 const SizedBox(width: 6),

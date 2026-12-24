@@ -138,6 +138,7 @@ class _PasswordActionsState extends ConsumerState<PasswordActions> {
           TextField(
             controller: _next,
             obscureText: !_show,
+            textInputAction: TextInputAction.next,
             onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
             onChanged: (_) => setState(() => _message = null),
             style: TextStyle(color: AppColors.txt, fontSize: 14),
@@ -150,9 +151,11 @@ class _PasswordActionsState extends ConsumerState<PasswordActions> {
               border: border,
               enabledBorder: border,
               focusedBorder: border,
-              suffixIcon: IconButton(
-                onPressed: () => setState(() => _show = !_show),
-                icon: Icon(_show ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.mute),
+              suffixIcon: ExcludeFocus(
+                child: IconButton(
+                  onPressed: () => setState(() => _show = !_show),
+                  icon: Icon(_show ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.mute),
+                ),
               ),
             ),
           ),
@@ -160,6 +163,11 @@ class _PasswordActionsState extends ConsumerState<PasswordActions> {
           TextField(
             controller: _confirm,
             obscureText: !_show,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) {
+              if (_busy) return;
+              _setPassword();
+            },
             onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
             onChanged: (_) => setState(() => _message = null),
             style: TextStyle(color: AppColors.txt, fontSize: 14),

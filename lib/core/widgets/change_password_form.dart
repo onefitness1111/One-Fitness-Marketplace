@@ -93,6 +93,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           show: _show,
           onToggle: () => setState(() => _show = !_show),
           onChanged: () => setState(() => _message = null),
+          textInputAction: TextInputAction.next,
         ),
         const SizedBox(height: 8),
         _PasswordLine(
@@ -101,6 +102,11 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           show: _show,
           onToggle: () => setState(() => _show = !_show),
           onChanged: () => setState(() => _message = null),
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) {
+            if (_saving) return;
+            _save();
+          },
         ),
         if (_message != null)
           Padding(
@@ -142,6 +148,8 @@ class _PasswordLine extends StatelessWidget {
     required this.show,
     required this.onToggle,
     required this.onChanged,
+    this.textInputAction,
+    this.onSubmitted,
   });
 
   final TextEditingController controller;
@@ -149,6 +157,8 @@ class _PasswordLine extends StatelessWidget {
   final bool show;
   final VoidCallback onToggle;
   final VoidCallback onChanged;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -160,6 +170,15 @@ class _PasswordLine extends StatelessWidget {
       autocorrect: false,
       enableSuggestions: false,
       onChanged: (_) => onChanged(),
+      textInputAction: textInputAction,
+      onSubmitted: (v) {
+        if (textInputAction == TextInputAction.next) {
+          onSubmitted?.call(v);
+          return;
+        }
+        FocusManager.instance.primaryFocus?.unfocus();
+        onSubmitted?.call(v);
+      },
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: TextStyle(color: AppColors.txt, fontSize: 14),
       cursorColor: AppColors.txt,
@@ -170,9 +189,11 @@ class _PasswordLine extends StatelessWidget {
         fillColor: AppColors.bg,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        suffixIcon: IconButton(
-          onPressed: onToggle,
-          icon: Icon(show ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.mute),
+        suffixIcon: ExcludeFocus(
+          child: IconButton(
+            onPressed: onToggle,
+            icon: Icon(show ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.mute),
+          ),
         ),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.line)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: AppColors.line)),
@@ -252,6 +273,7 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
               show: _show,
               onToggle: () => setState(() => _show = !_show),
               onChanged: () => setState(() => _message = null),
+              textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 8),
             _PasswordLine(
@@ -260,6 +282,11 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
               show: _show,
               onToggle: () => setState(() => _show = !_show),
               onChanged: () => setState(() => _message = null),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) {
+                if (_busy) return;
+                _save();
+              },
             ),
             if (_message != null)
               Padding(

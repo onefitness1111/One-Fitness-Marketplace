@@ -237,14 +237,14 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
             Expanded(
               child: FieldLabeled(
                 label: "First name",
-                child: AppField(kind: FieldKind.name, controller: _firstName, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(kind: FieldKind.name, controller: _firstName, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: FieldLabeled(
                 label: "Last name",
-                child: AppField(kind: FieldKind.name, controller: _lastName, onChanged: (_) => setState(() => _error = null)),
+                child: AppField(kind: FieldKind.name, controller: _lastName, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
               ),
             ),
           ],
@@ -256,6 +256,7 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
             controller: _email,
             keyboardType: TextInputType.emailAddress,
             placeholder: "name@email.com",
+            textInputAction: TextInputAction.next,
             onChanged: (_) => setState(() => _error = null),
           ),
         ),
@@ -266,6 +267,7 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
             controller: _password,
             obscureText: true,
             placeholder: "At least 6 characters",
+            textInputAction: TextInputAction.next,
             onChanged: (_) => setState(() => _error = null),
           ),
         ),
@@ -276,13 +278,14 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
             controller: _password2,
             obscureText: true,
             placeholder: "••••••",
+            textInputAction: TextInputAction.next,
             onChanged: (_) => setState(() => _error = null),
           ),
         ),
         const SizedBox(height: 10),
         FieldLabeled(
           label: "Phone number",
-          child: AppField(controller: _phone, keyboardType: TextInputType.phone, onChanged: (_) => setState(() => _error = null)),
+          child: AppField(controller: _phone, keyboardType: TextInputType.phone, textInputAction: TextInputAction.next, onChanged: (_) => setState(() => _error = null)),
         ),
         const SizedBox(height: 10),
           CityStateFields(
@@ -318,7 +321,16 @@ class _AddClientPageState extends ConsumerState<_AddClientPage> {
         const SizedBox(height: 10),
         FieldLabeled(
           label: "Coach Code (optional)",
-          child: AppField(kind: FieldKind.code, controller: _coachCode, placeholder: "e.g. JESS10"),
+          child: AppField(
+            kind: FieldKind.code,
+            controller: _coachCode,
+            placeholder: "e.g. JESS10",
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) {
+              if (_busy) return;
+              _submit();
+            },
+          ),
         ),
         Padding(
           padding: EdgeInsets.only(top: 4),

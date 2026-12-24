@@ -632,7 +632,11 @@ class _RestaurantBodyState extends State<_RestaurantBody> {
                   kind: FieldKind.search,
                   controller: _query,
                   placeholder: "Restaurant name",
-                  onSubmitted: (_) => _search(),
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) {
+                    if (_busy) return;
+                    _search();
+                  },
                 ),
               ),
               const SizedBox(width: 8),

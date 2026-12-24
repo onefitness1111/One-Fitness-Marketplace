@@ -389,7 +389,12 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                   child: AppField(kind: FieldKind.digits,
                     controller: _code,
                     placeholder: "000000",
+                    textInputAction: TextInputAction.go,
                     onChanged: (_) => setState(() => _codeError = null),
+                    onSubmitted: (_) {
+                      if (_verifyingCode) return;
+                      _verifyCode();
+                    },
                   ),
                 ),
                 if (_codeError != null) ...[
@@ -533,6 +538,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                       label: "First name",
                       child: AppField(kind: FieldKind.name,
                         controller: _firstName,
+                        textInputAction: TextInputAction.next,
                         onChanged: (_) => setState(() => _error = null),
                       ),
                     ),
@@ -543,6 +549,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                       label: "Last name",
                       child: AppField(kind: FieldKind.name,
                         controller: _lastName,
+                        textInputAction: TextInputAction.next,
                         onChanged: (_) => setState(() => _error = null),
                       ),
                     ),
@@ -555,6 +562,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                 child: AppField(kind: FieldKind.name,
                   controller: _coachName,
                   placeholder: "Coach Chris",
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
@@ -572,6 +580,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                   kind: FieldKind.name,
                   controller: _secondaryCoachName,
                   placeholder: "Only the owner can see this",
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
@@ -582,6 +591,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                   controller: _email,
                   placeholder: "name@email.com",
                   keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
@@ -591,6 +601,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                 child: AppField(
                   controller: _phone,
                   keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
@@ -874,7 +885,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              AppField(kind: FieldKind.code, controller: _coachCode, placeholder: "e.g. JESS10"),
+              AppField(kind: FieldKind.code, controller: _coachCode, placeholder: "e.g. JESS10", textInputAction: TextInputAction.next),
               Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
@@ -954,6 +965,7 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                   controller: _password,
                   placeholder: "At least 6 characters",
                   obscureText: true,
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
@@ -964,7 +976,12 @@ class _CoachSignupScreenState extends ConsumerState<CoachSignupScreen> {
                   controller: _password2,
                   placeholder: "••••••",
                   obscureText: true,
+                  textInputAction: TextInputAction.go,
                   onChanged: (_) => setState(() => _error = null),
+                  onSubmitted: (_) {
+                    if (_busy) return;
+                    _submit();
+                  },
                 ),
               ),
               const SizedBox(height: 14),

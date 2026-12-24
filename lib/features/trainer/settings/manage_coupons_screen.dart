@@ -227,6 +227,21 @@ class _CouponEditFormState extends State<_CouponEditForm> {
     return null;
   }
 
+  void _saveCoupon() {
+    widget.onSave(
+      Coupon(
+        id: widget.initial?.id ?? "coupon-${DateTime.now().microsecondsSinceEpoch}",
+        code: _code.text.trim().toUpperCase(),
+        type: _type,
+        percentOff: (int.tryParse(_percent.text.trim()) ?? 0).clamp(0, 100),
+        flatOffCents: (((double.tryParse(_flat.text.trim()) ?? 0) * 100).round()).clamp(0, 1 << 31),
+        archived: _archived,
+        duration: _duration,
+        durationInMonths: (int.tryParse(_months.text.trim()) ?? 1).clamp(1, 36),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final codeError = _codeError;
@@ -243,6 +258,7 @@ class _CouponEditFormState extends State<_CouponEditForm> {
             child: AppField(kind: FieldKind.code,
               controller: _code,
               placeholder: "e.g. SUMMER10",
+              textInputAction: TextInputAction.next,
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -277,12 +293,32 @@ class _CouponEditFormState extends State<_CouponEditForm> {
           if (_type == "percent")
             FieldLabeled(
               label: "Percent off",
-              child: AppField(controller: _percent, keyboardType: TextInputType.number),
+              child: AppField(
+                controller: _percent,
+                keyboardType: TextInputType.number,
+                textInputAction: _duration == couponDurationRepeating ? TextInputAction.next : TextInputAction.go,
+                onSubmitted: _duration == couponDurationRepeating
+                    ? null
+                    : (_) {
+                        if (!canSave) return;
+                        _saveCoupon();
+                      },
+              ),
             )
           else
             FieldLabeled(
               label: "Flat amount off (\$)",
-              child: AppField(controller: _flat, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+              child: AppField(
+                controller: _flat,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: _duration == couponDurationRepeating ? TextInputAction.next : TextInputAction.go,
+                onSubmitted: _duration == couponDurationRepeating
+                    ? null
+                    : (_) {
+                        if (!canSave) return;
+                        _saveCoupon();
+                      },
+              ),
             ),
           const SizedBox(height: 10),
           Text("Duration", style: TextStyle(color: AppColors.mute, fontSize: 11, fontWeight: FontWeight.w600)),
@@ -327,7 +363,16 @@ class _CouponEditFormState extends State<_CouponEditForm> {
             const SizedBox(height: 10),
             FieldLabeled(
               label: "Months",
-              child: AppField(controller: _months, keyboardType: TextInputType.number, onChanged: (_) => setState(() {})),
+              child: AppField(
+                controller: _months,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.go,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) {
+                  if (!canSave) return;
+                  _saveCoupon();
+                },
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -350,20 +395,7 @@ class _CouponEditFormState extends State<_CouponEditForm> {
             children: [
               Expanded(
                 child: FluidActionButton(
-                  onPressed: !canSave
-                      ? null
-                      : () => widget.onSave(
-                          Coupon(
-                            id: widget.initial?.id ?? "coupon-${DateTime.now().microsecondsSinceEpoch}",
-                            code: _code.text.trim().toUpperCase(),
-                            type: _type,
-                            percentOff: (int.tryParse(_percent.text.trim()) ?? 0).clamp(0, 100),
-                            flatOffCents: (((double.tryParse(_flat.text.trim()) ?? 0) * 100).round()).clamp(0, 1 << 31),
-                            archived: _archived,
-                            duration: _duration,
-                            durationInMonths: (int.tryParse(_months.text.trim()) ?? 1).clamp(1, 36),
-                          ),
-                        ),
+                  onPressed: !canSave ? null : _saveCoupon,
                   child: const Text("Save"),
                 ),
               ),
@@ -529,6 +561,7 @@ class _PackageRenewalOfferState extends ConsumerState<_PackageRenewalOffer> {
             controller: _percent,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            textInputAction: TextInputAction.next,
             onChanged: (_) => _touch(),
           ),
         ),
@@ -541,7 +574,12 @@ class _PackageRenewalOfferState extends ConsumerState<_PackageRenewalOffer> {
             controller: _sessions,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            textInputAction: TextInputAction.go,
             onChanged: (_) => _touch(),
+            onSubmitted: (_) {
+              if (_saving || problem != null) return;
+              _save();
+            },
           ),
         ),
         const SizedBox(height: 4),

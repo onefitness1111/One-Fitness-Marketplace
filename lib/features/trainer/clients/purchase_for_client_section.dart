@@ -378,7 +378,9 @@ class _PurchaseForClientSectionState extends ConsumerState<PurchaseForClientSect
                 controller: _couponTyped,
                 placeholder: "Type a code if the client has one",
                 textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.go,
                 onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => setState(() {}),
               ),
           ],
           if (plan != null && saleCents > 0) ...[

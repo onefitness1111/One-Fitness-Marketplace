@@ -303,6 +303,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                   kind: FieldKind.name,
                   controller: _name,
                   placeholder: "Name, such as Feta cheese",
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() {}),
                 )),
                 const SizedBox(height: 8),
@@ -315,6 +316,7 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                         controller: _amount,
                         placeholder: "Amount",
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        textInputAction: TextInputAction.next,
                         onChanged: (_) => setState(() {}),
                       )),
                     ),
@@ -408,7 +410,9 @@ class AddIngredientFormState extends State<AddIngredientForm> {
                 kind: FieldKind.name,
                 controller: _mealName,
                 placeholder: "Meal name, such as Feta omelet",
+                textInputAction: TextInputAction.go,
                 onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _logMeal(),
               ),
             const SizedBox(height: 8),
             FluidActionButton(
@@ -498,6 +502,13 @@ class AddIngredientFormState extends State<AddIngredientForm> {
             controller: controller,
             placeholder: "grams",
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: which == "fiber" ? TextInputAction.go : TextInputAction.next,
+            onSubmitted: which == "fiber"
+                ? (_) {
+                    if (_busy || !_canAdd) return;
+                    _submit();
+                  }
+                : null,
             onChanged: (_) => setState(() {
               if (which == "p") _aiP = false;
               if (which == "c") _aiC = false;

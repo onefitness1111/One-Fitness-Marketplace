@@ -242,15 +242,22 @@ class _PhysicalAssessmentScreenState extends State<PhysicalAssessmentScreen> {
             children: [
               Text("Primary limitation", style: TextStyle(fontSize: 11, color: AppColors.mute)),
               const SizedBox(height: 5),
-              AppField(controller: _primary),
+              AppField(controller: _primary, textInputAction: TextInputAction.next),
               const SizedBox(height: 12),
               Text("Secondary limitation", style: TextStyle(fontSize: 11, color: AppColors.mute)),
               const SizedBox(height: 5),
-              AppField(controller: _secondary),
+              AppField(controller: _secondary, textInputAction: TextInputAction.next),
               const SizedBox(height: 12),
               Text("Strongest movement pattern", style: TextStyle(fontSize: 11, color: AppColors.mute)),
               const SizedBox(height: 5),
-              AppField(controller: _strongest),
+              AppField(
+                controller: _strongest,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) {
+                  if (_saving) return;
+                  _save();
+                },
+              ),
             ],
           ),
 

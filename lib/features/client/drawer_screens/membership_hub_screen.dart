@@ -1376,7 +1376,12 @@ class _MembershipHubScreenState extends ConsumerState<MembershipHubScreen> {
                 child: AppField(kind: FieldKind.code,
                   controller: _couponController,
                   placeholder: "Enter a code",
+                  textInputAction: TextInputAction.go,
                   onChanged: (value) {
+                    setState(() => _error = null);
+                    unawaited(_lookupCoupon(value));
+                  },
+                  onSubmitted: (value) {
                     setState(() => _error = null);
                     unawaited(_lookupCoupon(value));
                   },
