@@ -248,6 +248,7 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                   Text(
                                     "Welcome to ${_businessName.toUpperCase()}",
                                     textAlign: TextAlign.center,
+                                    maxLines: 2,
                                     // Was hardcoded white, which only ever
                                     // suited the dark palette — in light mode
                                     // it was white-on-near-white. It sits on
@@ -312,11 +313,10 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                     ? const SigningInLabel()
                                     : const Row(
                                         mainAxisAlignment: MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(LucideIcons.user, size: 15),
                                           SizedBox(width: 6),
-                                          Text("Sign in"),
+                                          Flexible(child: Text("Sign in", maxLines: 1, overflow: TextOverflow.ellipsis)),
                                         ],
                                       ),
                               ),
@@ -341,11 +341,15 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                 child: Row(
                                   children: [
                                     Expanded(child: Divider(color: AppColors.line, height: 1)),
-                                    Padding(
-                                      padding: EdgeInsets.symmetric(horizontal: 10),
-                                      child: Text(
-                                        "NEW HERE?",
-                                        style: TextStyle(color: AppColors.mute, fontSize: 11, letterSpacing: 1.5),
+                                    Flexible(
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(horizontal: 10),
+                                        child: Text(
+                                          "NEW HERE?",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: AppColors.mute, fontSize: 11, letterSpacing: 1.5),
+                                        ),
                                       ),
                                     ),
                                     Expanded(child: Divider(color: AppColors.line, height: 1)),
@@ -357,11 +361,10 @@ class _ClientAuthScreenState extends ConsumerState<ClientAuthScreen> {
                                 full: true,
                                 child: const Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
-                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(LucideIcons.plus, size: 15),
                                     SizedBox(width: 6),
-                                    Text("Create my profile"),
+                                    Flexible(child: Text("Create my profile", maxLines: 2, textAlign: TextAlign.center)),
                                   ],
                                 ),
                               ),

@@ -43,7 +43,7 @@ class BtnGold extends StatelessWidget {
           fontSize: 14,
         ),
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
-      child: child,
+      child: _buttonLabel(child),
     );
     final scaled = TactilePress.button(child: button);
     return full ? SizedBox(width: double.infinity, child: scaled) : scaled;
@@ -85,9 +85,20 @@ class BtnGhost extends StatelessWidget {
           fontSize: 14,
         ),
       ).copyWith(overlayColor: AppTheme.pressedOverlay(AppColors.pressOverlay)),
-      child: child,
+      child: _buttonLabel(child),
     );
     final scaled = TactilePress.button(child: button);
     return full ? SizedBox(width: double.infinity, child: scaled) : scaled;
   }
+}
+
+/// Lets a long label wrap onto a second line at large text sizes instead of
+/// overflowing the button's width.
+Widget _buttonLabel(Widget child) {
+  return DefaultTextStyle.merge(
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    textAlign: TextAlign.center,
+    child: child,
+  );
 }

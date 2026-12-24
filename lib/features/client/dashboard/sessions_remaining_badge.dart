@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 import "../../../core/theme/app_colors.dart";
+import "../../../core/theme/text_scale.dart";
 import "../../../core/utils/date_utils.dart";
 import "../../../core/utils/freeze_utils.dart";
 import "../../../core/utils/membership_utils.dart";
@@ -74,7 +75,8 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     "${plan.name} — Frozen",
-                    maxLines: 1,
+                    maxLines: 2,
+                    softWrap: true,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
@@ -112,7 +114,7 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 Icon(LucideIcons.clipboardList, size: 18, color: AppColors.gold),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(plan.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  child: Text(plan.name, maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -148,18 +150,16 @@ class SessionsRemainingBadge extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  plan.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.txt),
-                ),
-              ),
-              const SizedBox(width: 8),
+          AdaptiveTitleTrail(
+            title: Text(
+              plan.name,
+              maxLines: 2,
+              softWrap: true,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.txt),
+            ),
+            trail: clampChromeMediaQuery(
+              context,
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
@@ -169,11 +169,12 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 child: Text(
                   plan.kind == PlanKind.membership ? "MEMBERSHIP" : "PACKAGE",
                   maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w700, letterSpacing: 0.5),
                 ),
               ),
-            ],
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -190,9 +191,13 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: color),
               ),
               const SizedBox(width: 6),
-              Text(
-                "of $max ${freezeHold != null ? "until ${freezeShortDay(freezeHold.until)}" : (plan.kind == PlanKind.membership ? "this month" : "in package")}",
-                style: TextStyle(fontSize: 13, color: AppColors.mute),
+              Flexible(
+                child: Text(
+                  "of $max ${freezeHold != null ? "until ${freezeShortDay(freezeHold.until)}" : (plan.kind == PlanKind.membership ? "this month" : "in package")}",
+                  maxLines: 2,
+                  softWrap: true,
+                  style: TextStyle(fontSize: 13, color: AppColors.mute),
+                ),
               ),
             ],
           ),
@@ -277,16 +282,18 @@ class SessionsRemainingBadge extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                        ),
-                        RollingNumber.formatted(
-                          "$left of $m ${p.kind == PlanKind.membership ? "this month" : "left"}",
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: left > 0 ? AppColors.gold : AppColors.danger),
-                        ),
-                      ],
+                    AdaptiveTitleTrail(
+                      title: Text(
+                        p.name,
+                        maxLines: 2,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      trail: RollingNumber.formatted(
+                        "$left of $m ${p.kind == PlanKind.membership ? "this month" : "left"}",
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: left > 0 ? AppColors.gold : AppColors.danger),
+                      ),
                     ),
                     if (refill != null)
                       Padding(

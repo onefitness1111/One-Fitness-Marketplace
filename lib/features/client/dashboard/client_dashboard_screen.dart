@@ -597,6 +597,8 @@ class _IntakeButton extends StatelessWidget {
           Flexible(
             child: Text(
               label,
+              maxLines: 2,
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               overflow: TextOverflow.ellipsis,
             ),

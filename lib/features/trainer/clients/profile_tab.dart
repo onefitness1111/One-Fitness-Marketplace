@@ -625,7 +625,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 plan == null ? "MEMBERSHIP" : ownerPlanEyebrow(plan.kind),
@@ -635,10 +638,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                   letterSpacing: 1,
                                 ),
                               ),
-                              if (board.primary != null) ...[
-                                const SizedBox(width: 8),
-                                const PrimaryTag(),
-                              ],
+                              if (board.primary != null) const PrimaryTag(),
                             ],
                           ),
                           if (plan != null && agreed != null)

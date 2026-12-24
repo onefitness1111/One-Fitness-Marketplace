@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "../theme/app_colors.dart";
+import "../theme/text_scale.dart";
 
 /// Page name centered on the screen, with the menu, Back, and other buttons
 /// sitting on the edges. The name does not slide when Back appears, because
@@ -18,8 +19,9 @@ class CenteredTitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final large = isLargeText(context);
     return SizedBox(
-      height: 48,
+      height: large ? 58 : 48,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -28,7 +30,7 @@ class CenteredTitleBar extends StatelessWidget {
             child: Text(
               title,
               textAlign: TextAlign.center,
-              maxLines: 1,
+              maxLines: large ? 2 : 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: FontWeight.w800,

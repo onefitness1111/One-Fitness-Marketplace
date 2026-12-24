@@ -91,6 +91,9 @@ class PortalSidebar extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     entry.label,
+                                    maxLines: 2,
+                                    softWrap: true,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -136,7 +139,13 @@ class PortalSignOutButton extends StatelessWidget {
             children: [
               Icon(LucideIcons.logOut, size: 16, color: AppColors.errorText),
               const SizedBox(width: 12),
-              Text("Sign out", style: TextStyle(fontSize: 13, color: AppColors.errorText, fontWeight: FontWeight.w600)),
+              Expanded(
+                child: Text(
+                  "Sign out",
+                  maxLines: 2,
+                  style: TextStyle(fontSize: 13, color: AppColors.errorText, fontWeight: FontWeight.w600),
+                ),
+              ),
             ],
           ),
         ),

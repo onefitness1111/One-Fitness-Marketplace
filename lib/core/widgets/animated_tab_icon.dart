@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "../chat/unread_dot.dart";
 import "../theme/app_colors.dart";
+import "../theme/text_scale.dart";
 
 /// Icon + label pair for a bottom nav tab, with color and a gentle scale pop
 /// animated in on selection — shared by ClientShell and TrainerShell so both
@@ -24,44 +25,50 @@ class AnimatedTabIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? AppColors.gold : AppColors.mute;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween<double>(end: selected ? 1.12 : 1.0),
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-          builder: (context, scale, child) =>
-              Transform.scale(scale: scale, child: child),
-          child: TweenAnimationBuilder<Color?>(
-            tween: ColorTween(end: color),
+    return clampChromeMediaQuery(
+      context,
+      Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: selected ? 1.12 : 1.0),
             duration: const Duration(milliseconds: 200),
-            builder: (context, c, _) => Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Icon(icon, size: size, color: c),
-              if (showDot)
-                const Positioned(right: -3, top: -2, child: UnreadDot()),
-            ],
+            curve: Curves.easeOut,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: color),
+              duration: const Duration(milliseconds: 200),
+              builder: (context, c, _) => Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: size, color: c),
+                  if (showDot)
+                    const Positioned(right: -3, top: -2, child: UnreadDot()),
+                ],
+              ),
+            ),
           ),
+          const SizedBox(height: 3),
+          AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 200),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.center,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 3),
-        AnimatedDefaultTextStyle(
-          duration: const Duration(milliseconds: 200),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
