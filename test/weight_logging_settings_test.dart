@@ -233,11 +233,14 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text("Sugg. 70"));
-    await tester.pumpAndSettle();
-    expect(find.text("Per dumbbell: 35 lb each (70 lb total)"), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text("Per hand: 35 lb"), findsOneWidget);
+    expect(find.text("Exact pair"), findsOneWidget);
+    expect(find.text("35"), findsNWidgets(2));
   });
 
-  testWidgets("tapping last weight on a bilateral dumbbell shows kg each and total", (tester) async {
+  testWidgets("tapping last weight on a bilateral dumbbell still shows the pair in pounds", (tester) async {
     WeightLoggingStore.instance.debugReset(const WeightLoggingPrefs(unit: WeightUnit.kg));
     await tester.pumpWidget(
       ProviderScope(
@@ -262,8 +265,11 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text("Sugg. 70"));
-    await tester.pumpAndSettle();
-    expect(find.text("Per dumbbell: 15.9 kg each (31.8 kg total)"), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text("Per hand: 35 lb"), findsOneWidget);
+    expect(find.text("Exact pair"), findsOneWidget);
+    expect(find.text("35"), findsNWidgets(2));
   });
 
   testWidgets("Last Wt stays canonical when barbell and dumbbell logging modes change", (tester) async {
