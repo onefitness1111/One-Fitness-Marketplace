@@ -10,15 +10,30 @@ import "../../../data/models/trainer.dart";
 /// Every past session, newest first — booked sessions with their
 /// attendance outcome. Shown in one place only, History (U6); Profile
 /// Settings > Visits and the Dashboard calendar link there.
-List<Booking> pastSessionsNewestFirst(List<Booking> bookings, {required String clientId, required String today}) {
-  final past = bookings.where((b) => b.clientId == clientId && b.date.compareTo(today) < 0).toList()
-    ..sort((a, b) => (b.date + b.slot.toString().padLeft(4, '0')).compareTo(a.date + a.slot.toString().padLeft(4, '0')));
+List<Booking> pastSessionsNewestFirst(
+  List<Booking> bookings, {
+  required String clientId,
+  required String today,
+}) {
+  final past =
+      bookings
+          .where((b) => b.clientId == clientId && b.date.compareTo(today) < 0)
+          .toList()
+        ..sort(
+          (a, b) => (b.date + b.slot.toString().padLeft(4, '0')).compareTo(
+            a.date + a.slot.toString().padLeft(4, '0'),
+          ),
+        );
   return past;
 }
 
 /// One past session: type, coach name, when, and how attendance was marked.
 class PastSessionCard extends StatelessWidget {
-  const PastSessionCard({super.key, required this.booking, required this.trainer});
+  const PastSessionCard({
+    super.key,
+    required this.booking,
+    required this.trainer,
+  });
 
   final Booking booking;
   final Trainer? trainer;
@@ -26,8 +41,15 @@ class PastSessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final b = booking;
-    final matches = kAttendanceOptions.where((o) => o.key == b.attendanceStatus);
+    final matches = kAttendanceOptions.where(
+      (o) => o.key == b.attendanceStatus,
+    );
     final opt = matches.isNotEmpty ? matches.first : null;
+    final warning =
+        b.attendanceStatus == "late-cancel" || b.attendanceStatus == "no-show";
+    final mark = warning
+        ? AppColors.statusYellow
+        : (opt == null ? AppColors.mute : AppColors.txt);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
@@ -40,10 +62,16 @@ class PastSessionCard extends StatelessWidget {
                 children: [
                   Text(
                     typeDisciplineLine(b.sessionType, b.discipline),
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
                   ),
                   const SizedBox(height: 3),
-                  Text(trainer?.displayTitle ?? "Removed", style: TextStyle(fontSize: 12, color: AppColors.mute)),
+                  Text(
+                    trainer?.displayTitle ?? "Removed",
+                    style: TextStyle(fontSize: 12, color: AppColors.mute),
+                  ),
                   const SizedBox(height: 3),
                   Text(
                     "${dayLabel(b.date)} · ${fmtSlot(b.slot)}",
@@ -54,14 +82,23 @@ class PastSessionCard extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                border: Border.all(color: opt?.color ?? AppColors.line),
-                borderRadius: BorderRadius.circular(6),
+                color: AppColors.bg,
+                border: Border.all(
+                  color: warning
+                      ? AppColors.statusYellow.withValues(alpha: 0.7)
+                      : AppColors.line,
+                ),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
                 opt?.label ?? "Unmarked",
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: opt?.color ?? AppColors.mute),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: mark,
+                ),
               ),
             ),
           ],

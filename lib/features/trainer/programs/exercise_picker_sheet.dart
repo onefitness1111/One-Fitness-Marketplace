@@ -57,7 +57,8 @@ class _ExercisePickerBody extends ConsumerStatefulWidget {
   final String? note;
 
   @override
-  ConsumerState<_ExercisePickerBody> createState() => _ExercisePickerBodyState();
+  ConsumerState<_ExercisePickerBody> createState() =>
+      _ExercisePickerBodyState();
 }
 
 class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
@@ -88,9 +89,13 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
 
   bool _excluded(ExerciseDef exercise) {
     final skipId = widget.excludeId;
-    if (skipId != null && skipId.isNotEmpty && exercise.id == skipId) return true;
+    if (skipId != null && skipId.isNotEmpty && exercise.id == skipId)
+      return true;
     final skipName = widget.excludeName?.trim().toLowerCase();
-    if (skipName != null && skipName.isNotEmpty && exercise.name.trim().toLowerCase() == skipName) return true;
+    if (skipName != null &&
+        skipName.isNotEmpty &&
+        exercise.name.trim().toLowerCase() == skipName)
+      return true;
     return false;
   }
 
@@ -98,7 +103,10 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
     final note = widget.note?.trim();
     if (note == null || note.isEmpty) return const [];
     return [
-      Text(note, style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.4)),
+      Text(
+        note,
+        style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.4),
+      ),
       const SizedBox(height: 10),
     ];
   }
@@ -147,14 +155,28 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BackBar(onBack: () => setState(() => _custom = false), title: "Custom Exercise"),
+              BackBar(
+                onBack: () => setState(() => _custom = false),
+                title: "Custom Exercise",
+              ),
               const SizedBox(height: 12),
               FieldLabeled(
                 label: "Name",
-                child: AppField(kind: FieldKind.name, controller: _customName, onChanged: (_) => setState(() {})),
+                child: AppField(
+                  kind: FieldKind.name,
+                  controller: _customName,
+                  onChanged: (_) => setState(() {}),
+                ),
               ),
               const SizedBox(height: 10),
-              Text("MUSCLE GROUP", style: TextStyle(fontSize: 10, color: AppColors.mute, letterSpacing: 1)),
+              Text(
+                "MUSCLE GROUP",
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.mute,
+                  letterSpacing: 1,
+                ),
+              ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
@@ -164,13 +186,31 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
                   return TapHighlight(
                     onTap: () => setState(() => _customGroup = g),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.gold : AppColors.bg,
-                        border: Border.all(color: selected ? AppColors.gold : AppColors.line),
-                        borderRadius: BorderRadius.circular(7),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 7,
                       ),
-                      child: Text(g, style: TextStyle(fontSize: 11, color: selected ? AppColors.onGold : AppColors.txt)),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppColors.selectedOverlay
+                            : AppColors.bg,
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.statusYellow
+                              : AppColors.line,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        g,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: selected ? AppColors.txt : AppColors.mute,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
                     ),
                   );
                 }).toList(),
@@ -180,12 +220,14 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
                 full: true,
                 onPressed: _customName.text.trim().isEmpty
                     ? null
-                    : () => Navigator.of(context).pop(ExerciseDef(
+                    : () => Navigator.of(context).pop(
+                        ExerciseDef(
                           id: "custom-${DateTime.now().microsecondsSinceEpoch}",
                           name: _customName.text.trim(),
                           movementPattern: "Isolation",
                           primaryMuscle: _customGroup,
-                        )),
+                        ),
+                      ),
                 child: const Text("Add"),
               ),
             ],
@@ -200,7 +242,8 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
       final drills = boxingDrillLibrary(catalog).where((e) {
         if (_excluded(e)) return false;
         if (q.isEmpty) return true;
-        return e.name.toLowerCase().contains(q) || (e.description ?? "").toLowerCase().contains(q);
+        return e.name.toLowerCase().contains(q) ||
+            (e.description ?? "").toLowerCase().contains(q);
       }).toList();
       return Padding(
         padding: _pickerPadding(context),
@@ -220,32 +263,60 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
                 const Expanded(child: SectionLabel("Boxing drills")),
                 TextButton(
                   onPressed: () => setState(() => _creatingDrill = true),
-                  child: Text("Create boxing drill", style: TextStyle(color: AppColors.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+                  child: Text(
+                    "Create boxing drill",
+                    style: TextStyle(
+                      color: AppColors.statusYellow,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ],
             ),
             ..._note(),
-            AppField(kind: FieldKind.search, controller: _search, placeholder: "Search drills…", onChanged: (_) => setState(() {})),
+            AppField(
+              kind: FieldKind.search,
+              controller: _search,
+              placeholder: "Search drills…",
+              onChanged: (_) => setState(() {}),
+            ),
             const SizedBox(height: 8),
             Expanded(
               child: ListView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.zero,
                 children: drills
-                    .map((e) => AppCard(
-                          onTap: () => Navigator.of(context).pop(e),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                              if ((e.description ?? "").isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 3),
-                                  child: Text(e.description!, style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.3)),
+                    .map(
+                      (e) => AppCard(
+                        onTap: () => Navigator.of(context).pop(e),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            if ((e.description ?? "").isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  e.description!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.mute,
+                                    height: 1.3,
+                                  ),
                                 ),
-                            ],
-                          ),
-                        ))
+                              ),
+                          ],
+                        ),
+                      ),
+                    )
                     .toList(),
               ),
             ),
@@ -256,9 +327,13 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
 
     final visible = catalog.where((e) {
       if (e.isBoxingDrill || _excluded(e)) return false;
-      if (_muscleFilter != null && e.primaryMuscle != _muscleFilter) return false;
+      if (_muscleFilter != null && e.primaryMuscle != _muscleFilter)
+        return false;
       if (q.isEmpty) return true;
-      return e.name.toLowerCase().contains(q) || e.movementPattern.toLowerCase().contains(q) || e.primaryMuscle.toLowerCase().contains(q) || e.equipment.any((eq) => eq.toLowerCase().contains(q));
+      return e.name.toLowerCase().contains(q) ||
+          e.movementPattern.toLowerCase().contains(q) ||
+          e.primaryMuscle.toLowerCase().contains(q) ||
+          e.equipment.any((eq) => eq.toLowerCase().contains(q));
     }).toList();
 
     return Padding(
@@ -281,11 +356,26 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const SectionLabel("Pick an Exercise"),
-              TextButton(onPressed: () => setState(() => _custom = true), child: Text("Custom", style: TextStyle(color: AppColors.gold, fontSize: 12))),
+              TextButton(
+                onPressed: () => setState(() => _custom = true),
+                child: Text(
+                  "Custom",
+                  style: TextStyle(
+                    color: AppColors.statusYellow,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ],
           ),
           ..._note(),
-          AppField(kind: FieldKind.search, controller: _search, placeholder: "Search…", onChanged: (_) => setState(() {})),
+          AppField(
+            kind: FieldKind.search,
+            controller: _search,
+            placeholder: "Search…",
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 8),
           SizedBox(
             height: 32,
@@ -294,35 +384,63 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.zero,
               children: [
-                _MuscleChip(label: "All", selected: _muscleFilter == null, onTap: () => setState(() => _muscleFilter = null)),
-                ...kMuscleGroups.map((g) => _MuscleChip(label: g, selected: _muscleFilter == g, onTap: () => setState(() => _muscleFilter = g))),
+                _MuscleChip(
+                  label: "All",
+                  selected: _muscleFilter == null,
+                  onTap: () => setState(() => _muscleFilter = null),
+                ),
+                ...kMuscleGroups.map(
+                  (g) => _MuscleChip(
+                    label: g,
+                    selected: _muscleFilter == g,
+                    onTap: () => setState(() => _muscleFilter = g),
+                  ),
+                ),
               ],
             ),
           ),
           const SizedBox(height: 8),
           Expanded(
             child: visible.isEmpty
-                ? const HintBox(text: "No exercises match — try Custom to add one.")
+                ? const HintBox(
+                    text: "No exercises match — try Custom to add one.",
+                  )
                 : ListView(
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.zero,
                     children: visible
-                        .map((e) => AppCard(
-                              onTap: () => Navigator.of(context).pop(e),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                                        Text(e.primaryMuscle, style: TextStyle(fontSize: 11, color: AppColors.mute)),
-                                      ],
-                                    ),
+                        .map(
+                          (e) => AppCard(
+                            onTap: () => Navigator.of(context).pop(e),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        e.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        e.primaryMuscle,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.mute,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ))
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
                         .toList(),
                   ),
           ),
@@ -334,11 +452,17 @@ class _ExercisePickerBodyState extends ConsumerState<_ExercisePickerBody> {
 
 EdgeInsets _pickerPadding(BuildContext context) {
   final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-  return keyboardOpen ? const EdgeInsets.fromLTRB(14, 4, 14, 8) : const EdgeInsets.all(18);
+  return keyboardOpen
+      ? const EdgeInsets.fromLTRB(14, 4, 14, 8)
+      : const EdgeInsets.all(18);
 }
 
 class _MuscleChip extends StatelessWidget {
-  const _MuscleChip({required this.label, required this.selected, required this.onTap});
+  const _MuscleChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -349,15 +473,24 @@ class _MuscleChip extends StatelessWidget {
       padding: const EdgeInsets.only(right: 6),
       child: TapHighlight(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? AppColors.gold : AppColors.card,
-            border: Border.all(color: selected ? AppColors.gold : AppColors.line),
-            borderRadius: BorderRadius.circular(16),
+            color: selected ? AppColors.selectedOverlay : AppColors.bg,
+            border: Border.all(
+              color: selected ? AppColors.statusYellow : AppColors.line,
+            ),
+            borderRadius: BorderRadius.circular(12),
           ),
-          child: Text(label, style: TextStyle(fontSize: 11, color: selected ? AppColors.onGold : AppColors.mute)),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: selected ? AppColors.txt : AppColors.mute,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
         ),
       ),
     );

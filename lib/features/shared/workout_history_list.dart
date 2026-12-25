@@ -1,3 +1,5 @@
+import "../../core/motion/smooth_collapse.dart";
+import "../../core/motion/stagger_in.dart";
 import "../../core/widgets/tap_highlight.dart";
 import "package:flutter/material.dart";
 import "../../core/theme/app_colors.dart";
@@ -32,14 +34,17 @@ class WorkoutHistoryList extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        for (final card in cards)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _HistoryCard(
-              card: card,
-              comment: commentBuilder?.call(card),
-              banner: bannerBuilder?.call(card),
-              share: shareBuilder?.call(card),
+        for (var i = 0; i < cards.length; i++)
+          StaggerIn(
+            index: i,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _HistoryCard(
+                card: cards[i],
+                comment: commentBuilder?.call(cards[i]),
+                banner: bannerBuilder?.call(cards[i]),
+                share: shareBuilder?.call(cards[i]),
+              ),
             ),
           ),
       ],
@@ -48,7 +53,12 @@ class WorkoutHistoryList extends StatelessWidget {
 }
 
 class _HistoryCard extends StatefulWidget {
-  const _HistoryCard({required this.card, this.comment, this.banner, this.share});
+  const _HistoryCard({
+    required this.card,
+    this.comment,
+    this.banner,
+    this.share,
+  });
   final WorkoutHistoryCard card;
   final Widget? comment;
   final Widget? banner;
@@ -94,17 +104,29 @@ class _HistoryCardState extends State<_HistoryCard> {
                           card.dayTitle.isEmpty ? "Workout" : card.dayTitle,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.txt),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.txt,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.mute),
+                      Icon(
+                        _open ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                        color: AppColors.mute,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Text(
                     "${niceDate(card.date)} · Logged by ${card.who}",
-                    style: TextStyle(fontSize: 12, color: AppColors.mute, height: 1.3),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mute,
+                      height: 1.3,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -115,7 +137,11 @@ class _HistoryCardState extends State<_HistoryCard> {
                         card.roundsLogged == null
                             ? "${card.exerciseCount} exercise${card.exerciseCount == 1 ? "" : "s"}, ${card.setCount} set${card.setCount == 1 ? "" : "s"}"
                             : "${card.exerciseCount} drill${card.exerciseCount == 1 ? "" : "s"}, ${card.roundsLogged} round${card.roundsLogged == 1 ? "" : "s"}",
-                        style: TextStyle(fontSize: 12, color: AppColors.txt, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.txt,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       if (card.roundsLogged == null)
                         Text(
@@ -128,7 +154,9 @@ class _HistoryCardState extends State<_HistoryCard> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: mark == "Up" || mark == "PR" ? AppColors.statusGreen : AppColors.txt,
+                            color: mark == "Up" || mark == "PR"
+                                ? AppColors.statusYellow
+                                : AppColors.txt,
                           ),
                         ),
                     ],
@@ -143,47 +171,62 @@ class _HistoryCardState extends State<_HistoryCard> {
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: widget.share!,
             ),
-          if (_open) ...[
-            Divider(height: 1, color: AppColors.line),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final ex in card.exercises) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8, bottom: 4),
-                      child: Text(
-                        ex.roundsPlanned == null
-                            ? ex.name
-                            : "${ex.name} — ${ex.roundsCompleted ?? 0} of ${ex.roundsPlanned} rounds",
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.txt),
-                      ),
-                    ),
-                    if (ex.roundsPlanned == null)
-                    for (final s in ex.sets)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Text(
-                          "Set ${s.setNum}  ${_fmt(s.weight)} lb × ${s.reps}"
-                          "${_change("weight", s.weightMark, s.prevWeight, s.weight)}"
-                          "${_change("reps", s.repsMark, s.prevReps?.toDouble(), s.reps.toDouble())}",
-                          style: TextStyle(fontSize: 13, color: AppColors.txt, height: 1.35),
+          SmoothCollapse(
+            visible: _open,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Divider(height: 1, color: AppColors.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final ex in card.exercises) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 4),
+                          child: Text(
+                            ex.roundsPlanned == null
+                                ? ex.name
+                                : "${ex.name} — ${ex.roundsCompleted ?? 0} of ${ex.roundsPlanned} rounds",
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.txt,
+                            ),
+                          ),
                         ),
-                      ),
-                  ],
-                  if (widget.comment != null) widget.comment!,
-                ],
-              ),
+                        if (ex.roundsPlanned == null)
+                          for (final s in ex.sets)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Text(
+                                "Set ${s.setNum}  ${_fmt(s.weight)} lb × ${s.reps}"
+                                "${_change("weight", s.weightMark, s.prevWeight, s.weight)}"
+                                "${_change("reps", s.repsMark, s.prevReps?.toDouble(), s.reps.toDouble())}",
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.txt,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                      ],
+                      if (widget.comment != null) widget.comment!,
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );
   }
 }
 
-String _fmt(double n) => n % 1 == 0 ? n.toInt().toString() : n.toStringAsFixed(1);
+String _fmt(double n) =>
+    n % 1 == 0 ? n.toInt().toString() : n.toStringAsFixed(1);
 
 String _change(String label, String mark, double? prev, double current) {
   if (mark.isEmpty || prev == null) return "";

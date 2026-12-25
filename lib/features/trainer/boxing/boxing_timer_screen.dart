@@ -15,7 +15,10 @@ import "round_clock_face.dart";
 /// What the coach finished. The caller writes the workout log.
 /// This screen does not mark attendance or charge a fee.
 class BoxingTimerResult {
-  const BoxingTimerResult({required this.roundsCompleted, required this.endedEarly});
+  const BoxingTimerResult({
+    required this.roundsCompleted,
+    required this.endedEarly,
+  });
 
   final Map<String, int> roundsCompleted;
   final bool endedEarly;
@@ -46,7 +49,10 @@ class BoxingTimerScreen extends StatefulWidget {
 }
 
 class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
-  late final BoxingTimerRun _run = BoxingTimerRun(day: widget.day, timeUpHoldMs: widget.timeUpHoldMs);
+  late final BoxingTimerRun _run = BoxingTimerRun(
+    day: widget.day,
+    timeUpHoldMs: widget.timeUpHoldMs,
+  );
   Timer? _clock;
   bool _closed = false;
   Color _countBg = countdownBackdrop;
@@ -60,7 +66,10 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
     unawaited(ScreenAwake.hold());
     final opening = _run.start();
     unawaited(BoxingSounds.instance.playAll(opening));
-    _clock = Timer.periodic(const Duration(milliseconds: 100), (_) => _onTick());
+    _clock = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => _onTick(),
+    );
   }
 
   void _onTick() {
@@ -82,10 +91,9 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
     _run.end();
     unawaited(ScreenAwake.release());
     if (!mounted) return;
-    Navigator.of(context).pop(BoxingTimerResult(
-      roundsCompleted: completed,
-      endedEarly: endedEarly,
-    ));
+    Navigator.of(context).pop(
+      BoxingTimerResult(roundsCompleted: completed, endedEarly: endedEarly),
+    );
   }
 
   void _skip() {
@@ -116,7 +124,9 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
         if (!didPop && !_frozen) _finish(endedEarly: true);
       },
       child: Scaffold(
-        backgroundColor: counting ? _countBg : (frame.cue.screenRed ? intervalBarRed : const Color(0xFF000000)),
+        backgroundColor: counting
+            ? _countBg
+            : (frame.cue.screenRed ? intervalBarRed : const Color(0xFF000000)),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -128,7 +138,11 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                     child: Text(
                       first,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 Expanded(
@@ -151,7 +165,12 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                               textAlign: TextAlign.center,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontSize: 22, height: 1.15, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                height: 1.15,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                             Expanded(
                               child: CountdownPop(
@@ -181,7 +200,11 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                     padding: EdgeInsets.only(bottom: 8),
                     child: Text(
                       "PAUSED",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 2),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                      ),
                     ),
                   ),
                 _PauseButton(
@@ -194,13 +217,27 @@ class _BoxingTimerScreenState extends State<BoxingTimerScreen> {
                     Expanded(
                       child: TextButton(
                         onPressed: _frozen ? null : _skip,
-                        child: Text("Skip round", style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w700)),
+                        child: Text(
+                          "Skip round",
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
                     Expanded(
                       child: TextButton(
-                        onPressed: _frozen ? null : () => _finish(endedEarly: true),
-                        child: Text("End session", style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800)),
+                        onPressed: _frozen
+                            ? null
+                            : () => _finish(endedEarly: true),
+                        child: Text(
+                          "End session",
+                          style: TextStyle(
+                            color: AppColors.statusYellow,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -226,18 +263,29 @@ class _PauseButton extends StatelessWidget {
       width: double.infinity,
       child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(label == "Pause" ? LucideIcons.pause : LucideIcons.play, size: 16, color: Colors.black),
+                Icon(
+                  label == "Pause" ? LucideIcons.pause : LucideIcons.play,
+                  size: 16,
+                  color: Colors.black,
+                ),
                 const SizedBox(width: 8),
-                Text(label, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
               ],
             ),
           ),

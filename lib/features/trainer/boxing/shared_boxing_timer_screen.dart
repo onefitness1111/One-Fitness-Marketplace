@@ -16,7 +16,10 @@ import "round_clock_face.dart";
 
 /// What the shared clock finished. The caller writes each client's history.
 class SharedBoxingTimerResult {
-  const SharedBoxingTimerResult({required this.finishedRounds, required this.endedEarly});
+  const SharedBoxingTimerResult({
+    required this.finishedRounds,
+    required this.endedEarly,
+  });
 
   final int finishedRounds;
   final bool endedEarly;
@@ -45,7 +48,8 @@ class SharedBoxingTimerScreen extends StatefulWidget {
   final int timeUpHoldMs;
 
   @override
-  State<SharedBoxingTimerScreen> createState() => _SharedBoxingTimerScreenState();
+  State<SharedBoxingTimerScreen> createState() =>
+      _SharedBoxingTimerScreenState();
 }
 
 class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
@@ -68,7 +72,10 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
     unawaited(ScreenAwake.hold());
     final opening = _run.start();
     unawaited(BoxingSounds.instance.playAll(opening));
-    _clock = Timer.periodic(const Duration(milliseconds: 100), (_) => _onTick());
+    _clock = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => _onTick(),
+    );
   }
 
   void _onTick() {
@@ -90,10 +97,9 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
     _run.end();
     unawaited(ScreenAwake.release());
     if (!mounted) return;
-    Navigator.of(context).pop(SharedBoxingTimerResult(
-      finishedRounds: finished,
-      endedEarly: endedEarly,
-    ));
+    Navigator.of(context).pop(
+      SharedBoxingTimerResult(finishedRounds: finished, endedEarly: endedEarly),
+    );
   }
 
   void _skip() {
@@ -129,7 +135,10 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
       final next = _round;
       return "Next: Round $next of $total";
     }
-    if (frame.face == BoxingFace.red && frame.giant == null && frame.nextLine == null && _run.phase != BoxingPhase.work) {
+    if (frame.face == BoxingFace.red &&
+        frame.giant == null &&
+        frame.nextLine == null &&
+        _run.phase != BoxingPhase.work) {
       return "Round ${_run.stepIndex + 1} of $total";
     }
     final current = _frozen ? _round : _run.stepIndex + 1;
@@ -138,10 +147,12 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 700 && widget.plans.length > 1;
-      return _buildTimer(context, wide);
-    });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 700 && widget.plans.length > 1;
+        return _buildTimer(context, wide);
+      },
+    );
   }
 
   Widget _buildTimer(BuildContext context, bool wide) {
@@ -152,7 +163,9 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
         if (!didPop && !_frozen) _finish(endedEarly: true);
       },
       child: Scaffold(
-        backgroundColor: frame.giant != null ? _countBg : (frame.cue.screenRed ? intervalBarRed : const Color(0xFF000000)),
+        backgroundColor: frame.giant != null
+            ? _countBg
+            : (frame.cue.screenRed ? intervalBarRed : const Color(0xFF000000)),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -197,18 +210,33 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                     compact: true,
                     resting: frame.resting,
                     roundLabel: frame.roundLabel ?? _headline(frame),
-                    phaseWord: _sharedPhaseWord(widget, frame, wide: wide, page: _page, round: _round),
+                    phaseWord: _sharedPhaseWord(
+                      widget,
+                      frame,
+                      wide: wide,
+                      page: _page,
+                      round: _round,
+                    ),
                     clock: frame.clock,
                     cue: frame.cue,
                     progress: frame.intervalProgress,
-                    upNext: _sharedUpNext(frame, widget, page: _page, round: _round),
+                    upNext: _sharedUpNext(
+                      frame,
+                      widget,
+                      page: _page,
+                      round: _round,
+                    ),
                   ),
                 if (frame.paused)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 6),
                     child: Text(
                       "PAUSED",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 2),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                      ),
                     ),
                   ),
                 if (!wide) ...[
@@ -218,7 +246,12 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                     index: _page,
                     onSelect: (index) {
                       setState(() => _page = index);
-                      if (_pages.hasClients) _pages.animateToPage(index, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+                      if (_pages.hasClients)
+                        _pages.animateToPage(
+                          index,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                        );
                     },
                   ),
                   const SizedBox(height: 8),
@@ -230,15 +263,22 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                           children: [
                             for (var i = 0; i < widget.plans.length; i++) ...[
                               if (i > 0) const SizedBox(width: 10),
-                              Expanded(child: _ClientTile(plan: widget.plans[i], round: _round)),
+                              Expanded(
+                                child: _ClientTile(
+                                  plan: widget.plans[i],
+                                  round: _round,
+                                ),
+                              ),
                             ],
                           ],
                         )
                       : PageView(
                           controller: _pages,
-                          onPageChanged: (index) => setState(() => _page = index),
+                          onPageChanged: (index) =>
+                              setState(() => _page = index),
                           children: [
-                            for (final plan in widget.plans) _ClientTile(plan: plan, round: _round),
+                            for (final plan in widget.plans)
+                              _ClientTile(plan: plan, round: _round),
                           ],
                         ),
                 ),
@@ -252,13 +292,29 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
                     Expanded(
                       child: TextButton(
                         onPressed: _frozen ? null : _skip,
-                        child: Text("Skip round", style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w700, fontSize: 13)),
+                        child: Text(
+                          "Skip round",
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     ),
                     Expanded(
                       child: TextButton(
-                        onPressed: _frozen ? null : () => _finish(endedEarly: true),
-                        child: Text("End session", style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800, fontSize: 13)),
+                        onPressed: _frozen
+                            ? null
+                            : () => _finish(endedEarly: true),
+                        child: Text(
+                          "End session",
+                          style: TextStyle(
+                            color: AppColors.statusYellow,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -272,7 +328,12 @@ class _SharedBoxingTimerScreenState extends State<SharedBoxingTimerScreen> {
   }
 }
 
-String _sharedUpNext(BoxingTimerFrame frame, SharedBoxingTimerScreen screen, {required int page, required int round}) {
+String _sharedUpNext(
+  BoxingTimerFrame frame,
+  SharedBoxingTimerScreen screen, {
+  required int page,
+  required int round,
+}) {
   if (!frame.resting) return frame.upNext;
   if (screen.plans.isEmpty) return frame.upNext;
   final safePage = page.clamp(0, screen.plans.length - 1);
@@ -281,10 +342,20 @@ String _sharedUpNext(BoxingTimerFrame frame, SharedBoxingTimerScreen screen, {re
   return restUpNext(round: round, drillName: drill.name);
 }
 
-String _sharedPhaseWord(SharedBoxingTimerScreen screen, BoxingTimerFrame frame, {required bool wide, required int page, required int round}) {
+String _sharedPhaseWord(
+  SharedBoxingTimerScreen screen,
+  BoxingTimerFrame frame, {
+  required bool wide,
+  required int page,
+  required int round,
+}) {
   final resting = frame.nextLine != null || frame.face == BoxingFace.breakDim;
-  final safePage = screen.plans.isEmpty ? 0 : page.clamp(0, screen.plans.length - 1);
-  final drill = wide || screen.plans.isEmpty ? null : screen.plans[safePage].drillForRound(round)?.name;
+  final safePage = screen.plans.isEmpty
+      ? 0
+      : page.clamp(0, screen.plans.length - 1);
+  final drill = wide || screen.plans.isEmpty
+      ? null
+      : screen.plans[safePage].drillForRound(round)?.name;
   return timerPhaseWord(
     resting: resting,
     preferredName: screen.program.blockDrillName(round),
@@ -300,7 +371,11 @@ String _phaseLabel(BoxingTimerFrame frame) {
 }
 
 class _ClientChips extends StatelessWidget {
-  const _ClientChips({required this.plans, required this.index, required this.onSelect});
+  const _ClientChips({
+    required this.plans,
+    required this.index,
+    required this.onSelect,
+  });
 
   final List<ClientBoxingPlan> plans;
   final int index;
@@ -373,19 +448,30 @@ class _ClientTile extends StatelessWidget {
                   plan.firstName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
               if (done)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
                     "Done",
-                    style: TextStyle(color: Color(0xFF111111), fontWeight: FontWeight.w900, fontSize: 12),
+                    style: TextStyle(
+                      color: Color(0xFF111111),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
             ],
@@ -415,7 +501,11 @@ class _ClientTile extends StatelessWidget {
 }
 
 class _DrillRow extends StatelessWidget {
-  const _DrillRow({required this.index, required this.drill, required this.active});
+  const _DrillRow({
+    required this.index,
+    required this.drill,
+    required this.active,
+  });
 
   final int index;
   final ClientDrillPlan drill;
@@ -431,21 +521,31 @@ class _DrillRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: active ? Colors.white : const Color(0xFF1C1C1C),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: active ? Colors.white : const Color(0xFF3A3A3A)),
+        border: Border.all(
+          color: active ? Colors.white : const Color(0xFF3A3A3A),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             "Drill ${index + 1} · ${drill.plannedRounds} ${drill.plannedRounds == 1 ? "round" : "rounds"}",
-            style: TextStyle(color: mute, fontWeight: FontWeight.w800, fontSize: 12),
+            style: TextStyle(
+              color: mute,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             drill.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 16),
+            style: TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+            ),
           ),
         ],
       ),
@@ -465,18 +565,29 @@ class _SharedPause extends StatelessWidget {
       width: double.infinity,
       child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(label == "Pause" ? LucideIcons.pause : LucideIcons.play, size: 16, color: Colors.black),
+                Icon(
+                  label == "Pause" ? LucideIcons.pause : LucideIcons.play,
+                  size: 16,
+                  color: Colors.black,
+                ),
                 const SizedBox(width: 8),
-                Text(label, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
               ],
             ),
           ),

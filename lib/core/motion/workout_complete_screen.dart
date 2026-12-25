@@ -40,8 +40,12 @@ class WorkoutCompleteScreen extends StatefulWidget {
   State<WorkoutCompleteScreen> createState() => _WorkoutCompleteScreenState();
 }
 
-class _WorkoutCompleteScreenState extends State<WorkoutCompleteScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+class _WorkoutCompleteScreenState extends State<WorkoutCompleteScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: motionAthletic,
+  );
 
   @override
   void initState() {
@@ -67,47 +71,119 @@ class _WorkoutCompleteScreenState extends State<WorkoutCompleteScreen> with Sing
 
   @override
   Widget build(BuildContext context) {
-    final t = reduceMotionOf(context) ? 1.0 : _c.value;
-    final s = widget.stats;
+    final gold = AppColors.statusYellow;
     return Material(
-      color: Colors.black,
+      color: AppColors.bg,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Spacer(),
-              Text("Workout complete", style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 22),
-              _Stat("Volume", (s.volume * t).round().toString()),
-              _Stat("Sets", (s.sets * t).round().toString()),
-              _Stat("PRs", (s.prs * t).round().toString()),
-              _Stat("Exercises", (s.exercises * t).round().toString()),
-              const SizedBox(height: 18),
-              Row(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) {
+              final raw = reduceMotionOf(context) ? 1.0 : _c.value;
+              final t = motionLuxuryCurve.transform(raw);
+              final s = widget.stats;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 54,
-                    height: 54,
-                    child: CircularProgressIndicator(
-                      value: (s.streak <= 0 ? 0 : (s.streak / 7).clamp(0.0, 1.0)) * t,
-                      strokeWidth: 4,
-                      color: Colors.white,
-                      backgroundColor: AppColors.line,
+                  const Spacer(),
+                  CrispEntrance(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "WORKOUT COMPLETE",
+                          style: TextStyle(
+                            color: gold,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          "Workout complete",
+                          style: TextStyle(
+                            color: AppColors.txt,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Text("${s.streak} day streak", style: TextStyle(color: AppColors.txt, fontSize: 16, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 22),
+                  CrispEntrance(
+                    index: 1,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        border: Border.all(color: AppColors.line),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        children: [
+                          _Stat("Volume", (s.volume * t).round().toString()),
+                          _Stat("Sets", (s.sets * t).round().toString()),
+                          _Stat(
+                            "PRs",
+                            (s.prs * t).round().toString(),
+                            accent: s.prs > 0 ? gold : null,
+                          ),
+                          _Stat(
+                            "Exercises",
+                            (s.exercises * t).round().toString(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  CrispEntrance(
+                    index: 2,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 54,
+                          height: 54,
+                          child: CircularProgressIndicator(
+                            value:
+                                (s.streak <= 0
+                                    ? 0
+                                    : (s.streak / 7).clamp(0.0, 1.0)) *
+                                t,
+                            strokeWidth: 3,
+                            color: gold,
+                            backgroundColor: AppColors.line,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          "${s.streak} day streak",
+                          style: TextStyle(
+                            color: AppColors.txt,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  if (widget.share != null) ...[
+                    widget.share!,
+                    const SizedBox(height: 10),
+                  ],
+                  BtnGold(
+                    full: true,
+                    onPressed: widget.onDone,
+                    child: const Text("Done"),
+                  ),
                 ],
-              ),
-              const Spacer(),
-              if (widget.share != null) ...[
-                widget.share!,
-                const SizedBox(height: 10),
-              ],
-              BtnGold(full: true, onPressed: widget.onDone, child: const Text("Done")),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -116,9 +192,10 @@ class _WorkoutCompleteScreenState extends State<WorkoutCompleteScreen> with Sing
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
+  const _Stat(this.label, this.value, {this.accent});
   final String label;
   final String value;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -126,8 +203,20 @@ class _Stat extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TextStyle(color: AppColors.mute, fontSize: 14))),
-          Text(value, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: AppColors.mute, fontSize: 14),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              color: accent ?? AppColors.txt,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ],
       ),
     );
