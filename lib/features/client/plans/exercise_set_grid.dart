@@ -359,7 +359,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     _loadKind = _kindFor(exercise);
     final numSets = exercise.sets > 0 ? exercise.sets : 3;
     final sets = List.generate(numSets, (i) => i + 1);
-    final unit = _prefs.unitLabel;
+    // Displayed saved weights stay canonical pounds for everyone, so the
+    // row label stays (lbs) even when the input unit is kg.
+    const unit = "lbs";
 
     return SlideToConfirmTile(
       right: SlideConfirmAction(
@@ -425,7 +427,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           );
           if (bump == null) return const SizedBox.shrink();
           final shown = displayLoggedWeight(totalLbs: bump, prefs: _prefs, kind: _loadKind);
-          final unitWord = _prefs.unit == WeightUnit.kg ? "kg" : "lb";
+          const unitWord = "lb";
           return Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -643,10 +645,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     final raw = filledText(exercise.weight);
     if (raw == null) return null;
     final pounds = parseTargetWeight(raw);
-    if (pounds == null) return "@ $raw ${_prefs.unit == WeightUnit.kg ? "kg" : "lbs"}";
+    if (pounds == null) return "@ $raw lbs";
     final shown = _displayWeight(pounds);
-    final unit = _prefs.unit == WeightUnit.kg ? "kg" : "lbs";
-    return "@ $shown $unit";
+    return "@ $shown lbs";
   }
 
   Future<void> _editCue(String current) async {

@@ -1158,7 +1158,7 @@ class SupabaseService {
         slot: _asInt(map["slot_min"]) ?? 0,
         sessionType: map["session_type"]?.toString() ?? "",
         discipline: map["discipline"]?.toString() ?? "",
-        seats: _asInt(map["seats"]) ?? 0,
+        seats: _asInt(map["seats"]) ?? _asInt(map["booked_count"]) ?? 0,
         waiting: _asInt(map["waiting"]) ?? 0,
       ));
     }

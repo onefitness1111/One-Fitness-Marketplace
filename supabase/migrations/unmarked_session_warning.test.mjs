@@ -73,8 +73,8 @@ test("the function delivers the database words by app notification, once, and do
   assert.match(fn, /isCronRequest\(admin, req\)/);
   assert.match(fn, /rpc\("unmarked_session_warning_due"/);
   assert.match(fn, /rpc\("unmarked_session_warning_claim"/);
-  assert.match(fn, /notifyProfile\(admin, clientId, title, clientBody, false\)/);
-  assert.match(fn, /notifyProfile\(admin, trainerId, title, coachBody, false\)/);
+  assert.match(fn, /notifyProfile\(admin, clientId, title, clientBody, false,/);
+  assert.match(fn, /notifyProfile\(admin, trainerId, title, coachBody, false,/);
   assert.equal(/sendSms|sendAutoSms|smsClientIfOptedIn|stripe|claim_session_fee|auto_noshow_mark|primary_trainer_id/.test(fn), false);
   assert.match(config, /\[functions\.unmarked-session-warning\]\s+verify_jwt = false/);
 });

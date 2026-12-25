@@ -163,8 +163,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text("Wt (kg)"), findsOneWidget);
-    expect(find.text("Last Wt (kg)"), findsOneWidget);
+    expect(find.text("Wt (lbs)"), findsOneWidget);
+    expect(find.text("Last Wt (lbs)"), findsOneWidget);
+    expect(find.text("Wt (kg)"), findsNothing);
+    expect(find.text("Last Wt (kg)"), findsNothing);
 
     await tester.enterText(find.byType(TextField).last, "16");
     await tester.pump();
