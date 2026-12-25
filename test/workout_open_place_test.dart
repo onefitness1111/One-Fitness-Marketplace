@@ -93,6 +93,11 @@ void main() {
 
     await tester.tap(find.text("Full list"));
     await _settle(tester);
+    // Full list is a compact overview. Shorten the surface so the day still
+    // has somewhere to scroll before leaving, then confirm a fresh open
+    // starts at the top.
+    tester.view.physicalSize = const Size(390 * 3, 420 * 3);
+    await tester.pump();
     final scroll = find.byKey(const ValueKey("workout-scroll-edit"));
     await tester.drag(scroll, const Offset(0, -280));
     await tester.pump();

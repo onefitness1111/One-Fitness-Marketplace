@@ -12,6 +12,7 @@ import "../trainer/boxing/shared_boxing_timer_screen.dart";
 import "workout_history_list.dart";
 import "../../core/live_log/live_log_store.dart";
 import "../../core/live_log/current_live_day.dart";
+import "../../core/motion/motion.dart";
 import "../../core/motion/pr_bus.dart";
 import "../../core/motion/pr_logic.dart";
 import "../../core/motion/stagger_in.dart";
@@ -40,6 +41,7 @@ import "../../data/models/workout_log.dart";
 import "../client/plans/exercise_set_grid.dart";
 import "../client/plans/weight_logging_settings.dart";
 import "live_log_widgets.dart";
+import "workout_full_list.dart";
 
 /// The session-logging state machine — active-programs list -> day list
 /// with "Start workout" -> active-day ExerciseSetGrids -> Save -> "Session
@@ -757,9 +759,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     } catch (_) {}
   }
 
-  void _chooseView(bool full) {
-    setState(() => _fullView = full);
-    _scrollPlaceToTop();
+  void _persistViewPref(bool full) {
     unawaited(() async {
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -768,31 +768,173 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     }());
   }
 
+  void _chooseView(bool full) {
+    if (_fullView == full) return;
+    setState(() => _fullView = full);
+    _scrollPlaceToTop();
+    _persistViewPref(full);
+  }
+
+  /// Full List is an overview. Tapping a row returns to Single View on
+  /// that exact exercise so the set grid is ready to log.
+  void _openExerciseFromFullList(int index) {
+    setState(() {
+      _focusIndex = index;
+      _fullView = false;
+    });
+    _writePlace();
+    _scrollPlaceToTop();
+    _persistViewPref(false);
+  }
+
   /// One at a time / Full list, side by side. [compact] is the short form
   /// that shares the End workout row; each label scales down inside its
   /// own button when the phone is narrow.
   Widget _workoutViewToggle({required bool compact}) {
-    return Row(
+    return SegmentedToggle(
+      labels: const ["One at a time", "Full list"],
+      index: _fullView ? 1 : 0,
+      onChanged: (i) => _chooseView(i == 1),
+      fontSize: compact ? 11 : 12,
+      verticalPadding: compact ? 5 : 7,
+      trackColor: AppColors.card,
+      trackBorderColor: AppColors.line,
+      trackRadius: 10,
+      pillRadius: 8,
+      pillColor: AppColors.txt,
+      activeLabelColor: AppColors.bg,
+      inactiveLabelColor: AppColors.mute,
+    );
+  }
+
+  /// One exercise at a time: progress, set grid, notes, and Previous / Next.
+  Widget _singleExerciseView({
+    required ProgramDay activeDay,
+    required SavedProgram prog,
+    required ClientRecord client,
+  }) {
+    // Clamped rather than assumed in range: the day can change under this
+    // view (day chips, or a coach switching clients) and land on a shorter
+    // program.
+    final total = activeDay.exercises.length;
+    if (total == 0) return const SizedBox.shrink();
+    final index = _focusIndex.clamp(0, total - 1);
+    final ex = activeDay.exercises[index];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: _ViewToggleOption(
-            icon: LucideIcons.square,
-            label: "One at a time",
-            selected: !_fullView,
-            onTap: () => _chooseView(false),
-            compact: compact,
+        Text(
+          "EXERCISE ${index + 1} OF $total",
+          style: TextStyle(
+            fontSize: 10,
+            color: AppColors.mute,
+            letterSpacing: 1,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        SizedBox(width: compact ? 6 : 8),
-        Expanded(
-          child: _ViewToggleOption(
-            icon: LucideIcons.list,
-            label: "Full list",
-            selected: _fullView,
-            onTap: () => _chooseView(true),
-            compact: compact,
-          ),
+        const SizedBox(height: 6),
+        // A segmented bar rather than the count alone —
+        // "how much is left" is what gets asked
+        // mid-session, and this answers it at a glance.
+        Row(
+          children: List.generate(total, (i) {
+            return Expanded(
+              child: Container(
+                height: 3,
+                margin: EdgeInsets.only(right: i == total - 1 ? 0 : 3),
+                decoration: BoxDecoration(
+                  color: i <= index ? kWorkoutGoldHint : AppColors.line,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            );
+          }),
         ),
+        const SizedBox(height: 14),
+        ExerciseSetGrid(
+          key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
+          exercise: _shown(ex),
+          onSwap: (replacement) => _swapExercise(ex, replacement, activeDay, prog),
+          showSwipeHint: ex.id == activeDay.exercises.first.id,
+          rationalePending: _rationalePending.contains(ex.id),
+          client: client,
+          sessionData: _sessionData,
+          onSetChange: _onSetChange,
+          dayId: activeDay.id,
+          syncTick: _syncTick,
+          logStore: widget._store,
+          sessionId: widget.sessionId,
+          clientId: client.id,
+          coachLed: widget.loggedBy != "client",
+          showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
+          programId: prog.id,
+          savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
+          liveDays: _adopted?.programDays ?? client.programDays,
+          onSaveCue: (copy) => _persistCue(ex.id, copy),
+        ),
+        if (_live != null)
+          LiveNotesBox(
+            key: ValueKey("notes-${ex.id}-${_live.hashCode}"),
+            controller: _live!,
+            exercise: _shown(ex).name,
+          ),
+        if (widget.exerciseFooterBuilder != null)
+          widget.exerciseFooterBuilder!(prog, activeDay, _shown(ex)),
+        const SizedBox(height: 14),
+        // Previous is wider than half of a 320-wide phone.
+        // Scale the label down instead of overflowing the button.
+        Row(
+          children: [
+            Expanded(
+              child: BtnGhost(
+                onPressed: index == 0
+                    ? null
+                    : () {
+                        setState(() => _focusIndex = index - 1);
+                        _writePlace();
+                        _scrollPlaceToTop();
+                      },
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.chevronLeft, size: 15),
+                      SizedBox(width: 4),
+                      Text("Previous"),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: BtnGold(
+                onPressed: index >= total - 1
+                    ? null
+                    : () {
+                        setState(() => _focusIndex = index + 1);
+                        _writePlace();
+                        _scrollPlaceToTop();
+                      },
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text("Next"),
+                      SizedBox(width: 4),
+                      Icon(LucideIcons.chevronRight, size: 15),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
       ],
     );
   }
@@ -1541,9 +1683,10 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                         child: Text(
                           activeDay.title,
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
+                            color: AppColors.txt,
                           ),
                         ),
                       ),
@@ -1569,7 +1712,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                           TextButton.icon(
                             onPressed: _ending ? null : () { _endWorkout(); },
                             style: TextButton.styleFrom(
-                              foregroundColor: AppColors.danger,
+                              foregroundColor: kWorkoutGoldHint,
                               padding: const EdgeInsets.symmetric(horizontal: 4),
                               visualDensity: VisualDensity.compact,
                             ),
@@ -1673,175 +1816,57 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                         false,
                       ),
                     ),
-                  if (_fullView)
-                    ...activeDay.exercises.map(
-                      (ex) => Padding(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ExerciseSetGrid(
-                              key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
-                              exercise: _shown(ex),
-                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay, prog),
-                              showSwipeHint: ex.id == activeDay.exercises.first.id,
-                              rationalePending: _rationalePending.contains(ex.id),
-                              client: client,
-                              sessionData: _sessionData,
-                              onSetChange: _onSetChange,
-                              dayId: activeDay.id,
-                              syncTick: _syncTick,
-                              logStore: widget._store,
-                              sessionId: widget.sessionId,
-                              clientId: client.id,
-                              coachLed: widget.loggedBy != "client",
-                              showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
-                              programId: prog.id,
-                              savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
-                              liveDays: _adopted?.programDays ?? client.programDays,
-                              onSaveCue: (copy) => _persistCue(ex.id, copy),
-                            ),
-                            if (_live != null)
-                              LiveNotesBox(
-                                key: ValueKey("notes-${ex.id}-${_live.hashCode}"),
-                                controller: _live!,
-                                exercise: _shown(ex).name,
-                              ),
-                            if (widget.exerciseFooterBuilder != null)
-                              widget.exerciseFooterBuilder!(prog, activeDay, _shown(ex)),
-                          ],
+                  AnimatedSwitcher(
+                    duration: motionDurationOf(context, motionLuxury),
+                    switchInCurve: motionLuxuryCurve,
+                    switchOutCurve: motionLuxuryCurve,
+                    layoutBuilder: (currentChild, previousChildren) {
+                      return Stack(
+                        alignment: Alignment.topCenter,
+                        children: [
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      );
+                    },
+                    transitionBuilder: (child, animation) {
+                      final slide = Tween<Offset>(
+                        begin: const Offset(0, 0.018),
+                        end: Offset.zero,
+                      ).animate(CurvedAnimation(parent: animation, curve: motionLuxuryCurve));
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: slide,
+                          child: IgnorePointer(
+                            ignoring: animation.status == AnimationStatus.reverse,
+                            child: child,
+                          ),
                         ),
-                      ),
-                    )
-                  else
-                    Builder(
-                      builder: (context) {
-                        // Clamped rather than assumed in range: the day can
-                        // change under this view (day chips, or a coach
-                        // switching clients) and land on a shorter program.
-                        final total = activeDay.exercises.length;
-                        if (total == 0) return const SizedBox.shrink();
-                        final index = _focusIndex.clamp(0, total - 1);
-                        final ex = activeDay.exercises[index];
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "EXERCISE ${index + 1} OF $total",
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: AppColors.mute,
-                                letterSpacing: 1,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            // A segmented bar rather than the count alone —
-                            // "how much is left" is what gets asked
-                            // mid-session, and this answers it at a glance.
-                            Row(
-                              children: List.generate(total, (i) {
-                                return Expanded(
-                                  child: Container(
-                                    height: 3,
-                                    margin: EdgeInsets.only(right: i == total - 1 ? 0 : 3),
-                                    decoration: BoxDecoration(
-                                      color: i <= index ? AppColors.gold : AppColors.line,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                                );
-                              }),
-                            ),
-                            const SizedBox(height: 14),
-                            ExerciseSetGrid(
-                              key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
-                              exercise: _shown(ex),
-                              onSwap: (replacement) => _swapExercise(ex, replacement, activeDay, prog),
-                              showSwipeHint: ex.id == activeDay.exercises.first.id,
-                              rationalePending: _rationalePending.contains(ex.id),
-                              client: client,
+                      );
+                    },
+                    child: _fullView
+                        ? KeyedSubtree(
+                            key: const ValueKey("workout-mode-full"),
+                            child: WorkoutFullList(
+                              exercises: activeDay.exercises,
+                              shownOf: _shown,
                               sessionData: _sessionData,
-                              onSetChange: _onSetChange,
-                              dayId: activeDay.id,
-                              syncTick: _syncTick,
-                              logStore: widget._store,
-                              sessionId: widget.sessionId,
-                              clientId: client.id,
-                              coachLed: widget.loggedBy != "client",
-                              showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
-                              programId: prog.id,
-                              savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
-                              liveDays: _adopted?.programDays ?? client.programDays,
-                              onSaveCue: (copy) => _persistCue(ex.id, copy),
+                              currentIndex: activeDay.exercises.isEmpty
+                                  ? 0
+                                  : _focusIndex.clamp(0, activeDay.exercises.length - 1),
+                              onOpenExercise: _openExerciseFromFullList,
                             ),
-                            if (_live != null)
-                              LiveNotesBox(
-                                key: ValueKey("notes-${ex.id}-${_live.hashCode}"),
-                                controller: _live!,
-                                exercise: _shown(ex).name,
-                              ),
-                            if (widget.exerciseFooterBuilder != null)
-                              widget.exerciseFooterBuilder!(prog, activeDay, _shown(ex)),
-                            const SizedBox(height: 14),
-                            // Previous is wider than half of a 320-wide phone.
-                            // Scale the label down instead of overflowing the button.
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: BtnGhost(
-                                    onPressed: index == 0
-                                        ? null
-                                        : () {
-                                            setState(() => _focusIndex = index - 1);
-                                            _writePlace();
-                                            _scrollPlaceToTop();
-                                          },
-                                    child: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(LucideIcons.chevronLeft, size: 15),
-                                          SizedBox(width: 4),
-                                          Text("Previous"),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: BtnGold(
-                                    onPressed: index >= total - 1
-                                        ? null
-                                        : () {
-                                            setState(() => _focusIndex = index + 1);
-                                            _writePlace();
-                                            _scrollPlaceToTop();
-                                          },
-                                    child: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text("Next"),
-                                          SizedBox(width: 4),
-                                          Icon(LucideIcons.chevronRight, size: 15),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          )
+                        : KeyedSubtree(
+                            key: const ValueKey("workout-mode-one"),
+                            child: _singleExerciseView(
+                              activeDay: activeDay,
+                              prog: prog,
+                              client: client,
                             ),
-                            const SizedBox(height: 20),
-                          ],
-                        );
-                      },
-                    ),
+                          ),
+                  ),
                   if (_sessionData.isNotEmpty)
                     SwipeToConfirmSlider(
                       label: "Save session log",
@@ -1903,10 +1928,8 @@ class _Chip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.gold
-              : AppColors.card,
-          border: Border.all(color: selected ? AppColors.gold : AppColors.line),
+          color: AppColors.card,
+          border: Border.all(color: selected ? kWorkoutGoldHint : AppColors.line),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
@@ -1917,12 +1940,12 @@ class _Chip extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: selected ? AppColors.onGold : AppColors.mute,
+                color: selected ? AppColors.txt : AppColors.mute,
               ),
             ),
             if (trailingCheck) ...[
               const SizedBox(width: 5),
-              Icon(LucideIcons.check, size: 13, color: AppColors.grn),
+              Icon(LucideIcons.check, size: 13, color: selected ? kWorkoutGoldHint : AppColors.txt),
             ],
           ],
         ),
@@ -1959,65 +1982,6 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
-
-/// One side of the One at a time / Full list switch. The client and the
-/// coach both get it. [compact] is the short form that shares a row with
-/// End workout.
-class _ViewToggleOption extends StatelessWidget {
-  const _ViewToggleOption({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.compact = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final iconSize = compact ? 11.0 : 13.0;
-    final fontSize = compact ? 11.0 : 12.0;
-    return TapHighlight(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        height: compact ? 30 : null,
-        padding: EdgeInsets.symmetric(vertical: compact ? 0 : 8, horizontal: compact ? 8 : 0),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? AppColors.gold : AppColors.card,
-          border: Border.all(color: selected ? AppColors.gold : AppColors.line),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: iconSize, color: selected ? AppColors.onGold : AppColors.mute),
-              SizedBox(width: compact ? 4 : 6),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? AppColors.onGold : AppColors.mute,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _SavedClientLog {
   const _SavedClientLog(this.name, this.entry);
