@@ -182,7 +182,7 @@ class SessionLoggerView extends StatefulWidget {
   /// Beep Your Coach, rendered above the first exercise. Only the client's
   /// own view supplies one — a coach logging on someone's behalf has no one
   /// to beep. Given the day's exercises and where the client is in them, so
-  /// "Done" can name the right one.
+  /// a Spot can name the right one.
   final Widget Function(List<String> exerciseNames, int focusIndex, bool fullView)?
       beepBarBuilder;
 
@@ -1398,7 +1398,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget._showBeepBar && _fullView)
-            const SizedBox(height: 58),
+            const SizedBox(height: 148),
           if (programs.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
