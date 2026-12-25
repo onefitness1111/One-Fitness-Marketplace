@@ -168,6 +168,88 @@ void main() {
     expect(find.text("Dumbbells"), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets("35 lb single dumbbell renders one centered bell on the rack", (tester) async {
+    await _openSheet(tester, kind: LoadKind.singleDumbbell, totalLbs: 35);
+    expect(find.text("Dumbbell"), findsOneWidget);
+    expect(find.text("One dumbbell · 35 lb"), findsOneWidget);
+    expect(find.text("35 lbs"), findsOneWidget);
+    expect(find.text("35"), findsOneWidget);
+    expect(find.text("Left"), findsNothing);
+    expect(find.text("Right"), findsNothing);
+    expect(find.text("Dumbbell: 35 lb"), findsOneWidget);
+    expect(find.text("Exact dumbbell"), findsOneWidget);
+    expect(find.text("Exact pair"), findsNothing);
+    expect(find.byKey(const Key("single-dumbbell-diagram")), findsOneWidget);
+    expect(find.byKey(const Key("dumbbell-diagram")), findsNothing);
+    expect(find.byKey(const Key("load-breakdown-bell-toggle")), findsOneWidget);
+    expect(find.byKey(const Key("load-breakdown-close")), findsOneWidget);
+
+    final bell = tester.getCenter(find.byKey(const Key("dumbbell-label-Single")));
+    final diagram = tester.getCenter(find.byKey(const Key("single-dumbbell-diagram")));
+    expect((bell.dx - diagram.dx).abs(), lessThan(8));
+  });
+
+  testWidgets("22.5 lb single dumbbell shows a gold closest-rack note", (tester) async {
+    await _openSheet(tester, kind: LoadKind.singleDumbbell, totalLbs: 22.5);
+    expect(find.text("One dumbbell · 22.5 lb"), findsOneWidget);
+    expect(find.text("22.5"), findsOneWidget);
+    expect(find.text("Dumbbell: 22.5 lb"), findsOneWidget);
+    expect(find.text("Closest rack: 20 or 25 lb"), findsWidgets);
+    expect(find.text("Exact dumbbell"), findsNothing);
+    expect(find.text("Left"), findsNothing);
+    expect(find.byKey(const Key("single-dumbbell-diagram")), findsOneWidget);
+  });
+
+  testWidgets("Pair and Single toggle switches the dumbbell diagram", (tester) async {
+    await _openSheet(tester, kind: LoadKind.bilateralDumbbell, totalLbs: 70);
+    expect(find.text("Dumbbells"), findsOneWidget);
+    expect(find.text("Pair of dumbbells · Per hand: 35 lb"), findsOneWidget);
+    expect(find.text("35"), findsNWidgets(2));
+    expect(find.text("Left"), findsOneWidget);
+    expect(find.text("Right"), findsOneWidget);
+    expect(find.text("Exact pair"), findsOneWidget);
+    expect(find.byKey(const Key("dumbbell-diagram")), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("load-breakdown-bell-single")));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Dumbbell"), findsOneWidget);
+    expect(find.text("One dumbbell · 35 lb"), findsOneWidget);
+    expect(find.text("35 lbs"), findsOneWidget);
+    expect(find.text("35"), findsOneWidget);
+    expect(find.text("Left"), findsNothing);
+    expect(find.text("Right"), findsNothing);
+    expect(find.text("Exact dumbbell"), findsOneWidget);
+    expect(find.byKey(const Key("single-dumbbell-diagram")), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("load-breakdown-bell-pair")));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Dumbbells"), findsOneWidget);
+    expect(find.text("Pair of dumbbells · Per hand: 35 lb"), findsOneWidget);
+    expect(find.text("70 lbs"), findsOneWidget);
+    expect(find.text("35"), findsNWidgets(2));
+    expect(find.text("Exact pair"), findsOneWidget);
+    expect(find.byKey(const Key("dumbbell-diagram")), findsOneWidget);
+  });
+
+  testWidgets("tapping Pair or Single resets the 5-second auto-dismiss", (tester) async {
+    await _openSheet(tester, kind: LoadKind.bilateralDumbbell, totalLbs: 70);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text("Dumbbells"), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("load-breakdown-bell-single")));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text("One dumbbell · 35 lb"), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text("Dumbbell"), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _openSheet(

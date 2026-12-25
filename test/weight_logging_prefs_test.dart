@@ -79,7 +79,19 @@ void main() {
     );
     expect(
       loadKindFor(equipment: ["Dumbbell"], name: "Single-arm row", laterality: "unilateral"),
-      LoadKind.other,
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Goblet squat", laterality: "bilateral"),
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Bulgarian split squat", laterality: "bilateral"),
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "One-arm dumbbell row", laterality: "bilateral"),
+      LoadKind.singleDumbbell,
     );
     expect(
       enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.bilateralDumbbell),
@@ -91,6 +103,10 @@ void main() {
     );
     expect(
       enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.other),
+      35,
+    );
+    expect(
+      enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.singleDumbbell),
       35,
     );
   });
@@ -246,6 +262,18 @@ void main() {
     expect(lbs.body, "Per dumbbell: 35 lb each (70 lb total)");
     final kg = dumbbellLoadBreakdown(totalLbs: 70, kg: true);
     expect(kg.body, "Per dumbbell: 15.9 kg each (31.8 kg total)");
+  });
+
+  test("single-dumbbell tap breakdown shows the one bell", () {
+    final lbs = singleDumbbellLoadBreakdown(totalLbs: 35, kg: false);
+    expect(lbs.title, "Dumbbell");
+    expect(lbs.body, "Dumbbell: 35 lb");
+    final fromKind = loadBreakdownFor(
+      kind: LoadKind.singleDumbbell,
+      totalLbs: 35,
+      prefs: const WeightLoggingPrefs(),
+    );
+    expect(fromKind?.body, "Dumbbell: 35 lb");
   });
 
   test("barbell tap breakdown never lists a 35 lb plate", () {

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
 import "../../../core/motion/fluid_sheet.dart";
+import "../../../core/motion/motion.dart";
 import "../../../core/motion/tactile_press.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/dumbbell_rack.dart";
@@ -26,7 +27,7 @@ void showLoadBreakdownSheet(
   );
   if (breakdown == null) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Loading breakdown is for a barbell or a pair of dumbbells.")),
+      const SnackBar(content: Text("Loading breakdown is for a barbell or dumbbells.")),
     );
     return;
   }
@@ -42,7 +43,8 @@ void showLoadBreakdownSheet(
   );
 }
 
-/// Visual plate-math or dumbbell-pair sheet with a 5-second auto-dismiss.
+/// Visual plate-math, dumbbell-pair, or single-dumbbell sheet with a
+/// 5-second auto-dismiss.
 class LoadBreakdownSheet extends StatefulWidget {
   const LoadBreakdownSheet({
     super.key,
@@ -62,13 +64,17 @@ class LoadBreakdownSheet extends StatefulWidget {
 class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
     with SingleTickerProviderStateMixin {
   late final AnimationController _progress;
+  late bool _singleBell;
   bool _closing = false;
 
   Color get _gold => AppColors.statusYellow;
 
+  bool get _dumbbell => widget.kind.isDumbbell;
+
   @override
   void initState() {
     super.initState();
+    _singleBell = widget.kind == LoadKind.singleDumbbell;
     _progress = AnimationController(vsync: this, duration: loadBreakdownAutoDismiss)
       ..addStatusListener(_onProgressStatus)
       ..forward();
@@ -78,6 +84,19 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
     if (status == AnimationStatus.completed) {
       _dismiss();
     }
+  }
+
+  void _resetAutoDismiss() {
+    if (_closing) return;
+    _progress
+      ..stop()
+      ..forward(from: 0);
+  }
+
+  void _setSingleBell(bool single) {
+    _resetAutoDismiss();
+    if (_singleBell == single) return;
+    setState(() => _singleBell = single);
   }
 
   void _dismiss() {
@@ -98,10 +117,11 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
   @override
   Widget build(BuildContext context) {
     final barbell = widget.kind == LoadKind.barbell;
-    final total = widget.totalLbs;
-    final plan = barbell && total != null ? platesPerSide(total) : null;
-    final perHand = !barbell && total != null && total > 0 ? total / 2 : null;
-    final rack = perHand == null ? null : matchDumbbellRack(perHand);
+    final logged = widget.totalLbs;
+    final bellLb = _bellLb(logged);
+    final displayTotal = _displayTotal(logged, bellLb);
+    final plan = barbell && logged != null ? platesPerSide(logged) : null;
+    final rack = bellLb == null ? null : matchDumbbellRack(bellLb);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 12, 20),
@@ -112,17 +132,42 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
           _AutoDismissHairline(progress: _progress, color: _gold),
           const SizedBox(height: 10),
           _HeaderRow(
-            title: barbell ? "Plate Math" : widget.breakdown.title,
-            subtitle: _subtitle(barbell: barbell, plan: plan, perHand: perHand),
-            totalLabel: total == null || total <= 0 ? null : "${formatRackLb(total)} lbs",
+            title: barbell ? "Plate Math" : (_singleBell ? "Dumbbell" : "Dumbbells"),
+            subtitle: _subtitle(barbell: barbell, plan: plan, bellLb: bellLb),
+            totalLabel: displayTotal == null || displayTotal <= 0
+                ? null
+                : "${formatRackLb(displayTotal)} lbs",
             gold: _gold,
             onClose: _dismiss,
           ),
+          if (_dumbbell) ...[
+            const SizedBox(height: 12),
+            _BellModeToggle(
+              single: _singleBell,
+              onPair: () => _setSingleBell(false),
+              onSingle: () => _setSingleBell(true),
+            ),
+          ],
           const SizedBox(height: 14),
           _DiagramCard(
             child: barbell
-                ? _BarbellDiagram(totalLbs: total, plan: plan, gold: _gold)
-                : _DumbbellDiagram(perHandLb: perHand, gold: _gold),
+                ? _BarbellDiagram(totalLbs: logged, plan: plan, gold: _gold)
+                : AnimatedSwitcher(
+                    duration: motionLuxury,
+                    switchInCurve: motionLuxuryCurve,
+                    switchOutCurve: motionLuxuryCurve,
+                    child: _singleBell
+                        ? _SingleDumbbellDiagram(
+                            key: const ValueKey("single-bell"),
+                            bellLb: bellLb,
+                            gold: _gold,
+                          )
+                        : _DumbbellDiagram(
+                            key: const ValueKey("pair-bells"),
+                            perHandLb: bellLb,
+                            gold: _gold,
+                          ),
+                  ),
           ),
           if (_goldNote(barbell: barbell, plan: plan, rack: rack) != null) ...[
             const SizedBox(height: 10),
@@ -135,7 +180,7 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
           ],
           const SizedBox(height: 12),
           _SummaryPill(
-            left: _summaryLeft(barbell: barbell, plan: plan, perHand: perHand),
+            left: _summaryLeft(barbell: barbell, plan: plan, bellLb: bellLb),
             right: _summaryRight(barbell: barbell, plan: plan, rack: rack),
             gold: _gold,
             rightIsExact: _summaryRightIsExact(barbell: barbell, plan: plan, rack: rack),
@@ -145,14 +190,28 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
     );
   }
 
+  /// One implement. Pair logs store both bells, so the sheet halves them.
+  double? _bellLb(double? logged) {
+    if (!_dumbbell || logged == null || logged <= 0) return null;
+    if (widget.kind == LoadKind.singleDumbbell) return logged;
+    return logged / 2;
+  }
+
+  double? _displayTotal(double? logged, double? bellLb) {
+    if (!_dumbbell) return logged;
+    if (bellLb == null) return logged;
+    return _singleBell ? bellLb : bellLb * 2;
+  }
+
   String _subtitle({
     required bool barbell,
     required PlatePlan? plan,
-    required double? perHand,
+    required double? bellLb,
   }) {
     if (!barbell) {
-      if (perHand == null) return widget.breakdown.subtitle;
-      return "Pair of dumbbells · Per hand: ${formatRackLb(perHand)} lb";
+      if (bellLb == null) return widget.breakdown.subtitle;
+      if (_singleBell) return "One dumbbell · ${formatRackLb(bellLb)} lb";
+      return "Pair of dumbbells · Per hand: ${formatRackLb(bellLb)} lb";
     }
     if (widget.totalLbs == null) return "45 lb barbell · Enter a weight first.";
     if (plan == null) return "45 lb barbell";
@@ -171,17 +230,18 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
   }) {
     if (barbell) return null;
     if (rack == null || rack.exact) return null;
-    return rack.note;
+    return rack.noteFor(pair: !_singleBell);
   }
 
   String _summaryLeft({
     required bool barbell,
     required PlatePlan? plan,
-    required double? perHand,
+    required double? bellLb,
   }) {
     if (!barbell) {
-      if (perHand == null) return widget.breakdown.body;
-      return "Per hand: ${formatRackLb(perHand)} lb";
+      if (bellLb == null) return widget.breakdown.body;
+      if (_singleBell) return "Dumbbell: ${formatRackLb(bellLb)} lb";
+      return "Per hand: ${formatRackLb(bellLb)} lb";
     }
     if (plan == null) return "Enter a weight first.";
     if (plan.tooLight) return "Lighter than 45 lb bar";
@@ -197,7 +257,7 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
   }) {
     if (!barbell) {
       if (rack == null) return "";
-      return rack.note;
+      return rack.noteFor(pair: !_singleBell);
     }
     if (plan == null) return "";
     if (plan.tooLight) return "Lighter than 45 lb bar";
@@ -628,8 +688,95 @@ _PlateLook _plateLook(double weight, Color gold) {
   );
 }
 
+class _BellModeToggle extends StatelessWidget {
+  const _BellModeToggle({
+    required this.single,
+    required this.onPair,
+    required this.onSingle,
+  });
+
+  final bool single;
+  final VoidCallback onPair;
+  final VoidCallback onSingle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        key: const Key("load-breakdown-bell-toggle"),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: AppColors.bg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _BellModeChip(
+              key: const Key("load-breakdown-bell-pair"),
+              label: "Pair",
+              selected: !single,
+              onTap: onPair,
+            ),
+            _BellModeChip(
+              key: const Key("load-breakdown-bell-single"),
+              label: "Single",
+              selected: single,
+              onTap: onSingle,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BellModeChip extends StatelessWidget {
+  const _BellModeChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TactilePress.button(
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: motionLuxury,
+          curve: motionLuxuryCurve,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.txt.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? AppColors.txt.withValues(alpha: 0.35) : Colors.transparent,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.txt : AppColors.mute,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DumbbellDiagram extends StatelessWidget {
-  const _DumbbellDiagram({required this.perHandLb, required this.gold});
+  const _DumbbellDiagram({super.key, required this.perHandLb, required this.gold});
 
   final double? perHandLb;
   final Color gold;
@@ -659,6 +806,36 @@ class _DumbbellDiagram extends StatelessWidget {
   }
 }
 
+class _SingleDumbbellDiagram extends StatelessWidget {
+  const _SingleDumbbellDiagram({super.key, required this.bellLb, required this.gold});
+
+  final double? bellLb;
+  final Color gold;
+
+  @override
+  Widget build(BuildContext context) {
+    if (bellLb == null) {
+      return _EmptyDiagramMessage(text: "Enter a weight first.", gold: gold);
+    }
+    final scale = _dumbbellScale(bellLb!) * 1.08;
+    final label = formatRackLb(bellLb!);
+    return SizedBox(
+      key: const Key("single-dumbbell-diagram"),
+      height: 118,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: _DumbbellBell(
+          label: label,
+          hand: "Single",
+          caption: "",
+          scale: scale,
+          gold: gold,
+        ),
+      ),
+    );
+  }
+}
+
 double _dumbbellScale(double perHandLb) {
   if (perHandLb < 5) return 0.82;
   if (perHandLb <= 20) return 0.88;
@@ -673,10 +850,12 @@ class _DumbbellBell extends StatelessWidget {
     required this.hand,
     required this.scale,
     required this.gold,
+    this.caption,
   });
 
   final String label;
   final String hand;
+  final String? caption;
   final double scale;
   final Color gold;
 
@@ -686,6 +865,7 @@ class _DumbbellBell extends StatelessWidget {
     final headW = 16.0 * scale;
     final innerH = 40.0 * scale;
     final handleW = 46.0 * scale;
+    final foot = caption ?? hand;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -718,11 +898,13 @@ class _DumbbellBell extends StatelessWidget {
             _BellHead(width: headW, height: headH, gold: gold),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          hand,
-          style: TextStyle(color: AppColors.mute, fontSize: 11, fontWeight: FontWeight.w600),
-        ),
+        if (foot.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            foot,
+            style: TextStyle(color: AppColors.mute, fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+        ],
       ],
     );
   }
