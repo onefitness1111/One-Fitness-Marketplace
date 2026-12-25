@@ -170,8 +170,12 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
 
   Future<void> _load({bool quiet = false}) async {
     try {
-      final people = await SupabaseService.loadStaffDirectory();
-      final messages = await SupabaseService.loadStaffMessages();
+      final loaded = await Future.wait([
+        SupabaseService.loadStaffDirectory(),
+        SupabaseService.loadStaffMessages(),
+      ]);
+      final people = loaded[0];
+      final messages = loaded[1];
       if (!mounted) return;
       setState(() {
         _people = people;
@@ -277,7 +281,7 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
   @override
   Widget build(BuildContext context) {
     _publishOpenThread();
-    if (_loading) return Center(child: CircularProgressIndicator(color: AppColors.gold));
+    if (_loading) return const ChatLoading();
     final key = _open;
     if (key == null) return _list();
     return LocalBackScope(isOpen: true, onBack: _close, child: _threadView(key));

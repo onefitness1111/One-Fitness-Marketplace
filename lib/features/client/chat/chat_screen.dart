@@ -146,8 +146,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       prefs.getString(_prefChannelMarkerKey),
     );
     if (resolved.writeBack) {
-      await prefs.setString(_prefChannelKey, encodeChannels(resolved.channels));
-      await prefs.setString(_prefChannelMarkerKey, chatChannelDefaultMarker);
+      await Future.wait([
+        prefs.setString(_prefChannelKey, encodeChannels(resolved.channels)),
+        prefs.setString(_prefChannelMarkerKey, chatChannelDefaultMarker),
+      ]);
     }
     if (!mounted) return;
     setState(() {
@@ -453,7 +455,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget _buildChat(BuildContext context) {
     _syncLiveChat(ref.watch(clientScreenProvider) == "chat");
     if (!_prefsLoaded) {
-      return Center(child: Text("Loading your chats…", style: TextStyle(fontSize: 14, color: AppColors.txt)));
+      return const ChatLoading();
     }
 
     final info = ref.watch(clientInfoProvider);

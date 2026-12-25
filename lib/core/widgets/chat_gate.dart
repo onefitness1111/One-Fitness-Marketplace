@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:shared_preferences/shared_preferences.dart";
@@ -7,6 +9,7 @@ import "../../data/providers/trainer_providers.dart";
 import "../chat/chat_entry.dart";
 import "../legal/sms_consent.dart";
 import "../supabase/supabase_service.dart";
+import "../motion/app_loading_bar.dart";
 import "../motion/fluid_sheet.dart";
 import "../theme/app_colors.dart";
 import "../utils/phone_guard.dart";
@@ -35,19 +38,29 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
     _load();
   }
 
-  Future<void> _load() async {
-    String? phone;
-    if (!SupabaseService.isReady) {
-      // Widget tests and the moment before startup finishes have no server
-      // phone. The profile already on screen is the number chat should use.
-      phone = ref.read(clientInfoProvider).phone;
-    } else {
-      try {
-        phone = await SupabaseService.myPhone();
-      } catch (_) {
-        phone = null;
+  /// Phone already on this sign-in, so Chat does not wait on another
+  /// contact read before the first paint.
+  String? _knownPhone() {
+    try {
+      final infoPhone = ref.read(clientInfoProvider).phone;
+      if (chatMayOpen(phone: infoPhone)) return infoPhone;
+    } catch (_) {}
+    try {
+      final me = SupabaseService.currentUser?.id;
+      if (me != null && me.isNotEmpty) {
+        for (final trainer in ref.read(trainersProvider)) {
+          if (trainer.id == me && chatMayOpen(phone: trainer.phone)) {
+            return trainer.phone;
+          }
+        }
       }
-    }
+    } catch (_) {}
+    final cached = SupabaseService.sessionPhone;
+    if (chatMayOpen(phone: cached)) return cached;
+    return null;
+  }
+
+  Future<void> _applyPhone(String? phone) async {
     if (!mounted) return;
     String? me;
     try {
@@ -64,6 +77,37 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
       _ready = true;
     });
     if (chatMayOpen(phone: phone)) _scheduleIntro();
+  }
+
+  Future<void> _refreshPhone() async {
+    try {
+      final phone = await SupabaseService.myPhone();
+      if (!mounted) return;
+      if (phone == _phone) return;
+      await _applyPhone(phone);
+    } catch (_) {}
+  }
+
+  Future<void> _load() async {
+    String? phone;
+    if (!SupabaseService.isReady) {
+      // Widget tests and the moment before startup finishes have no server
+      // phone. The profile already on screen is the number chat should use.
+      phone = ref.read(clientInfoProvider).phone;
+    } else {
+      final known = _knownPhone();
+      if (chatMayOpen(phone: known)) {
+        phone = known;
+        unawaited(_refreshPhone());
+      } else {
+        try {
+          phone = await SupabaseService.myPhone();
+        } catch (_) {
+          phone = null;
+        }
+      }
+    }
+    await _applyPhone(phone);
   }
 
   Future<void> _scheduleIntro() async {
@@ -132,7 +176,7 @@ class _ChatEntryGateState extends ConsumerState<ChatEntryGate> {
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return Center(child: Text("Loading your chats…", style: TextStyle(fontSize: 14, color: AppColors.txt)));
+      return const ChatLoading();
     }
     if (!chatMayOpen(phone: _phone)) {
       return Padding(

@@ -110,6 +110,10 @@ class SupabaseService {
 
   static bool _started = false;
 
+  /// Phone last read for the signed-in person. Chat can open from this
+  /// instead of waiting on another profile_contact_for round trip.
+  static String? _sessionPhone;
+
   /// True after [initialize]. Tests and a cold start before sign-in skip
   /// writes instead of calling a client that is not set up yet.
   static bool get isReady => _started;
@@ -579,6 +583,7 @@ class SupabaseService {
       await BiometricSignIn.platform().clearSessionsOnSignOut();
     } catch (_) {}
     await client.auth.signOut();
+    _sessionPhone = null;
     await BootstrapCache.deleteFor(id);
     afterSignOut?.call();
   }
@@ -721,6 +726,30 @@ class SupabaseService {
       p["email"] = extra["email"];
       p["phone"] = extra["phone"];
     }
+    _rememberSessionPhoneFrom(byId);
+  }
+
+  /// Phone already loaded for this sign-in, if the contact read has landed.
+  static String? get sessionPhone => _sessionPhone;
+
+  static void rememberSessionPhone(String? phone) {
+    final trimmed = phone?.trim();
+    if (trimmed == null || trimmed.isEmpty) return;
+    _sessionPhone = trimmed;
+  }
+
+  static void _rememberSessionPhoneFrom(Map<String, Map<String, dynamic>> byId) {
+    String? me;
+    try {
+      me = currentUser?.id;
+    } catch (_) {
+      return;
+    }
+    if (me == null) return;
+    final extra = byId[me];
+    if (extra == null) return;
+    final phone = extra["phone"];
+    if (phone is String) rememberSessionPhone(phone);
   }
 
   /// Email and phone for one profile. profile_contact_for answers only for
@@ -3432,7 +3461,9 @@ class SupabaseService {
     if (id == null) return null;
     try {
       final rows = await client.rpc("profile_contact_for", params: {"p_ids": [id]});
-      return phoneFromContactRows(rows);
+      final phone = phoneFromContactRows(rows);
+      rememberSessionPhone(phone);
+      return phone;
     } catch (_) {
       return null;
     }
