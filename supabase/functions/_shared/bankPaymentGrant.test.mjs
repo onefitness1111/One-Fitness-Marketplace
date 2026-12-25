@@ -40,6 +40,56 @@ test("processing copy never says the payment was received", () => {
   assert.match(bankProcessingNotice({ clientName: "Natalia", planName: "8 Semi-Private Package", kind: "package" }).text, /8 Semi-Private Package/);
 });
 
+test("two distinct paid charges keep both package enrollments", () => {
+  const first = composePlanGrant(client([]), {
+    planId: "pkg",
+    today: "2026-12-10",
+    paymentIntentId: "pi_first_360",
+    bankProcessing: false,
+    takesSlot: true,
+    isMembership: false,
+    customerId: "cus_1",
+    sessionCount: 8,
+  });
+  assert.equal(first.alreadyGranted, false);
+  assert.equal(first.patch.plans.length, 1);
+  assert.equal(first.patch.plans[0].maxSessionsOverride, 8);
+
+  const second = composePlanGrant(
+    client(first.patch.plans, { membership_plan_id: "pkg" }),
+    {
+      planId: "pkg",
+      today: "2026-12-16",
+      paymentIntentId: "pi_second_360",
+      bankProcessing: false,
+      takesSlot: true,
+      isMembership: false,
+      customerId: "cus_1",
+      sessionCount: 8,
+    },
+  );
+  assert.equal(second.alreadyGranted, false);
+  assert.equal(second.patch.plans.length, 2);
+  assert.equal(second.patch.plans[0].paymentIntentId, "pi_first_360");
+  assert.equal(second.patch.plans[0].maxSessionsOverride, 8);
+  assert.equal(second.patch.plans[1].paymentIntentId, "pi_second_360");
+  assert.equal(second.patch.plans[1].maxSessionsOverride, 8);
+
+  const replay = composePlanGrant(
+    client(second.patch.plans, { membership_plan_id: "pkg" }),
+    {
+      planId: "pkg",
+      today: "2026-12-16",
+      paymentIntentId: "pi_second_360",
+      bankProcessing: false,
+      takesSlot: true,
+      sessionCount: 8,
+    },
+  );
+  assert.equal(replay.alreadyGranted, true);
+  assert.equal(replay.patch, null);
+});
+
 test("a second purchase creates a separate membership and does not add sessions", () => {
   const held = client([{
     planId: "pkg",
@@ -432,6 +482,7 @@ test("webhook and purchase use the bank grant helpers, and the migration locks t
   assert.match(webhook, /payment_intent\.payment_failed/);
   assert.match(webhook, /payment_intent\.canceled/);
   assert.match(webhook, /composePlanGrant/);
+  assert.match(webhook, /stripe_processed_events/);
   assert.match(webhook, /revokePlanGrant/);
   assert.doesNotMatch(webhook, /primary_trainer_id/);
   assert.doesNotMatch(purchase, /processingPlanPayment/);

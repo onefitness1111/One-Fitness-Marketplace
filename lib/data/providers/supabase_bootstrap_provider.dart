@@ -2018,7 +2018,7 @@ void _startDeferred(_Hold hold, int generation, String? ownClientId) {
   // Not gated on [generation]: see [_loadExerciseCatalog].
   unawaited(_loadExerciseCatalog(hold.exercises, hold.exerciseStatus));
   later(SupabaseService.loadSquads(), "squads", hold.squads.setAll);
-  later(SupabaseService.loadWaitlist(), "waitlist", hold.waitlist.setAll);
+  later(SupabaseService.loadWaitlist(clientId: hold.ownClientId), "waitlist", hold.waitlist.setAll);
   later(SupabaseService.loadPackageCategories(), "package categories", hold.categories.setAll);
   later(SupabaseService.loadEquipment(), "equipment", hold.equipment.setAll);
   later(SupabaseService.loadIntakeFormTemplates(), "intake forms", hold.forms.setAll);

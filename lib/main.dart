@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "core/analytics/meta_events.dart";
+import "core/auth/staff_mfa.dart";
 import "core/auth/web_launch.dart";
 import "core/health/whoop_link.dart";
 import "core/startup/launch_timing.dart";
@@ -32,6 +33,7 @@ import "data/providers/supabase_bootstrap_provider.dart";
 import "data/providers/theme_mode_provider.dart";
 import "data/providers/trainer_providers.dart";
 import "features/auth/client_auth_screen.dart";
+import "features/auth/staff_mfa_screen.dart";
 import "features/client/shell/client_shell.dart";
 import "features/shell/app_header.dart";
 import "features/trainer/auth/trainer_auth_screen.dart";
@@ -136,6 +138,8 @@ class _RootGateState extends ConsumerState<_RootGate> {
   StreamSubscription<Uri>? _linkSub;
   StreamSubscription<AuthState>? _authSub;
   bool _setPassword = false;
+  StaffMfaStatus? _staffMfa;
+  bool _staffMfaBusy = false;
 
   /// Coming back to the app re-reads membership state, so a cancellation
   /// or freeze made on another device (staff cancelling a client's
@@ -155,6 +159,7 @@ class _RootGateState extends ConsumerState<_RootGate> {
       _checkAppUpdate();
       ref.read(unreadChatKeysProvider.notifier).refresh();
       ref.read(pushNoticeProvider.notifier).refresh();
+      unawaited(_refreshStaffMfa());
     },
   );
 
@@ -330,6 +335,33 @@ class _RootGateState extends ConsumerState<_RootGate> {
     super.dispose();
   }
 
+  Future<void> _refreshStaffMfa() async {
+    final trainerAuth = ref.read(trainerAuthProvider);
+    if (trainerAuth == null) {
+      if (mounted && _staffMfa != null) setState(() => _staffMfa = null);
+      return;
+    }
+    if (_staffMfaBusy) return;
+    _staffMfaBusy = true;
+    try {
+      final role = trainerAuth == "owner" ? "owner" : "coach";
+      final status = await readStaffMfaStatus(role: role);
+      if (!mounted) return;
+      setState(() => _staffMfa = status);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _staffMfa = staffMfaStatusFrom(
+          role: trainerAuth == "owner" ? "owner" : "coach",
+          enrolled: false,
+          currentLevel: null,
+        );
+      });
+    } finally {
+      _staffMfaBusy = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_setPassword) {
@@ -352,6 +384,29 @@ class _RootGateState extends ConsumerState<_RootGate> {
       data: (_) {
         _checkStripeReturn();
         _schedulePortalRoute();
+        final trainerAuth = ref.watch(trainerAuthProvider);
+        if (trainerAuth != null) {
+          if (_staffMfa == null && !_staffMfaBusy) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              unawaited(_refreshStaffMfa());
+            });
+            return Scaffold(backgroundColor: AppColors.bg, body: const AppLoading());
+          }
+          if (_staffMfa?.blocking == true) {
+            return StaffMfaScreen(
+              status: _staffMfa!,
+              onSatisfied: () {
+                setState(() => _staffMfa = null);
+                unawaited(_refreshStaffMfa());
+              },
+              onSignOut: () async {
+                await SupabaseService.signOut();
+                ref.read(trainerAuthProvider.notifier).signOut();
+                if (mounted) setState(() => _staffMfa = null);
+              },
+            );
+          }
+        }
         return _withUpdateNotice(const _RootContent());
       },
     );
