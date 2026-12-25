@@ -365,8 +365,14 @@ void main() {
       final client = c.read(clientRecordProvider);
       final day = client.savedPrograms.firstWhere((p) => p.status == "active" && p.programDays.isNotEmpty).programDays.last;
       c.read(coachLedDaysProvider.notifier).setAll([CoachLedDay(clientId: client.id, dayId: day.id, trainerId: "demo-marcus")]);
-      await tester.pumpAndSettle();
+      // Follow-along opens the day on a post-frame callback, and
+      // SessionTimer ticks every second, so this cannot pumpAndSettle.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
       expect(find.byKey(const Key("coach-led-banner")), findsOneWidget);
+      expect(find.text("Need a spot?"), findsOneWidget);
+      expect(find.text("Beep Your Coach"), findsOneWidget);
       expect(find.text("Message your coach"), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
       expect(find.text("Program"), findsOneWidget, reason: "the logging page is open");
@@ -415,8 +421,8 @@ void main() {
     });
   });
 
-  test("hard rules: Beep stays off and no primary_trainer_id is added", () {
-    expect(_read("lib/core/feature_flags.dart"), contains("kBeepYourCoachEnabled = false"));
+  test("hard rules: Beep is Spot-only and no primary_trainer_id is added", () {
+    expect(_read("lib/core/feature_flags.dart"), contains("kBeepYourCoachEnabled = true"));
     for (final p in [
       "lib/features/trainer/staff/staff_screen.dart",
       "lib/features/trainer/staff/coaches_overview_screen.dart",

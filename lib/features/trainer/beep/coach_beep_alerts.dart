@@ -129,6 +129,7 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
     final top = queue.isEmpty ? null : queue.first;
 
     return Stack(
+      fit: StackFit.expand,
       children: [
         widget.child,
 

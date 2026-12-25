@@ -109,11 +109,11 @@ class _ClientLiveSessionLayerState extends ConsumerState<ClientLiveSessionLayer>
       // The Booking tab pins its own button at the bottom.
       bottom: widget.screen == "booking" ? 62 : 8,
       child: Material(
-        color: AppColors.card,
-        elevation: 6,
+        color: showBeep ? Colors.transparent : AppColors.card,
+        elevation: showBeep ? 0 : 6,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          padding: EdgeInsets.fromLTRB(showBeep ? 0 : 10, showBeep ? 0 : 8, 6, showBeep ? 0 : 8),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
