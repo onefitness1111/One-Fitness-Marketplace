@@ -25,26 +25,27 @@ void main() {
 
   test("luxury and athletic tokens keep the approved curves and timings", () {
     expect(motionLuxuryCurve, const Cubic(0.22, 1.0, 0.36, 1.0));
-    expect(motionLuxury, const Duration(milliseconds: 320));
-    expect(motionLuxuryFast, const Duration(milliseconds: 220));
-    expect(motionAthleticCurve, const Cubic(0.2, 0.9, 0.25, 1.0));
-    expect(motionAthletic, const Duration(milliseconds: 160));
-    expect(motionTactilePress, const Duration(milliseconds: 110));
+    expect(motionLuxury, const Duration(milliseconds: 380));
+    expect(motionLuxuryFast, const Duration(milliseconds: 360));
+    expect(motionAthleticCurve, motionLuxuryCurve);
+    expect(motionAthletic, const Duration(milliseconds: 420));
+    expect(motionTactilePress, const Duration(milliseconds: 140));
+    expect(motionTactileRelease, const Duration(milliseconds: 280));
     expect(motionPressScaleButton, 0.95);
     expect(motionPressScaleCard, 0.97);
-    expect(motionConfirmPulse, const Duration(milliseconds: 200));
+    expect(motionConfirmPulse, const Duration(milliseconds: 280));
     expect(motionHapticDebounce, const Duration(milliseconds: 50));
   });
 
   test("PR 209 and PR 210 timings stay exported from the motion kit", () {
-    expect(motionPress, const Duration(milliseconds: 150));
-    expect(motionEnter, const Duration(milliseconds: 220));
-    expect(motionExpand, const Duration(milliseconds: 280));
-    expect(motionMorph, const Duration(milliseconds: 260));
-    expect(motionMenu, const Duration(milliseconds: 240));
+    expect(motionPress, const Duration(milliseconds: 140));
+    expect(motionEnter, const Duration(milliseconds: 420));
+    expect(motionExpand, const Duration(milliseconds: 440));
+    expect(motionMorph, const Duration(milliseconds: 440));
+    expect(motionMenu, const Duration(milliseconds: 440));
     expect(motionPillGlide, const Duration(milliseconds: 360));
-    expect(motionButtonMorph, const Duration(milliseconds: 260));
-    expect(motionSkeletonHandoff, const Duration(milliseconds: 360));
+    expect(motionButtonMorph, const Duration(milliseconds: 380));
+    expect(motionSkeletonHandoff, const Duration(milliseconds: 400));
     expect(programBuildExpected, const Duration(minutes: 2));
   });
 
@@ -118,9 +119,10 @@ void main() {
 
     await gesture.up();
     await tester.pump();
-    await tester.pump(motionTactilePress);
+    await tester.pump(motionTactileRelease);
     final released = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
     expect(released.scale, 1.0);
+    expect(released.duration, motionTactileRelease);
     expect(tester.getSize(find.text("Save")), rest);
     await tester.pump(motionConfirmPulse);
   });

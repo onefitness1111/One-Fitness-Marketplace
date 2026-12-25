@@ -1,6 +1,7 @@
 import "tap_highlight.dart";
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
+import "../motion/motion.dart";
 import "../theme/app_colors.dart";
 
 /// Mirrors FormPrimitives.jsx `CollapsibleSection` — a tap-to-expand card
@@ -47,7 +48,8 @@ class _CollapsibleSectionState extends State<CollapsibleSection> {
                 children: [
                   AnimatedRotation(
                     turns: _open ? 0.25 : 0,
-                    duration: const Duration(milliseconds: 150),
+                    duration: motionDurationOf(context, motionLuxury),
+                    curve: motionLuxuryCurve,
                     child: Icon(LucideIcons.chevronRight, size: 16, color: AppColors.mute),
                   ),
                   const SizedBox(width: 8),

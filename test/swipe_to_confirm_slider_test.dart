@@ -116,7 +116,7 @@ void main() {
 
     await gesture.up();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 360));
     await tester.pump();
 
     expect(tester.getSize(_fill).width, 0);

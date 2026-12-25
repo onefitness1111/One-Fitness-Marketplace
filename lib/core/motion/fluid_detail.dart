@@ -4,7 +4,7 @@ import "morph_detail.dart";
 import "morph_origin.dart";
 import "motion.dart";
 
-/// Card-to-detail expansion using the crisp ~320ms curve.
+/// Card-to-detail expansion using the crisp ~440ms curve.
 ///
 /// Same contract as [MorphDetailSwitch]: the list stays mounted, reduced
 /// motion shows the detail immediately, and closing shrinks back into the

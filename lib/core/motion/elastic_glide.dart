@@ -1,33 +1,26 @@
 import "dart:math" as math;
 
-import "package:flutter/animation.dart";
+import "motion.dart";
 
 /// Shared "Tap pill glide" math.
 ///
 /// The leading edge (the side facing travel) races toward the destination.
 /// The trailing edge waits a beat, so the indicator stretches, then the
-/// trailing edge catches up and a small spring bounce settles the width.
+/// trailing edge catches up and both edges ease to a precise rest.
 class ElasticGlide {
   ElasticGlide._();
 
   /// How far the leading edge has travelled at timeline [t] (0–1).
   static double leadProgress(double t) {
     final x = (t / 0.56).clamp(0.0, 1.0);
-    return Curves.easeOutCubic.transform(x);
+    return motionLuxuryCurve.transform(x);
   }
 
   /// How far the trailing edge has travelled at timeline [t] (0–1).
   static double trailProgress(double t) {
     if (t <= 0.18) return 0;
     final x = ((t - 0.18) / 0.82).clamp(0.0, 1.0);
-    return Curves.easeOutCubic.transform(x);
-  }
-
-  /// Subtle overshoot near the end, as a fraction of travel distance.
-  static double settleBounce(double t) {
-    if (t < 0.74) return 0;
-    final s = ((t - 0.74) / 0.26).clamp(0.0, 1.0);
-    return math.sin(s * math.pi) * (1 - s) * 0.04;
+    return motionLuxuryCurve.transform(x);
   }
 
   /// Interpolate a pill from one rect to another with stretch-and-glide.
@@ -47,16 +40,14 @@ class ElasticGlide {
     final movingRight = toLeft + toWidth / 2 >= fromLeft + fromWidth / 2;
     final leadT = leadProgress(clamped);
     final trailT = trailProgress(clamped);
-    final travel = math.max((toLeft - fromLeft).abs(), (toRight - fromRight).abs());
-    final bounce = settleBounce(clamped) * travel;
 
     late double left;
     late double right;
     if (movingRight) {
-      right = fromRight + (toRight - fromRight) * leadT + bounce;
+      right = fromRight + (toRight - fromRight) * leadT;
       left = fromLeft + (toLeft - fromLeft) * trailT;
     } else {
-      left = fromLeft + (toLeft - fromLeft) * leadT - bounce;
+      left = fromLeft + (toLeft - fromLeft) * leadT;
       right = fromRight + (toRight - fromRight) * trailT;
     }
     if (right < left + 1) {

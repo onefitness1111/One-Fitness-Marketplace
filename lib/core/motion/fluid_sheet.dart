@@ -4,7 +4,7 @@ import "morph_sheet.dart";
 import "motion.dart";
 
 /// Bottom sheet that grows out of the widget that opened it, using the
-/// crisp ~320ms curve. Reduce Motion fades the sheet in.
+/// crisp ~440ms curve. Reduce Motion fades the sheet in.
 ///
 /// Sheets hug their content, stay below the status bar, and close from the
 /// handle, the close button, a downward swipe, or the dimmed scrim.

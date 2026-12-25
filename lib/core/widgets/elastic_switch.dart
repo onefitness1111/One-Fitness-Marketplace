@@ -9,8 +9,8 @@ import "tap_highlight.dart";
 /// On/off switch with the same Tap-pill stretch-and-glide as [SegmentedToggle].
 ///
 /// The thumb's leading edge races toward the destination, the trailing edge
-/// lags so the thumb elongates, then a short spring settle restores the
-/// round thumb. Track colour crossfades with the thumb.
+/// lags so the thumb elongates, then both edges ease to a precise rest.
+/// Track colour crossfades with the thumb.
 class ElasticSwitch extends StatefulWidget {
   const ElasticSwitch({
     super.key,

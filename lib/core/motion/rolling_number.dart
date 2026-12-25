@@ -107,7 +107,7 @@ class _RollingNumberState extends State<RollingNumber>
     super.initState();
     _to = widget.displayText;
     _from = _to;
-    _c = AnimationController(vsync: this, duration: motionLuxuryFast)
+    _c = AnimationController(vsync: this, duration: motionRoll)
       ..value = 1;
   }
 
@@ -124,7 +124,7 @@ class _RollingNumberState extends State<RollingNumber>
       _c.value = 1;
       return;
     }
-    _c.duration = widget.athletic ? motionAthletic : motionLuxuryFast;
+    _c.duration = widget.athletic ? motionAthletic : motionRoll;
     _c.forward(from: 0);
   }
 

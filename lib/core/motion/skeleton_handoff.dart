@@ -19,7 +19,7 @@ class _ShimmerSweepState extends State<ShimmerSweep>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1400),
+    duration: motionLoadingSweep,
   )..repeat();
 
   @override
@@ -227,7 +227,7 @@ class _SkeletonHandoffState extends State<SkeletonHandoff>
   );
   late final CurvedAnimation _curve = CurvedAnimation(
     parent: _c,
-    curve: Curves.easeInOut,
+    curve: motionLuxuryCurve,
   );
 
   @override

@@ -39,12 +39,12 @@ void main() {
   tearDown(() => AppColors.apply(AppPalette.dark));
 
   test("PR 3 timings sit on the existing motion kit", () {
-    expect(motionFluidButton, const Duration(milliseconds: 280));
-    expect(motionSwipeSnap, const Duration(milliseconds: 240));
+    expect(motionFluidButton, const Duration(milliseconds: 380));
+    expect(motionSwipeSnap, const Duration(milliseconds: 360));
     expect(swipeConfirmThreshold, 0.82);
     expect(motionLuxuryCurve, const Cubic(0.22, 1.0, 0.36, 1.0));
-    expect(motionButtonMorph, const Duration(milliseconds: 260));
-    expect(motionCrisp, motionLuxury);
+    expect(motionButtonMorph, const Duration(milliseconds: 380));
+    expect(motionCrisp, const Duration(milliseconds: 440));
   });
 
   testWidgets("FluidActionButton morphs idle to loading to success then settles", (tester) async {

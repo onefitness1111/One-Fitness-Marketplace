@@ -70,7 +70,7 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
   );
   late final AnimationController _finish = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 320),
+    duration: motionProgressFill,
   );
 
   Ticker? _ticker;
@@ -102,7 +102,7 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
         : motionButtonMorph;
     _finish.duration = reduceMotionOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 320);
+        : motionProgressFill;
   }
 
   @override
@@ -112,7 +112,7 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
     _morph.duration = reduce ? Duration.zero : motionButtonMorph;
     _finish.duration = reduce
         ? Duration.zero
-        : const Duration(milliseconds: 320);
+        : motionProgressFill;
 
     if (widget.running && !oldWidget.running) {
       _settled = false;
@@ -222,7 +222,7 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
             _morph.value > 0)) {
       if (_finish.value >= 1) return 1;
       return _heldProgress +
-          (1 - _heldProgress) * Curves.easeOutCubic.transform(_finish.value);
+          (1 - _heldProgress) * motionLuxuryCurve.transform(_finish.value);
     }
     if (!widget.running && _morph.value == 0) return 0;
     return _liveProgress();
@@ -241,8 +241,7 @@ class ButtonToProgressBarState extends State<ButtonToProgressBar>
       return _morph.value;
     }
     final t = _morph.value;
-    // easeOutBack overshoot, kept in a spring-like band.
-    return Curves.easeOutBack.transform(t).clamp(0.0, 1.08);
+    return motionLuxuryCurve.transform(t);
   }
 
   void _tap() {

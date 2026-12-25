@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "../chat/unread_dot.dart";
+import "../motion/motion.dart";
 import "../theme/app_colors.dart";
 import "../theme/text_scale.dart";
 
@@ -25,6 +26,7 @@ class AnimatedTabIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? AppColors.gold : AppColors.mute;
+    final duration = motionDurationOf(context, motionLuxury);
     return clampChromeMediaQuery(
       context,
       Column(
@@ -32,13 +34,14 @@ class AnimatedTabIcon extends StatelessWidget {
         children: [
           TweenAnimationBuilder<double>(
             tween: Tween<double>(end: selected ? 1.12 : 1.0),
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
+            duration: duration,
+            curve: motionLuxuryCurve,
             builder: (context, scale, child) =>
                 Transform.scale(scale: scale, child: child),
             child: TweenAnimationBuilder<Color?>(
               tween: ColorTween(end: color),
-              duration: const Duration(milliseconds: 200),
+              duration: duration,
+              curve: motionLuxuryCurve,
               builder: (context, c, _) => Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -51,7 +54,8 @@ class AnimatedTabIcon extends StatelessWidget {
           ),
           const SizedBox(height: 3),
           AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 200),
+            duration: duration,
+            curve: motionLuxuryCurve,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,

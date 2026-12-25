@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
+import "../../../core/motion/motion.dart";
 import "../../../core/theme/app_colors.dart";
 
 /// Where a meal section's open or closed choice is stored on this device.
@@ -134,8 +135,8 @@ class _MealFoldState extends State<MealFold> {
                         padding: const EdgeInsets.only(top: 1, right: 2),
                         child: AnimatedRotation(
                           turns: _open ? 0 : -0.25,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeInOut,
+                          duration: motionDurationOf(context, motionLuxury),
+                          curve: motionLuxuryCurve,
                           child: Icon(Icons.expand_more, size: 18, color: AppColors.txt),
                         ),
                       ),
@@ -167,8 +168,8 @@ class _MealFoldState extends State<MealFold> {
           ],
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeInOut,
+          duration: motionDurationOf(context, motionLuxury),
+          curve: motionLuxuryCurve,
           alignment: Alignment.topCenter,
           child: _open
               ? Padding(

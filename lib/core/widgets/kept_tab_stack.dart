@@ -143,7 +143,7 @@ class _KeptTabStackState extends State<KeptTabStack> with SingleTickerProviderSt
     return AnimatedBuilder(
       animation: _morph,
       builder: (context, _) {
-        final curved = Curves.easeOutCubic.transform(_morph.value);
+        final curved = motionCrispCurve.transform(_morph.value);
         return Stack(
           fit: StackFit.expand,
           children: [

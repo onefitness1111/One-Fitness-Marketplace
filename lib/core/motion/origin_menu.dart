@@ -171,8 +171,8 @@ class _OriginMenuRoute<T> extends PopupRoute<T> {
   ) {
     final curved = CurvedAnimation(
       parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeOutCubic,
+      curve: motionLuxuryCurve,
+      reverseCurve: motionLuxuryCurve,
     );
     if (reducedMotion || MediaQuery.disableAnimationsOf(context)) {
       return FadeTransition(opacity: curved, child: child);

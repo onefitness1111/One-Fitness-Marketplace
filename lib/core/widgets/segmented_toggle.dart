@@ -15,7 +15,7 @@ import "tap_highlight.dart";
 /// Pass [position] while a page is moving and the chip follows that
 /// fraction, stretching as it goes. Without it, a tap glides the chip with
 /// the Tap-pill stretch: the leading edge races ahead, the trailing edge
-/// lags, then a short spring settle snaps the pill back to segment width.
+/// lags, then both edges ease to a precise rest with no overshoot.
 class SegmentedToggle extends StatefulWidget {
   const SegmentedToggle({
     super.key,

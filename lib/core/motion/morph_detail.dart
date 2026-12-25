@@ -121,7 +121,7 @@ class _MorphDetailSwitchState extends State<MorphDetailSwitch>
         return AnimatedBuilder(
           animation: _controller,
           builder: (context, _) {
-            final t = (widget.curve ?? Curves.easeOutCubic).transform(_controller.value);
+            final t = (widget.curve ?? motionLuxuryCurve).transform(_controller.value);
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -219,7 +219,7 @@ class _MorphFromState extends State<MorphFrom> with SingleTickerProviderStateMix
       animation: _controller,
       builder: (context, child) {
         final origin = _origin;
-        final t = origin == null ? 1.0 : Curves.easeOutCubic.transform(_controller.value);
+        final t = origin == null ? 1.0 : motionLuxuryCurve.transform(_controller.value);
         return MorphingClip(
           t: t,
           origin: origin ?? idle,

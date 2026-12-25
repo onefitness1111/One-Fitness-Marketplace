@@ -82,7 +82,7 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
   Duration get transitionDuration => reducedMotion
       ? Duration.zero
       : origin == null
-          ? const Duration(milliseconds: 120)
+          ? motionCrisp
           : (duration ?? motionMorph);
 
   @override
@@ -119,8 +119,8 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
     } else {
       animation.animateTo(
         1,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
+        duration: motionDragSettle,
+        curve: motionLuxuryCurve,
       );
     }
   }
@@ -129,8 +129,8 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
   void cancelDrag() {
     controller?.animateTo(
       1,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+      duration: motionDragSettle,
+      curve: motionLuxuryCurve,
     );
   }
 
@@ -145,7 +145,7 @@ class MorphPageRoute<T> extends PageRoute<T> implements MorphDragRoute {
     final size = MediaQuery.sizeOf(context);
     final source = origin;
     final canMorph = !reduce && source != null && source.usableWithin(size);
-    final motionCurve = curve ?? Curves.easeOutCubic;
+    final motionCurve = curve ?? motionLuxuryCurve;
     final curved = CurvedAnimation(
       parent: animation,
       curve: motionCurve,

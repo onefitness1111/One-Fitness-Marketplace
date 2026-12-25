@@ -79,7 +79,7 @@ class _DrawerFromButtonState extends State<DrawerFromButton>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        final t = Curves.easeOutCubic.transform(_controller.value);
+        final t = motionLuxuryCurve.transform(_controller.value);
         return Transform.scale(
           alignment: Alignment.topLeft,
           scale: 0.9 + 0.1 * t,

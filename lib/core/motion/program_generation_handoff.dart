@@ -81,7 +81,7 @@ class _ProgramGenerationHandoffState extends State<ProgramGenerationHandoff> {
         return;
       }
       setState(() => _phase = _HandoffPhase.finishing);
-      Future<void>.delayed(const Duration(milliseconds: 340), () {
+      Future<void>.delayed(motionProgressFill, () {
         if (!mounted || _phase != _HandoffPhase.finishing) return;
         setState(() {
           _phase = widget.result != null ? _HandoffPhase.revealed : _HandoffPhase.idle;
@@ -195,7 +195,7 @@ class _ProgramBuildPlaceholderState extends State<ProgramBuildPlaceholder> {
       if (widget.failed || reduceMotionOf(context)) {
         setState(() => _holding = false);
       } else {
-        Future<void>.delayed(const Duration(milliseconds: 340), () {
+        Future<void>.delayed(motionProgressFill, () {
           if (mounted) setState(() => _holding = false);
         });
       }

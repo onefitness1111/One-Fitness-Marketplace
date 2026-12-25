@@ -35,6 +35,31 @@ void main() {
     expect(mid.left + mid.width, greaterThan(100));
   });
 
+  test("pill glide never overshoots the destination", () {
+    for (var i = 0; i <= 100; i++) {
+      final t = i / 100;
+      final rightward = ElasticGlide.pillRect(
+        t: t,
+        fromLeft: 0,
+        fromWidth: 100,
+        toLeft: 100,
+        toWidth: 100,
+      );
+      expect(rightward.left, greaterThanOrEqualTo(-0.01));
+      expect(rightward.left + rightward.width, lessThanOrEqualTo(200.01));
+
+      final leftward = ElasticGlide.pillRect(
+        t: t,
+        fromLeft: 100,
+        fromWidth: 100,
+        toLeft: 0,
+        toWidth: 100,
+      );
+      expect(leftward.left, greaterThanOrEqualTo(-0.01));
+      expect(leftward.left + leftward.width, lessThanOrEqualTo(200.01));
+    }
+  });
+
   testWidgets("segmented pill stretches mid-glide and settles on the target", (tester) async {
     var index = 0;
     await tester.pumpWidget(

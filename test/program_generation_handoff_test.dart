@@ -102,7 +102,7 @@ void main() {
 
       await tester.tap(find.text("Draft a workout"));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pump(const Duration(milliseconds: 380));
 
       expect(find.byKey(const Key("button-to-progress")), findsOneWidget);
       expect(find.byKey(const Key("button-to-progress-fill")), findsOneWidget);
@@ -142,7 +142,7 @@ void main() {
       await tester.pumpWidget(_app(const _Harness()));
       await tester.tap(find.text("Draft a workout"));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pump(const Duration(milliseconds: 380));
 
       expect(find.byKey(const Key("program-skeleton")), findsOneWidget);
       expect(find.byKey(const Key("skeleton-shimmer")), findsOneWidget);
@@ -150,7 +150,9 @@ void main() {
 
       tester.state<_HarnessState>(find.byType(_Harness)).succeed();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 360));
+      await tester.pump(const Duration(milliseconds: 460));
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pump(const Duration(milliseconds: 380));
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byKey(const Key("loaded-program")), findsOneWidget);
@@ -164,19 +166,19 @@ void main() {
     await tester.pumpWidget(_app(const _Harness()));
     await tester.tap(find.text("Draft a workout"));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump(const Duration(milliseconds: 380));
     expect(find.byKey(const Key("button-to-progress-percent")), findsOneWidget);
 
     tester.state<_HarnessState>(find.byType(_Harness)).fail();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump(const Duration(milliseconds: 380));
 
     expect(find.text("Draft a workout"), findsOneWidget);
     expect(find.byKey(const Key("button-to-progress-percent")), findsNothing);
 
     await tester.tap(find.text("Draft a workout"));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump(const Duration(milliseconds: 380));
     expect(find.byKey(const Key("button-to-progress-percent")), findsOneWidget);
   });
 

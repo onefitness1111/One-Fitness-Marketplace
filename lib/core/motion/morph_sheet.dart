@@ -61,7 +61,7 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
   Duration get transitionDuration => reducedMotion
       ? Duration.zero
       : origin == null
-          ? const Duration(milliseconds: 120)
+          ? motionCrisp
           : (duration ?? motionMorph);
 
   @override
@@ -115,13 +115,13 @@ class _MorphSheetRoute<T> extends PopupRoute<T> implements MorphDragRoute {
     if (animation.value < 0.75 || velocity > 700) {
       if (isCurrent) navigator?.pop();
     } else {
-      animation.animateTo(1, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic);
+      animation.animateTo(1, duration: motionDragSettle, curve: motionLuxuryCurve);
     }
   }
 
   @override
   void cancelDrag() {
-    controller?.animateTo(1, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic);
+    controller?.animateTo(1, duration: motionDragSettle, curve: motionLuxuryCurve);
   }
 }
 
@@ -162,7 +162,7 @@ class _MorphSheetHostState extends State<_MorphSheetHost> {
     final framed = _sheetFrame(context, widget.child);
     final reduce = widget.reducedMotion || MediaQuery.disableAnimationsOf(context);
     final source = widget.origin;
-    final motionCurve = widget.curve ?? Curves.easeOutCubic;
+    final motionCurve = widget.curve ?? motionLuxuryCurve;
     final curved = CurvedAnimation(parent: widget.animation, curve: motionCurve, reverseCurve: motionCurve);
 
     if (reduce || source == null) {
