@@ -14,7 +14,13 @@ enum BarbellLogMode { addedToBar, totalIncludingBar }
 enum DumbbellLogMode { perDumbbell, totalWeight }
 
 /// How a logged lift is entered. Canonical records stay total pounds.
-enum LoadKind { barbell, bilateralDumbbell, other }
+enum LoadKind { barbell, bilateralDumbbell, singleDumbbell, other }
+
+/// True for a pair of dumbbells or one dumbbell.
+extension LoadKindDumbbell on LoadKind {
+  bool get isDumbbell =>
+      this == LoadKind.bilateralDumbbell || this == LoadKind.singleDumbbell;
+}
 
 /// Local weight-logging choices. Defaults match the previous logger:
 /// pounds, total bar weight, and total dumbbell weight.
@@ -171,14 +177,37 @@ bool isBarbellLoad({required Iterable<String> equipment, required String name}) 
   return _textIndicatesBarbell(name);
 }
 
-/// Unilateral dumbbells stay a single implement. Only a pair is doubled.
+/// True when a dumbbell lift is one implement: unilateral laterality, or a
+/// name that reads as goblet, single-arm, one-arm, single-DB, or a
+/// Bulgarian split squat.
+bool isSingleDumbbellLoad({required String name, required String laterality}) {
+  if (laterality.trim().toLowerCase() == "unilateral") return true;
+  final n = _normalizeLoadText(name);
+  const hints = [
+    "goblet",
+    "single arm",
+    "one arm",
+    "single db",
+    "single dumbbell",
+    "single dumbell",
+    "1 db",
+    "1 dumbbell",
+    "bulgarian",
+  ];
+  return hints.any(n.contains);
+}
+
+/// Unilateral and other one-bell dumbbells stay a single implement.
+/// Only a pair is doubled.
 LoadKind loadKindFor({
   required Iterable<String> equipment,
   required String name,
   required String laterality,
 }) {
   if (isDumbbellLoad(equipment: equipment, name: name)) {
-    if (laterality.trim().toLowerCase() == "unilateral") return LoadKind.other;
+    if (isSingleDumbbellLoad(name: name, laterality: laterality)) {
+      return LoadKind.singleDumbbell;
+    }
     return LoadKind.bilateralDumbbell;
   }
   if (isBarbellLoad(equipment: equipment, name: name)) return LoadKind.barbell;
