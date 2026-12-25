@@ -6,6 +6,8 @@ class LoggedSet {
     this.targetReps = 0,
     this.completedReps,
     this.completedWeight,
+    this.completedTime,
+    this.completedDistance,
     this.completed = false,
   });
 
@@ -13,6 +15,8 @@ class LoggedSet {
   final int targetReps;
   final int? completedReps;
   final double? completedWeight;
+  final String? completedTime;
+  final String? completedDistance;
   final bool completed;
 }
 

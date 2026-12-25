@@ -11,6 +11,7 @@ import "../trainer/boxing/session_timer_setup.dart";
 import "../trainer/boxing/shared_boxing_timer_screen.dart";
 import "workout_history_list.dart";
 import "../../core/live_log/live_log_store.dart";
+import "../../core/live_log/workout_attempt.dart";
 import "../../core/live_log/current_live_day.dart";
 import "../../core/motion/motion.dart";
 import "../../core/motion/pr_bus.dart";
@@ -27,6 +28,8 @@ import "../../core/feature_flags.dart";
 import "../../core/theme/app_colors.dart";
 import "../../core/utils/date_utils.dart";
 import "../../core/utils/program_utils.dart";
+import "../../core/utils/rest_clock.dart";
+import "../../core/utils/set_completion.dart";
 import "../../core/utils/workout_logging.dart";
 import "../../data/models/exercise_def.dart";
 import "../client/log_progress/results_card.dart";
@@ -41,6 +44,7 @@ import "../../data/models/workout_log.dart";
 import "../client/plans/exercise_set_grid.dart";
 import "../client/plans/weight_logging_settings.dart";
 import "live_log_widgets.dart";
+import "rest_countdown_banner.dart";
 import "workout_full_list.dart";
 
 /// The session-logging state machine — active-programs list -> day list
@@ -212,7 +216,11 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
   final Map<String, SetDraft> _sessionData = {};
   bool _saved = false;
   bool _saving = false;
+  bool _saveFailed = false;
   WorkoutLogEntry? _finished;
+  String _attemptId = "";
+  int? _restSecondsLeft;
+  int _restEpoch = 0;
   DateTime? _openedAt;
   final Map<String, ExerciseDef> _swaps = {};
   final Map<String, String> _swapFrom = {};
@@ -585,11 +593,17 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
         final setNum = int.tryParse(parts.last);
         if (setNum == null) return;
         final matches = day?.exercises.where((e) => e.name == name) ?? const <ExercisePrescription>[];
-        final exerciseId = matches.isEmpty
-            ? name
-            : ((matches.first.exerciseId != null && matches.first.exerciseId!.isNotEmpty)
-                ? matches.first.exerciseId!
-                : matches.first.id);
+        final byId = day?.exercises.where((e) => e.id == name || e.exerciseId == name) ??
+            const <ExercisePrescription>[];
+        final exerciseId = byId.isNotEmpty
+            ? ((byId.first.exerciseId != null && byId.first.exerciseId!.isNotEmpty)
+                ? byId.first.exerciseId!
+                : byId.first.id)
+            : (matches.isEmpty
+                ? name
+                : ((matches.first.exerciseId != null && matches.first.exerciseId!.isNotEmpty)
+                    ? matches.first.exerciseId!
+                    : matches.first.id));
         if (v.reps != null && v.repsAt != null) {
           store.remember(
             sessionId: widget.sessionId,
@@ -599,6 +613,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
             field: "reps",
             raw: "${v.reps}",
             at: v.repsAt!,
+            programId: _currentProgram()?.id ?? "",
+            dayId: _dayId ?? "",
+            attemptId: _attemptId,
           );
         }
         if (v.weight != null && v.weightAt != null) {
@@ -612,6 +629,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
             field: "weight",
             raw: whole,
             at: v.weightAt!,
+            programId: _currentProgram()?.id ?? "",
+            dayId: _dayId ?? "",
+            attemptId: _attemptId,
           );
         }
       });
@@ -622,14 +642,19 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       final foreground = WidgetsBinding.instance.lifecycleState == null ||
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       for (final (name, setNum, weight) in weights) {
-        final best = bestLoggedWeightNamed(widget.client.workoutLogs, name);
-        PrBus.instance.consider(
-          exercise: name,
-          setNum: setNum,
-          weight: weight,
-          previousBest: best,
-          appInForeground: foreground,
-        );
+        final exercise = _exerciseNamed(name);
+        if (exercise != null) {
+          _considerCompletedPr(exercise, setNum);
+        } else {
+          final best = bestLoggedWeightNamed(widget.client.workoutLogs, name);
+          PrBus.instance.consider(
+            exercise: name,
+            setNum: setNum,
+            weight: weight,
+            previousBest: best,
+            appInForeground: foreground,
+          );
+        }
       }
     }
   }
@@ -655,6 +680,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
           exerciseId: exerciseId,
           setIndex: n,
           field: "reps",
+          programId: _currentProgram()?.id ?? "",
+          dayId: day.id,
+          attemptId: _attemptId,
         );
         final weight = store.raw(
           sessionId: widget.sessionId,
@@ -662,13 +690,44 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
           exerciseId: exerciseId,
           setIndex: n,
           field: "weight",
+          programId: _currentProgram()?.id ?? "",
+          dayId: day.id,
+          attemptId: _attemptId,
         );
-        if ((reps == null || reps.isEmpty) && (weight == null || weight.isEmpty)) continue;
-        final draft = _sessionData.putIfAbsent("${ex.name}__$n", () => SetDraft());
+        final time = store.raw(
+          sessionId: widget.sessionId,
+          clientId: widget.client.id,
+          exerciseId: exerciseId,
+          setIndex: 1,
+          field: "time",
+          programId: _currentProgram()?.id ?? "",
+          dayId: day.id,
+          attemptId: _attemptId,
+        );
+        final distance = store.raw(
+          sessionId: widget.sessionId,
+          clientId: widget.client.id,
+          exerciseId: exerciseId,
+          setIndex: 1,
+          field: "distance",
+          programId: _currentProgram()?.id ?? "",
+          dayId: day.id,
+          attemptId: _attemptId,
+        );
+        if ((reps == null || reps.isEmpty) &&
+            (weight == null || weight.isEmpty) &&
+            (time == null || time.isEmpty) &&
+            (distance == null || distance.isEmpty)) {
+          continue;
+        }
+        final draft = _sessionData.putIfAbsent("${ex.id}__$n", () => SetDraft());
         final parsedReps = liveLogReps(reps);
         final parsedWeight = liveLogWeight(weight);
         if (reps != null && reps.isNotEmpty) draft.reps = parsedReps;
         if (weight != null && weight.isNotEmpty) draft.weight = parsedWeight;
+        if (n == 1 && time != null && time.isNotEmpty) draft.time = time;
+        if (n == 1 && distance != null && distance.isNotEmpty) draft.distance = distance;
+        _sessionData["${ex.name}__$n"] = draft;
         _sessionData["${exerciseId}__$n"] = draft;
       }
     }
@@ -868,6 +927,8 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
           coachLed: widget.loggedBy != "client",
           showsPr: widget.loggedBy == "client" ? (n) => _showsPr(_shown(ex).name, n) : null,
           programId: prog.id,
+          dayIdForStore: activeDay.id,
+          attemptId: _attemptId,
           savedPrograms: _adopted?.savedPrograms ?? client.savedPrograms,
           liveDays: _adopted?.programDays ?? client.programDays,
           onSaveCue: (copy) => _persistCue(ex.id, copy),
@@ -939,6 +1000,20 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     );
   }
 
+  Future<void> _ensureAttempt(String dayId) async {
+    final prog = _currentProgram();
+    if (prog == null) return;
+    await WorkoutAttemptStore.instance.ensureLoaded();
+    await widget._store.ensureLoaded();
+    final attempt = WorkoutAttemptStore.instance.openOrCreate(
+      clientId: widget.client.id,
+      programId: prog.id,
+      dayId: dayId,
+      sessionId: widget.sessionId,
+    );
+    _attemptId = attempt.id;
+  }
+
   void _startDay(String dayId, {bool announce = true}) {
     setState(() {
       _dayId = dayId;
@@ -946,11 +1021,17 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       _openedAt = DateTime.now();
       _sessionData.clear();
       _focusIndex = 0;
+      _saveFailed = false;
+      _restSecondsLeft = null;
       // Only this day is live, even before the server row comes back.
       _liveDays = {dayId};
     });
     _scrollPlaceToTop();
-    _seedDraftsFromStore();
+    unawaited(() async {
+      await _ensureAttempt(dayId);
+      if (!mounted) return;
+      setState(_seedDraftsFromStore);
+    }());
     final prog = _currentProgram();
     _pendingLiveDayId = null;
     if (prog != null) {
@@ -1057,45 +1138,134 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
   // re-evaluates on a real setState. ExerciseSetGrid already calls its
   // own local setState per keystroke (to redraw its own hit/PR
   // highlighting), but that only rebuilds itself, not this parent.
+  SetDraft? _draftFor(ExercisePrescription exercise, int setNum) {
+    return _sessionData["${exercise.id}__$setNum"] ??
+        _sessionData["${exercise.exerciseId}__$setNum"] ??
+        _sessionData["${exercise.name}__$setNum"];
+  }
+
+  ExercisePrescription? _exerciseNamed(String exerciseName) {
+    final day = _currentDay();
+    if (day == null) return null;
+    for (final raw in day.exercises) {
+      final shown = _shown(raw);
+      if (shown.name == exerciseName || shown.id == exerciseName || shown.exerciseId == exerciseName) {
+        return shown;
+      }
+    }
+    return null;
+  }
+
   void _onSetChange(
     String exerciseName,
     int setNum,
     String field,
     Object? value,
   ) {
+    final exercise = _exerciseNamed(exerciseName);
     setState(() {
-      final key = "${exerciseName}__$setNum";
-      final draft = _sessionData.putIfAbsent(key, () => SetDraft());
+      final keys = <String>{
+        "${exerciseName}__$setNum",
+        if (exercise != null) "${exercise.id}__$setNum",
+        if (exercise?.exerciseId != null && exercise!.exerciseId!.isNotEmpty)
+          "${exercise.exerciseId}__$setNum",
+      };
+      SetDraft? draft;
+      for (final key in keys) {
+        draft = _sessionData[key] ?? draft;
+      }
+      draft ??= SetDraft();
       if (field == "reps") draft.reps = value as int?;
-      if (field == "weight") draft.weight = value as double?;
+      if (field == "weight") {
+        draft.weight = preservedCompletedWeight(
+          incoming: value as double?,
+          previous: draft.weight,
+        );
+      }
+      if (field == "time") draft.time = value as String?;
+      if (field == "distance") draft.distance = value as String?;
+      for (final key in keys) {
+        _sessionData[key] = draft;
+      }
     });
     // Shared with the other side right away (queued if offline).
-    _live?.setField(exerciseName, setNum, field, value);
+    if (field == "reps" || field == "weight") {
+      _live?.setField(exercise?.id ?? exerciseName, setNum, field, value);
+    }
     // Logging a set is what marks the client as working out now.
     _markLiveOnFirstSet();
-    if (widget.loggedBy == "client" && field == "weight") {
-      final weight = value as double?;
-      final best = bestLoggedWeightNamed(widget.client.workoutLogs, exerciseName);
-      final foreground = WidgetsBinding.instance.lifecycleState == null ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      PrBus.instance.consider(
-        exercise: exerciseName,
-        setNum: setNum,
-        weight: weight,
-        previousBest: best,
-        appInForeground: foreground,
-      );
-      if (weightIsPersonalRecord(previousBest: best, weight: weight)) {
-        unawaited(SupabaseService.awardMeritBadge(widget.client.id, "record_breaker"));
-      }
+    if (exercise != null) _maybeStartRest(exercise, setNum);
+    if (widget.loggedBy == "client" && exercise != null) {
+      _considerCompletedPr(exercise, setNum);
     }
   }
 
+  void _maybeStartRest(ExercisePrescription exercise, int setNum) {
+    final draft = _draftFor(exercise, setNum);
+    final kind = exerciseLogKind(exercise);
+    if (!setIsValidCompletion(
+      kind: kind,
+      reps: draft?.reps,
+      weight: draft?.weight,
+      time: draft?.time,
+      distance: draft?.distance,
+      roundsCompleted: exercise.rounds,
+    )) {
+      return;
+    }
+    final seconds = parseRestSeconds(exercise.rest);
+    if (seconds == null) return;
+    setState(() {
+      _restSecondsLeft = seconds;
+      _restEpoch++;
+    });
+  }
+
+  void _considerCompletedPr(ExercisePrescription exercise, int setNum) {
+    final draft = _draftFor(exercise, setNum);
+    final kind = exerciseLogKind(exercise);
+    if (!setIsValidCompletion(
+      kind: kind,
+      reps: draft?.reps,
+      weight: draft?.weight,
+      time: draft?.time,
+      distance: draft?.distance,
+    )) {
+      return;
+    }
+    final weight = draft?.weight;
+    final best = bestLoggedWeightNamed(widget.client.workoutLogs, exercise.name);
+    final foreground = WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    PrBus.instance.consider(
+      exercise: exercise.name,
+      setNum: setNum,
+      weight: weight,
+      previousBest: best,
+      appInForeground: foreground,
+    );
+    // record_breaker is a coach-awarded badge. A typed or completed PR
+    // never grants it by itself.
+  }
+
   bool _showsPr(String exerciseName, int setNum) {
-    final weight = _sessionData["${exerciseName}__$setNum"]?.weight;
+    final exercise = _exerciseNamed(exerciseName);
+    final draft = exercise == null
+        ? _sessionData["${exerciseName}__$setNum"]
+        : _draftFor(exercise, setNum);
+    if (exercise != null &&
+        !setIsValidCompletion(
+          kind: exerciseLogKind(exercise),
+          reps: draft?.reps,
+          weight: draft?.weight,
+          time: draft?.time,
+          distance: draft?.distance,
+        )) {
+      return false;
+    }
     return weightIsPersonalRecord(
       previousBest: bestLoggedWeightNamed(widget.client.workoutLogs, exerciseName),
-      weight: weight,
+      weight: draft?.weight,
     );
   }
 
@@ -1227,13 +1397,25 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       final ex = _shown(raw);
       final sets = List.generate(ex.sets > 0 ? ex.sets : 3, (i) {
         final setNum = i + 1;
-        final d = _sessionData["${ex.name}__$setNum"];
+        final d = _draftFor(ex, setNum);
+        final kind = exerciseLogKind(ex);
+        final previous = _previousCompletedWeight(ex, setNum);
+        final weight = preservedCompletedWeight(incoming: d?.weight, previous: previous);
         return LoggedSet(
           setNum: setNum,
           targetReps: ex.reps,
           completedReps: d?.reps,
-          completedWeight: d?.weight,
-          completed: d?.reps != null || d?.weight != null,
+          completedWeight: weight,
+          completedTime: d?.time,
+          completedDistance: d?.distance,
+          completed: setIsValidCompletion(
+            kind: kind,
+            reps: d?.reps,
+            weight: weight,
+            time: d?.time,
+            distance: d?.distance,
+            roundsCompleted: ex.rounds,
+          ),
         );
       });
       final catalogId = ex.exerciseId?.trim() ?? "";
@@ -1248,8 +1430,8 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       // One live session = one saved entry. Coach and client may both press
       // Save; the same id means the second save replaces the first instead of
       // logging the workout twice.
-      id: widget.liveSync
-          ? "live-${isoToday()}-${day.id}"
+      id: _attemptId.isNotEmpty
+          ? _attemptId
           : DateTime.now().microsecondsSinceEpoch.toString(),
       date: isoToday(),
       programId: prog.id,
@@ -1273,16 +1455,23 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
       ],
     );
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _saveFailed = false;
+    });
     try {
       await widget.onSave(entry);
     } catch (e) {
       if (mounted) {
-        setState(() => _saving = false);
+        setState(() {
+          _saving = false;
+          _saveFailed = true;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
               "Couldn't save — check your connection and try again.",
+              style: TextStyle(color: AppColors.statusYellow),
             ),
           ),
         );
@@ -1293,16 +1482,38 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     unawaited(LiveActivity.end(widget.client.id, isoToday(), dayId: day.id));
     if (!mounted) return;
     _detachLive();
+    final progId = prog.id;
+    widget._store.dropAttempt(
+      sessionId: widget.sessionId,
+      clientId: widget.client.id,
+      programId: progId,
+      dayId: day.id,
+      attemptId: _attemptId,
+    );
+    WorkoutAttemptStore.instance.clear(
+      clientId: widget.client.id,
+      programId: progId,
+      dayId: day.id,
+      sessionId: widget.sessionId,
+    );
     setState(() {
       _saving = false;
+      _saveFailed = false;
       _sessionData.clear();
       _finished = entry;
       _saved = true;
       _sessionStarted = false;
       _swaps.clear();
       _swapFrom.clear();
+      _attemptId = "";
+      _restSecondsLeft = null;
     });
     _writePlace();
+  }
+
+  double? _previousCompletedWeight(ExercisePrescription exercise, int setNum) {
+    final last = getLastSetData(widget.client, exercise.name, setNum, _dayId);
+    return last.weight > 0 ? last.weight : null;
   }
 
   @override
@@ -1748,14 +1959,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                                   selected: activeDay.id == d.id,
                                   trailingCheck: cycleCompleted.contains(d.id),
                                   onTap: () {
-                                    setState(() {
-                                      _dayId = d.id;
-                                      _sessionData.clear();
-                                      _focusIndex = 0;
-                                    });
-                                    _attachLive(prog, d.id);
-                                    _writePlace();
-                                    _scrollPlaceToTop();
+                                    _startDay(d.id, announce: false);
                                   },
                                 );
                               },
@@ -1765,7 +1969,21 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
                       ),
                     ),
                   if (_live != null)
-                    LiveSyncBanner(otherParty: widget.loggedBy == "client" ? "your coach" : "your client"),
+                    LiveSyncBanner(
+                      otherParty: widget.loggedBy == "client" ? "your coach" : "your client",
+                      saving: _saving,
+                      saved: _saved,
+                      failed: _saveFailed,
+                    ),
+                  if (_saving || _saveFailed || _saved)
+                    WorkoutSaveStatusLine(saving: _saving, saved: _saved, failed: _saveFailed),
+                  if (_restSecondsLeft != null)
+                    RestCountdownBanner(
+                      key: ValueKey("rest-$_restEpoch"),
+                      seconds: _restSecondsLeft!,
+                      onSkip: () => setState(() => _restSecondsLeft = null),
+                      onFinished: () {},
+                    ),
                   // One line on a phone. A Wrap dropped the last key onto a
                   // second line at 390 wide. Scale down only when the row
                   // is wider than the screen, so a wide layout stays full size.

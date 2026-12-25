@@ -47,6 +47,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Weight added to bar"));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text("Per dumbbell"));
     await tester.tap(find.text("Per dumbbell"));
     await tester.pumpAndSettle();
 
@@ -163,7 +164,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text("Wt (lbs)"), findsOneWidget);
+    expect(find.text("Each (kg)"), findsOneWidget);
     expect(find.text("Last Wt (lbs)"), findsOneWidget);
     expect(find.text("Wt (kg)"), findsNothing);
     expect(find.text("Last Wt (kg)"), findsNothing);

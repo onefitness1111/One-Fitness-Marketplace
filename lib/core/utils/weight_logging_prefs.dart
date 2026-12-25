@@ -24,16 +24,24 @@ extension LoadKindDumbbell on LoadKind {
 
 /// Local weight-logging choices. Defaults match the previous logger:
 /// pounds, total bar weight, and total dumbbell weight.
+/// Bars a gym may load. Canonical storage stays total pounds.
+const selectableBarWeightsLb = [15.0, 25.0, 35.0, 45.0, 55.0, 65.0];
+
 class WeightLoggingPrefs {
   const WeightLoggingPrefs({
     this.unit = WeightUnit.lbs,
     this.barbell = BarbellLogMode.totalIncludingBar,
     this.dumbbell = DumbbellLogMode.totalWeight,
+    this.barWeightLb = 45.0,
   });
 
   final WeightUnit unit;
   final BarbellLogMode barbell;
   final DumbbellLogMode dumbbell;
+
+  /// Empty-bar weight used only when converting a newly typed added-to-bar
+  /// entry. Saved logs keep the total that was stored.
+  final double barWeightLb;
 
   String get unitLabel => unit == WeightUnit.kg ? "kg" : "lbs";
 
@@ -41,11 +49,13 @@ class WeightLoggingPrefs {
     WeightUnit? unit,
     BarbellLogMode? barbell,
     DumbbellLogMode? dumbbell,
+    double? barWeightLb,
   }) {
     return WeightLoggingPrefs(
       unit: unit ?? this.unit,
       barbell: barbell ?? this.barbell,
       dumbbell: dumbbell ?? this.dumbbell,
+      barWeightLb: barWeightLb ?? this.barWeightLb,
     );
   }
 
@@ -54,11 +64,12 @@ class WeightLoggingPrefs {
     return other is WeightLoggingPrefs &&
         other.unit == unit &&
         other.barbell == barbell &&
-        other.dumbbell == dumbbell;
+        other.dumbbell == dumbbell &&
+        other.barWeightLb == barWeightLb;
   }
 
   @override
-  int get hashCode => Object.hash(unit, barbell, dumbbell);
+  int get hashCode => Object.hash(unit, barbell, dumbbell, barWeightLb);
 }
 
 /// Phone-local prefs. Trainer and client each keep their own logging
@@ -72,6 +83,7 @@ class WeightLoggingStore extends ChangeNotifier {
   static const unitKey = "weight_logging_unit_v1";
   static const barbellKey = "weight_logging_barbell_v1";
   static const dumbbellKey = "weight_logging_dumbbell_v1";
+  static const barWeightKey = "weight_logging_bar_lb_v1";
 
   final Future<SharedPreferences> Function() _preferences;
 
@@ -95,6 +107,7 @@ class WeightLoggingStore extends ChangeNotifier {
         dumbbell: prefs.getString(dumbbellKey) == "per"
             ? DumbbellLogMode.perDumbbell
             : DumbbellLogMode.totalWeight,
+        barWeightLb: _readBarWeight(prefs.getDouble(barWeightKey)),
       );
       notifyListeners();
     } catch (_) {
@@ -116,6 +129,7 @@ class WeightLoggingStore extends ChangeNotifier {
         dumbbellKey,
         next.dumbbell == DumbbellLogMode.perDumbbell ? "per" : "total",
       );
+      await prefs.setDouble(barWeightKey, next.barWeightLb);
     } catch (_) {}
   }
 
@@ -222,7 +236,7 @@ double enteredToCanonicalLbs({
 }) {
   var lbs = prefs.unit == WeightUnit.kg ? kgToLbs(entered) : entered;
   if (kind == LoadKind.barbell && prefs.barbell == BarbellLogMode.addedToBar) {
-    lbs += barWeightLb;
+    lbs += prefs.barWeightLb;
   }
   if (kind == LoadKind.bilateralDumbbell && prefs.dumbbell == DumbbellLogMode.perDumbbell) {
     lbs *= 2;
@@ -239,7 +253,7 @@ double canonicalLbsToEntered({
 }) {
   var lbs = totalLbs;
   if (kind == LoadKind.barbell && prefs.barbell == BarbellLogMode.addedToBar) {
-    lbs = lbs - barWeightLb;
+    lbs = lbs - prefs.barWeightLb;
     if (lbs < 0) lbs = 0;
   }
   if (kind == LoadKind.bilateralDumbbell && prefs.dumbbell == DumbbellLogMode.perDumbbell) {
@@ -262,3 +276,27 @@ String displayLoggedWeight({
 
 /// Canonical pounds as the live-log / session text.
 String canonicalWeightRaw(double totalLbs) => formatLoggedWeight(totalLbs);
+
+/// Label for the weight box. Logging settings change how a new number is
+/// typed; they never change how a saved weight is shown.
+String weightInputLabel({
+  required WeightLoggingPrefs prefs,
+  required LoadKind kind,
+}) {
+  final unit = prefs.unitLabel;
+  if (kind == LoadKind.barbell && prefs.barbell == BarbellLogMode.addedToBar) {
+    return "Add ($unit)";
+  }
+  if (kind == LoadKind.bilateralDumbbell && prefs.dumbbell == DumbbellLogMode.perDumbbell) {
+    return "Each ($unit)";
+  }
+  return "Wt ($unit)";
+}
+
+double _readBarWeight(double? stored) {
+  if (stored == null) return barWeightLb;
+  for (final size in selectableBarWeightsLb) {
+    if ((size - stored).abs() < 0.01) return size;
+  }
+  return barWeightLb;
+}

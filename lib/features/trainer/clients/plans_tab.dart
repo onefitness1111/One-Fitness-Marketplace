@@ -5,6 +5,7 @@ import "../../../core/navigation/local_back_stack.dart";
 import "../../../core/programs/client_tips.dart";
 import "../../../core/programs/plan_template.dart";
 import "../../../core/programs/program_edit.dart";
+import "../../../core/programs/single_active_program.dart";
 import "../../../core/programs/suggested_days.dart";
 import "../../../core/programs/suggested_days_view.dart";
 import "../../../core/supabase/supabase_service.dart";
@@ -308,7 +309,8 @@ class _ProgramsPanelState extends ConsumerState<_ProgramsPanel> {
 
   Future<void> _approveWorkoutDraft(SavedProgram draft) async {
     if (!await _confirmReplaceLiveSplit()) return;
-    final next = _record.savedPrograms.map((p) => p.id == draft.id ? withApprovedLabel(p) : p).toList();
+    final labeled = _record.savedPrograms.map((p) => p.id == draft.id ? withApprovedLabel(p) : p).toList();
+    final next = withSingleActiveProgram(programs: labeled, activeId: draft.id);
     final active = next.firstWhere((p) => p.id == draft.id);
     setState(() {
       _busy = true;
@@ -1346,7 +1348,7 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final record = _record;
     if (record == null) return;
     if (!await _confirmReplace(record)) return;
-    final next = record.savedPrograms.map((x) => x.id == p.id ? x.copyWith(status: "active") : x).toList();
+    final next = withSingleActiveProgram(programs: record.savedPrograms, activeId: p.id);
     final active = next.firstWhere((x) => x.id == p.id);
     await _run(() async {
       await saveClientProgramAndSplit(
@@ -1414,7 +1416,8 @@ class _CurrentProgramPageState extends ConsumerState<_CurrentProgramPage> {
     final record = _record;
     if (record == null) return;
     if (!await _confirmReplace(record)) return;
-    final next = [for (final program in record.savedPrograms) program.id == draft.id ? withApprovedLabel(program) : program];
+    final labeled = [for (final program in record.savedPrograms) program.id == draft.id ? withApprovedLabel(program) : program];
+    final next = withSingleActiveProgram(programs: labeled, activeId: draft.id);
     final active = next.firstWhere((program) => program.id == draft.id);
     await _run(() async {
       await saveClientProgramAndSplit(

@@ -327,9 +327,15 @@ SavedProgram? _libraryWrite({
   required SavedProgram updated,
   required bool publishLibrary,
 }) {
+  // A client's assigned copy stays separate from the library template.
+  // The library row changes only when that row itself is being edited, or
+  // when the coach explicitly publishes.
   if (source != null) {
     if (source.id == updated.id) return updated;
-    return source.copyWith(programDays: updated.programDays, modifiedAt: updated.modifiedAt);
+    if (publishLibrary) {
+      return source.copyWith(programDays: updated.programDays, modifiedAt: updated.modifiedAt);
+    }
+    return null;
   }
   if (publishLibrary) return updated;
   return null;

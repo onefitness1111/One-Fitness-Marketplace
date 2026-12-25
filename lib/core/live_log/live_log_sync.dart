@@ -246,6 +246,7 @@ class LiveLogController {
         callback: (payload) {
           final rec = payload.newRecord;
           if (rec.isNotEmpty && (rec["log_date"]?.toString() != date || rec["day_id"]?.toString() != dayId)) return;
+          if (rec.isNotEmpty && programId.isNotEmpty && rec["program_id"] != null && rec["program_id"].toString() != programId) return;
           if (table == "live_set_logs") {
             if (rec.isNotEmpty) _applyRow(rec);
             _bumpRemote();
@@ -270,7 +271,9 @@ class LiveLogController {
   Future<void> _reload() async {
     try {
       final c = SupabaseService.client;
-      final rows = await c.from("live_set_logs").select().eq("client_id", clientId).eq("log_date", date).eq("day_id", dayId);
+      var rowQuery = c.from("live_set_logs").select().eq("client_id", clientId).eq("log_date", date).eq("day_id", dayId);
+      if (programId.isNotEmpty) rowQuery = rowQuery.eq("program_id", programId);
+      final rows = await rowQuery;
       final noteRows = await c.from("live_log_notes").select().eq("client_id", clientId).eq("log_date", date).eq("day_id", dayId).order("created_at");
       if (_disposed) return;
       for (final r in rows) {

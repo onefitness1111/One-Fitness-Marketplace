@@ -105,8 +105,24 @@ class LiveLogStore {
     required String exerciseId,
     required int setIndex,
     required String field,
-  }) =>
-      [sessionId, clientId, exerciseId, "$setIndex", field].join("\u001f");
+    String programId = "",
+    String dayId = "",
+    String attemptId = "",
+  }) {
+    if (programId.isEmpty && dayId.isEmpty && attemptId.isEmpty) {
+      return [sessionId, clientId, exerciseId, "$setIndex", field].join("\u001f");
+    }
+    return [
+      sessionId,
+      clientId,
+      programId,
+      dayId,
+      attemptId,
+      exerciseId,
+      "$setIndex",
+      field,
+    ].join("\u001f");
+  }
 
   Future<void> ensureLoaded() {
     if (_loaded) return Future.value();
@@ -129,6 +145,9 @@ class LiveLogStore {
     required String field,
     required String raw,
     required DateTime at,
+    String programId = "",
+    String dayId = "",
+    String attemptId = "",
   }) {
     final k = key(
       sessionId: sessionId,
@@ -136,6 +155,9 @@ class LiveLogStore {
       exerciseId: exerciseId,
       setIndex: setIndex,
       field: field,
+      programId: programId,
+      dayId: dayId,
+      attemptId: attemptId,
     );
     final cur = _cells[k];
     final stamp = at.toUtc();
@@ -151,15 +173,49 @@ class LiveLogStore {
     required String exerciseId,
     required int setIndex,
     required String field,
-  }) =>
-      _cells[key(
-        sessionId: sessionId,
-        clientId: clientId,
-        exerciseId: exerciseId,
-        setIndex: setIndex,
-        field: field,
-      )]
-          ?.raw;
+    String programId = "",
+    String dayId = "",
+    String attemptId = "",
+  }) {
+    final scoped = _cells[key(
+      sessionId: sessionId,
+      clientId: clientId,
+      exerciseId: exerciseId,
+      setIndex: setIndex,
+      field: field,
+      programId: programId,
+      dayId: dayId,
+      attemptId: attemptId,
+    )]
+        ?.raw;
+    if (scoped != null) return scoped;
+    if (programId.isEmpty && dayId.isEmpty && attemptId.isEmpty) return null;
+    // Older drafts used session + client + exercise only. Read them once so
+    // a reopen still shows the typed numbers, then later writes stay scoped.
+    return _cells[key(
+      sessionId: sessionId,
+      clientId: clientId,
+      exerciseId: exerciseId,
+      setIndex: setIndex,
+      field: field,
+    )]
+        ?.raw;
+  }
+
+  /// Drops only this completed attempt's draft cells.
+  void dropAttempt({
+    required String sessionId,
+    required String clientId,
+    required String programId,
+    required String dayId,
+    required String attemptId,
+  }) {
+    if (attemptId.isEmpty) return;
+    final prefix = [sessionId, clientId, programId, dayId, attemptId].join("\u001f");
+    final before = _cells.length;
+    _cells.removeWhere((k, _) => k.startsWith("$prefix\u001f"));
+    if (_cells.length != before) unawaited(_write());
+  }
 
   /// The open workout for one live session and one client.
   ///
