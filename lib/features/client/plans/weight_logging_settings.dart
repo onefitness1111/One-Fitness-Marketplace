@@ -88,7 +88,7 @@ class _WeightLoggingSettingsSheetState extends State<WeightLoggingSettingsSheet>
           ),
           const SizedBox(height: 4),
           Text(
-            "Saved lifts stay total pounds. These choices only change how you enter and read them.",
+            "Saved lifts stay total pounds and always display the same. These choices only change how you enter a new weight.",
             style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.35),
           ),
           const SizedBox(height: 16),

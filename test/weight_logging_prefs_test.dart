@@ -108,6 +108,139 @@ void main() {
     );
   });
 
+  test("displayLoggedWeight always returns the canonical stored weight", () {
+    const combinations = [
+      WeightLoggingPrefs(),
+      WeightLoggingPrefs(barbell: BarbellLogMode.addedToBar),
+      WeightLoggingPrefs(dumbbell: DumbbellLogMode.perDumbbell),
+      WeightLoggingPrefs(
+        barbell: BarbellLogMode.addedToBar,
+        dumbbell: DumbbellLogMode.perDumbbell,
+      ),
+      WeightLoggingPrefs(unit: WeightUnit.kg),
+      WeightLoggingPrefs(
+        unit: WeightUnit.kg,
+        barbell: BarbellLogMode.addedToBar,
+        dumbbell: DumbbellLogMode.perDumbbell,
+      ),
+    ];
+    const cases = <(double, LoadKind, String)>[
+      (8, LoadKind.other, "8"),
+      (12, LoadKind.other, "12"),
+      (35, LoadKind.other, "35"),
+      (40, LoadKind.other, "40"),
+      (135, LoadKind.barbell, "135"),
+      (20, LoadKind.bilateralDumbbell, "20"),
+    ];
+    for (final prefs in combinations) {
+      for (final (total, kind, shown) in cases) {
+        expect(
+          displayLoggedWeight(totalLbs: total, prefs: prefs, kind: kind),
+          shown,
+          reason: "prefs=$prefs kind=$kind total=$total",
+        );
+      }
+    }
+  });
+
+  test("loadKindFor treats mats, kettlebells, and unknown kit as other", () {
+    expect(
+      loadKindFor(equipment: ["Mat"], name: "Dead bug", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      isBarbellLoad(equipment: ["Mat"], name: "Dead bug"),
+      isFalse,
+    );
+    expect(
+      loadKindFor(equipment: ["Kettlebell"], name: "Goblet squat", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      isBarbellLoad(equipment: ["Kettlebell"], name: "Goblet squat"),
+      isFalse,
+    );
+    expect(
+      loadKindFor(equipment: ["Bodyweight"], name: "Push-up", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      loadKindFor(equipment: ["Resistance Band"], name: "Band pull-apart", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      loadKindFor(equipment: ["Sled"], name: "Sled push", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      loadKindFor(equipment: ["Medicine Ball"], name: "Med ball slam", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      loadKindFor(equipment: const [], name: "Dead bug", laterality: "bilateral"),
+      LoadKind.other,
+    );
+    expect(
+      loadKindFor(equipment: const [], name: "Bench Press", laterality: "bilateral"),
+      LoadKind.other,
+    );
+  });
+
+  test("loadKindFor classifies actual barbell, EZ bar, trap/hex bar, and landmine lifts", () {
+    expect(
+      loadKindFor(equipment: ["Barbell"], name: "Barbell bench press", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+    expect(
+      isBarbellLoad(equipment: ["Barbell"], name: "Barbell bench press"),
+      isTrue,
+    );
+    expect(
+      loadKindFor(equipment: const [], name: "Barbell bench press", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+    expect(
+      loadKindFor(equipment: ["EZ Bar"], name: "EZ-bar curl", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Trap Bar"], name: "Trap bar deadlift", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Hex Bar"], name: "Hex bar deadlift", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Landmine"], name: "Landmine press", laterality: "bilateral"),
+      LoadKind.barbell,
+    );
+  });
+
+  test("enteredToCanonicalLbs adds 45 lb only for real barbells in added-to-bar mode", () {
+    const added = WeightLoggingPrefs(barbell: BarbellLogMode.addedToBar);
+    final bench = loadKindFor(
+      equipment: ["Barbell"],
+      name: "Barbell bench press",
+      laterality: "bilateral",
+    );
+    final deadBug = loadKindFor(
+      equipment: ["Mat"],
+      name: "Dead bug",
+      laterality: "bilateral",
+    );
+    final goblet = loadKindFor(
+      equipment: ["Kettlebell"],
+      name: "Goblet squat",
+      laterality: "bilateral",
+    );
+    expect(enteredToCanonicalLbs(entered: 90, prefs: added, kind: bench), 135);
+    expect(enteredToCanonicalLbs(entered: 8, prefs: added, kind: deadBug), 8);
+    expect(enteredToCanonicalLbs(entered: 12, prefs: added, kind: deadBug), 12);
+    expect(enteredToCanonicalLbs(entered: 35, prefs: added, kind: goblet), 35);
+    expect(enteredToCanonicalLbs(entered: 40, prefs: added, kind: goblet), 40);
+  });
+
   test("dumbbell tap breakdown shows each bell and the pair total", () {
     final lbs = dumbbellLoadBreakdown(totalLbs: 70, kg: false);
     expect(lbs.body, "Per dumbbell: 35 lb each (70 lb total)");
