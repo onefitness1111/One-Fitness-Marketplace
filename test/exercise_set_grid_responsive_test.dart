@@ -190,8 +190,10 @@ void main() {
     expect(savedWeight, 70);
 
     await tester.tap(find.text("Sugg. 70").first);
-    await tester.pumpAndSettle();
-    expect(find.text("Per dumbbell: 35 lb each (70 lb total)"), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text("Per hand: 35 lb"), findsOneWidget);
+    expect(find.text("Exact pair"), findsOneWidget);
   });
 }
 
