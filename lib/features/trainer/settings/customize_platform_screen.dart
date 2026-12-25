@@ -713,15 +713,14 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   if (kBeepYourCoachEnabled) ...[
                     const SizedBox(height: 10),
                     const SectionLabel("Beep Your Coach — alert sounds"),
-                    const HintBox(text: "What a coach's phone plays when a client beeps during a semi-private session. One choice per request type, applied to every coach. Tap a sound to hear it."),
-                    for (final kind in BeepKind.values)
-                      _BeepSoundRow(
-                        kind: kind,
-                        selectedId: s.beepSounds[kind.key] ?? defaultSoundId(kind),
-                        onChange: (id) => _set((d) => d.copyWith(
-                              beepSounds: {...d.beepSounds, kind.key: id},
-                            )),
-                      ),
+                    const HintBox(text: "What a coach's phone plays when a client taps Beep Your Coach for a spot during a live session. Applied to every coach. Tap a sound to preview."),
+                    _BeepSoundRow(
+                      kind: BeepKind.spot,
+                      selectedId: s.beepSounds[BeepKind.spot.key] ?? defaultSoundId(BeepKind.spot),
+                      onChange: (id) => _set((d) => d.copyWith(
+                            beepSounds: {...d.beepSounds, BeepKind.spot.key: id},
+                          )),
+                    ),
                   ],
                 ],
                 if (_saveError != null) ...[

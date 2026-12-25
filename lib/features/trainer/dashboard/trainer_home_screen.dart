@@ -48,6 +48,7 @@ import "../schedule/client_move_sheet.dart";
 import "attention_group_section.dart";
 import "needs_attention_section.dart";
 import "live_workouts_card.dart";
+import "coach_live_client_switcher.dart";
 import "../beep/coach_beep_alerts.dart";
 import "../../../core/widgets/session_timer.dart";
 import "../shell/trainer_shell_state.dart";
@@ -686,54 +687,22 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
             if (loggable.length > 1)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-                child: SizedBox(
-                  height: 62,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: loggable.length,
-                    separatorBuilder: (context, i) => const SizedBox(width: 8),
-                    itemBuilder: (context, i) {
-                      final b = loggable[i];
-                      final person = resolveAttendee(b.clientId, roster, trainers);
-                      final active = b.clientId == activeClientId;
-                      return TapHighlight(
-                        onTapFrom: active
-                            ? null
-                            : (chip) {
-                                _focusOrigin = MorphOrigin.capture(chip, radius: BorderRadius.circular(10));
-                                LiveLogStore.instance.rememberPlace(clientId: b.clientId, slot: slot);
-                                setState(() => held.clientId = b.clientId);
-                              },
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          width: 76,
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: active ? AppColors.gold : AppColors.card,
-                            border: Border.all(color: active ? AppColors.gold : AppColors.line),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Avatar(src: person.photo, name: person.name, size: 26, active: active),
-                              const SizedBox(height: 3),
-                              Text(
-                                person.name.split(" ").first,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                                  color: active ? AppColors.onGold : AppColors.mute,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                child: CoachLiveClientSwitcher(
+                  clients: [
+                    for (final b in loggable)
+                      CoachLiveClient(
+                        id: b.clientId,
+                        name: resolveAttendee(b.clientId, roster, trainers).name,
+                        photo: resolveAttendee(b.clientId, roster, trainers).photo,
+                      ),
+                  ],
+                  selectedClientId: activeClientId,
+                  trainerId: held.trainerId,
+                  onSelect: (clientId, origin) {
+                    _focusOrigin = origin;
+                    LiveLogStore.instance.rememberPlace(clientId: clientId, slot: slot);
+                    setState(() => held.clientId = clientId);
+                  },
                 ),
               ),
             Expanded(
@@ -870,7 +839,9 @@ class _TrainerHomeScreenState extends ConsumerState<TrainerHomeScreen> {
       liveSession = !kBeepYourCoachEnabled
           ? sessionStack
           : CoachBeepAlerts(
-              trainerId: trainerAuth ?? "",
+              trainerId: activeHeld.trainerId.isNotEmpty
+                  ? activeHeld.trainerId
+                  : (trainerAuth ?? ""),
               child: sessionStack,
             );
     }

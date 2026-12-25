@@ -18,9 +18,11 @@ import "package:onefitness/data/models/client_info.dart";
 import "package:onefitness/data/models/live_session.dart";
 import "package:onefitness/data/providers/beep_providers.dart";
 import "package:onefitness/data/providers/client_providers.dart";
+import "package:onefitness/data/providers/trainer_providers.dart";
 import "package:onefitness/features/client/beep/beep_bar.dart";
 import "package:onefitness/features/shared/live_log_widgets.dart";
 import "package:onefitness/features/trainer/beep/coach_beep_alerts.dart";
+import "package:onefitness/features/trainer/settings/customize_platform_screen.dart";
 
 LiveSession _liveRun() => LiveSession(
       id: "run-1",
@@ -102,6 +104,7 @@ void main() {
       "lib/features/client/beep/beep_bar.dart",
       "lib/features/client/beep/client_live_session_layer.dart",
       "lib/features/trainer/beep/coach_beep_alerts.dart",
+      "lib/features/trainer/dashboard/coach_live_client_switcher.dart",
       "lib/features/trainer/dashboard/trainer_home_screen.dart",
       "lib/features/trainer/settings/customize_platform_screen.dart",
       "lib/core/notifications/push_service.dart",
@@ -123,6 +126,27 @@ void main() {
     expect(src.contains('"Beep Your Coach"'), isTrue);
     expect(src.contains('"Help"'), isFalse);
     expect(src.contains('"Done"'), isFalse);
+  });
+
+  test("coach Spot alerts use gold, never danger red", () {
+    final src = File("lib/features/trainer/beep/coach_beep_alerts.dart").readAsStringSync();
+    expect(src.contains("AppColors.danger"), isFalse);
+    expect(src.contains("AppColors.gold"), isTrue);
+    expect(src.contains("AppColors.onGold"), isTrue);
+    expect(src.contains('"needs a spot"'), isTrue);
+    expect(src.contains('"needs help"'), isFalse);
+  });
+
+  test("owner alert sounds list Spot only", () {
+    final src = File("lib/features/trainer/settings/customize_platform_screen.dart").readAsStringSync();
+    expect(src.contains("for (final kind in BeepKind.values)"), isFalse);
+    expect(src.contains("kind: BeepKind.spot"), isTrue);
+    expect(
+      src.contains(
+        "What a coach's phone plays when a client taps Beep Your Coach for a spot during a live session. Applied to every coach. Tap a sound to preview.",
+      ),
+      isTrue,
+    );
   });
 
   testWidgets("BeepBar stays hidden until a coach-led session is active", (tester) async {
@@ -258,6 +282,120 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(sentExercise, "Squat");
+  });
+
+  testWidgets("Spot popup is gold in Dark Mode and Light Mode", (tester) async {
+    Future<void> pumpPopup(AppPalette palette) async {
+      AppColors.apply(palette);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(trainerRosterProvider.notifier).setAll(const [
+        ClientInfo(id: "demo-alex", name: "Alex Morgan"),
+      ]);
+      container.read(beepsProvider.notifier).setAll([_spot()]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.current,
+            home: const CoachBeepAlerts(
+              trainerId: "coach-1",
+              child: Text("session body"),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text("Alex Morgan needs a spot — Bench Press"), findsOneWidget);
+      expect(find.text("On my way"), findsOneWidget);
+      expect(find.text("needs help"), findsNothing);
+
+      final popup = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(CoachBeepAlerts),
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).border != null,
+          ),
+        ).first,
+      );
+      final border = (popup.decoration as BoxDecoration).border! as Border;
+      expect(border.top.color, AppColors.gold);
+      expect(border.top.color, isNot(AppColors.danger));
+
+      final button = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, "On my way"));
+      expect(button.style?.backgroundColor?.resolve({}), AppColors.gold);
+      expect(button.style?.foregroundColor?.resolve({}), AppColors.onGold);
+    }
+
+    await pumpPopup(AppPalette.dark);
+    await pumpPopup(AppPalette.light);
+  });
+
+  testWidgets("owner can acknowledge a Spot sent to the session coach", (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(trainerRosterProvider.notifier).setAll(const [
+      ClientInfo(id: "demo-alex", name: "Alex Morgan"),
+    ]);
+    container.read(beepsProvider.notifier).setAll([_spot()]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: CoachBeepAlerts(
+            trainerId: "owner",
+            child: Text("session body"),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text("Alex Morgan needs a spot — Bench Press"), findsOneWidget);
+  });
+
+  testWidgets("owner alert sounds show only the Spot row", (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(trainerAuthProvider.notifier).signIn("owner");
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: CustomizePlatformScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text("Workouts & General").last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final sounds = find.text("BEEP YOUR COACH — ALERT SOUNDS");
+    await tester.scrollUntilVisible(
+      sounds,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(sounds, findsOneWidget);
+    expect(
+      find.text(
+        "What a coach's phone plays when a client taps Beep Your Coach for a spot during a live session. Applied to every coach. Tap a sound to preview.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text("Spot"), findsOneWidget);
+    expect(find.text("Help"), findsNothing);
+    expect(find.text("Done"), findsNothing);
+    expect(find.text("A client is stuck or unsure."), findsNothing);
+    expect(find.text("A client finished an exercise."), findsNothing);
   });
 
   testWidgets("CoachBeepAlerts still wraps the session while the feature is on", (tester) async {
