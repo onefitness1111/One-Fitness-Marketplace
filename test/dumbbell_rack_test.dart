@@ -15,6 +15,7 @@ void main() {
   test("standard pairs match exactly", () {
     expect(matchDumbbellRack(7.5).exact, isTrue);
     expect(matchDumbbellRack(7.5).note, "Exact pair");
+    expect(matchDumbbellRack(7.5).noteFor(pair: false), "Exact dumbbell");
     expect(matchDumbbellRack(35).exact, isTrue);
     expect(matchDumbbellRack(200).exact, isTrue);
     expect(matchDumbbellRack(5).exact, isTrue);

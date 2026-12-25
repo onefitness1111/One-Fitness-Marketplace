@@ -14,7 +14,9 @@ enum BarbellLogMode { addedToBar, totalIncludingBar }
 enum DumbbellLogMode { perDumbbell, totalWeight }
 
 /// How a logged lift is entered. Canonical records stay total pounds.
-enum LoadKind { barbell, bilateralDumbbell, other }
+/// Unilateral, goblet, and other one-bell dumbbell lifts use [singleDumbbell]
+/// so the loading sheet can draw one implement instead of a pair.
+enum LoadKind { barbell, bilateralDumbbell, singleDumbbell, other }
 
 /// Local weight-logging choices. Defaults match the previous logger:
 /// pounds, total bar weight, and total dumbbell weight.
@@ -171,16 +173,37 @@ bool isBarbellLoad({required Iterable<String> equipment, required String name}) 
   return _textIndicatesBarbell(name);
 }
 
+/// True when the name itself describes a one-bell dumbbell lift.
+bool isSingleDumbbellName(String name) {
+  final n = _normalizeLoadText(name);
+  if (n.contains("goblet")) return true;
+  if (n.contains("single arm") || n.contains("one arm")) return true;
+  if (n.contains("single db") || n.contains("single dumbbell") || n.contains("single dumbell")) {
+    return true;
+  }
+  if (n.contains("1 db") || n.contains("1 dumbbell") || n.contains("1 dumbell")) return true;
+  return false;
+}
+
 /// Unilateral dumbbells stay a single implement. Only a pair is doubled.
 LoadKind loadKindFor({
   required Iterable<String> equipment,
   required String name,
   required String laterality,
 }) {
-  if (isDumbbellLoad(equipment: equipment, name: name)) {
-    if (laterality.trim().toLowerCase() == "unilateral") return LoadKind.other;
-    return LoadKind.bilateralDumbbell;
+  final dumbbell = isDumbbellLoad(equipment: equipment, name: name);
+  final unilateral = laterality.trim().toLowerCase() == "unilateral";
+  if (dumbbell && (unilateral || isSingleDumbbellName(name))) {
+    return LoadKind.singleDumbbell;
   }
+  // Goblet squats are one bell even when the catalog omits "dumbbell".
+  if (!dumbbell &&
+      isSingleDumbbellName(name) &&
+      _normalizeLoadText(name).contains("goblet") &&
+      !equipment.any((item) => _normalizeLoadText(item).contains("kettlebell"))) {
+    return LoadKind.singleDumbbell;
+  }
+  if (dumbbell) return LoadKind.bilateralDumbbell;
   if (isBarbellLoad(equipment: equipment, name: name)) return LoadKind.barbell;
   return LoadKind.other;
 }

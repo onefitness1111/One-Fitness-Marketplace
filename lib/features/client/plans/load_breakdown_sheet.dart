@@ -26,7 +26,7 @@ void showLoadBreakdownSheet(
   );
   if (breakdown == null) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Loading breakdown is for a barbell or a pair of dumbbells.")),
+      const SnackBar(content: Text("Loading breakdown is for a barbell or dumbbells.")),
     );
     return;
   }
@@ -98,10 +98,14 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
   @override
   Widget build(BuildContext context) {
     final barbell = widget.kind == LoadKind.barbell;
+    final single = widget.kind == LoadKind.singleDumbbell;
+    final pair = widget.kind == LoadKind.bilateralDumbbell;
     final total = widget.totalLbs;
     final plan = barbell && total != null ? platesPerSide(total) : null;
-    final perHand = !barbell && total != null && total > 0 ? total / 2 : null;
-    final rack = perHand == null ? null : matchDumbbellRack(perHand);
+    final bellLb = total != null && total > 0
+        ? (single ? total : (pair ? total / 2 : null))
+        : null;
+    final rack = bellLb == null ? null : matchDumbbellRack(bellLb);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 12, 20),
@@ -113,7 +117,7 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
           const SizedBox(height: 10),
           _HeaderRow(
             title: barbell ? "Plate Math" : widget.breakdown.title,
-            subtitle: _subtitle(barbell: barbell, plan: plan, perHand: perHand),
+            subtitle: _subtitle(barbell: barbell, single: single, plan: plan, bellLb: bellLb),
             totalLabel: total == null || total <= 0 ? null : "${formatRackLb(total)} lbs",
             gold: _gold,
             onClose: _dismiss,
@@ -122,12 +126,12 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
           _DiagramCard(
             child: barbell
                 ? _BarbellDiagram(totalLbs: total, plan: plan, gold: _gold)
-                : _DumbbellDiagram(perHandLb: perHand, gold: _gold),
+                : _DumbbellDiagram(bellLb: bellLb, pair: pair, gold: _gold),
           ),
-          if (_goldNote(barbell: barbell, plan: plan, rack: rack) != null) ...[
+          if (_goldNote(barbell: barbell, pair: pair, rack: rack) != null) ...[
             const SizedBox(height: 10),
             Text(
-              _goldNote(barbell: barbell, plan: plan, rack: rack)!,
+              _goldNote(barbell: barbell, pair: pair, rack: rack)!,
               key: const Key("load-breakdown-gold-note"),
               textAlign: TextAlign.center,
               style: TextStyle(color: _gold, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
@@ -135,8 +139,8 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
           ],
           const SizedBox(height: 12),
           _SummaryPill(
-            left: _summaryLeft(barbell: barbell, plan: plan, perHand: perHand),
-            right: _summaryRight(barbell: barbell, plan: plan, rack: rack),
+            left: _summaryLeft(barbell: barbell, single: single, plan: plan, bellLb: bellLb),
+            right: _summaryRight(barbell: barbell, pair: pair, plan: plan, rack: rack),
             gold: _gold,
             rightIsExact: _summaryRightIsExact(barbell: barbell, plan: plan, rack: rack),
           ),
@@ -147,12 +151,14 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
 
   String _subtitle({
     required bool barbell,
+    required bool single,
     required PlatePlan? plan,
-    required double? perHand,
+    required double? bellLb,
   }) {
     if (!barbell) {
-      if (perHand == null) return widget.breakdown.subtitle;
-      return "Pair of dumbbells · Per hand: ${formatRackLb(perHand)} lb";
+      if (bellLb == null) return widget.breakdown.subtitle;
+      if (single) return "Single dumbbell · ${formatRackLb(bellLb)} lb";
+      return "Pair of dumbbells · Per hand: ${formatRackLb(bellLb)} lb";
     }
     if (widget.totalLbs == null) return "45 lb barbell · Enter a weight first.";
     if (plan == null) return "45 lb barbell";
@@ -166,22 +172,24 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
 
   String? _goldNote({
     required bool barbell,
-    required PlatePlan? plan,
+    required bool pair,
     required DumbbellRackMatch? rack,
   }) {
     if (barbell) return null;
     if (rack == null || rack.exact) return null;
-    return rack.note;
+    return rack.noteFor(pair: pair);
   }
 
   String _summaryLeft({
     required bool barbell,
+    required bool single,
     required PlatePlan? plan,
-    required double? perHand,
+    required double? bellLb,
   }) {
     if (!barbell) {
-      if (perHand == null) return widget.breakdown.body;
-      return "Per hand: ${formatRackLb(perHand)} lb";
+      if (bellLb == null) return widget.breakdown.body;
+      if (single) return "${formatRackLb(bellLb)} lb";
+      return "Per hand: ${formatRackLb(bellLb)} lb";
     }
     if (plan == null) return "Enter a weight first.";
     if (plan.tooLight) return "Lighter than 45 lb bar";
@@ -192,12 +200,13 @@ class _LoadBreakdownSheetState extends State<LoadBreakdownSheet>
 
   String _summaryRight({
     required bool barbell,
+    required bool pair,
     required PlatePlan? plan,
     required DumbbellRackMatch? rack,
   }) {
     if (!barbell) {
       if (rack == null) return "";
-      return rack.note;
+      return rack.noteFor(pair: pair);
     }
     if (plan == null) return "";
     if (plan.tooLight) return "Lighter than 45 lb bar";
@@ -629,18 +638,32 @@ _PlateLook _plateLook(double weight, Color gold) {
 }
 
 class _DumbbellDiagram extends StatelessWidget {
-  const _DumbbellDiagram({required this.perHandLb, required this.gold});
+  const _DumbbellDiagram({
+    required this.bellLb,
+    required this.pair,
+    required this.gold,
+  });
 
-  final double? perHandLb;
+  final double? bellLb;
+  final bool pair;
   final Color gold;
 
   @override
   Widget build(BuildContext context) {
-    if (perHandLb == null) {
+    if (bellLb == null) {
       return _EmptyDiagramMessage(text: "Enter a weight first.", gold: gold);
     }
-    final scale = _dumbbellScale(perHandLb!);
-    final label = formatRackLb(perHandLb!);
+    final scale = _dumbbellScale(bellLb!);
+    final label = formatRackLb(bellLb!);
+    if (!pair) {
+      return SizedBox(
+        key: const Key("single-dumbbell-diagram"),
+        height: 118,
+        child: Center(
+          child: _DumbbellBell(label: label, hand: "Single", scale: scale, gold: gold, showHand: false),
+        ),
+      );
+    }
     return SizedBox(
       key: const Key("dumbbell-diagram"),
       height: 118,
@@ -673,12 +696,14 @@ class _DumbbellBell extends StatelessWidget {
     required this.hand,
     required this.scale,
     required this.gold,
+    this.showHand = true,
   });
 
   final String label;
   final String hand;
   final double scale;
   final Color gold;
+  final bool showHand;
 
   @override
   Widget build(BuildContext context) {
@@ -718,11 +743,13 @@ class _DumbbellBell extends StatelessWidget {
             _BellHead(width: headW, height: headH, gold: gold),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          hand,
-          style: TextStyle(color: AppColors.mute, fontSize: 11, fontWeight: FontWeight.w600),
-        ),
+        if (showHand) ...[
+          const SizedBox(height: 8),
+          Text(
+            hand,
+            style: TextStyle(color: AppColors.mute, fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+        ],
       ],
     );
   }

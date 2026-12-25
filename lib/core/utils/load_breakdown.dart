@@ -26,6 +26,9 @@ LoadBreakdown? loadBreakdownFor({
   if (kind == LoadKind.bilateralDumbbell) {
     return dumbbellLoadBreakdown(totalLbs: totalLbs, kg: prefs.unit == WeightUnit.kg);
   }
+  if (kind == LoadKind.singleDumbbell) {
+    return singleDumbbellLoadBreakdown(totalLbs: totalLbs, kg: prefs.unit == WeightUnit.kg);
+  }
   return null;
 }
 
@@ -38,6 +41,24 @@ LoadBreakdown barbellLoadBreakdown({required double? totalLbs, required bool kg}
     title: "Plates per side",
     subtitle: plateList,
     body: plan?.labelFor(kg: kg) ?? "Enter a weight first.",
+  );
+}
+
+LoadBreakdown singleDumbbellLoadBreakdown({required double? totalLbs, required bool kg}) {
+  if (totalLbs == null || totalLbs <= 0) {
+    return const LoadBreakdown(
+      title: "Dumbbell",
+      subtitle: "One dumbbell.",
+      body: "Enter a weight first.",
+    );
+  }
+  final unit = kg ? WeightUnit.kg : WeightUnit.lbs;
+  final shown = formatLoggedWeight(kg ? lbsToKg(totalLbs) : totalLbs, unit: unit);
+  final suffix = kg ? "kg" : "lb";
+  return LoadBreakdown(
+    title: "Dumbbell",
+    subtitle: "One dumbbell.",
+    body: "$shown $suffix",
   );
 }
 

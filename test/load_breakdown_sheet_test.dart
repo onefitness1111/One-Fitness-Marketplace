@@ -151,6 +151,32 @@ void main() {
     expect(find.text("Above 200 lb max"), findsWidgets);
   });
 
+  testWidgets("a single dumbbell renders one centered bell", (tester) async {
+    await _openSheet(tester, kind: LoadKind.singleDumbbell, totalLbs: 35);
+    expect(find.text("Dumbbell"), findsOneWidget);
+    expect(find.text("Single dumbbell · 35 lb"), findsOneWidget);
+    expect(find.text("35 lbs"), findsOneWidget);
+    expect(find.text("35"), findsOneWidget);
+    expect(find.text("Exact dumbbell"), findsOneWidget);
+    expect(find.text("Exact pair"), findsNothing);
+    expect(find.text("Left"), findsNothing);
+    expect(find.text("Right"), findsNothing);
+    expect(find.byKey(const Key("single-dumbbell-diagram")), findsOneWidget);
+    expect(find.byKey(const Key("dumbbell-diagram")), findsNothing);
+    expect(find.byKey(const Key("load-breakdown-close")), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key("load-breakdown-close")));
+    await tester.pumpAndSettle();
+
+    await _openSheet(tester, kind: LoadKind.singleDumbbell, totalLbs: 22.5, openOnly: true);
+    expect(find.text("Single dumbbell · 22.5 lb"), findsOneWidget);
+    expect(find.text("22.5"), findsOneWidget);
+    expect(find.text("22.5 lbs"), findsOneWidget);
+    expect(find.text("Closest rack: 20 or 25 lb"), findsWidgets);
+    expect(find.text("Exact dumbbell"), findsNothing);
+    expect(find.byKey(const Key("single-dumbbell-diagram")), findsOneWidget);
+  });
+
   testWidgets("dumbbell LoadKind still dismisses from X, outside tap, and 5 seconds", (tester) async {
     await _openSheet(tester, kind: LoadKind.bilateralDumbbell, totalLbs: 70);
     await tester.tap(find.byKey(const Key("load-breakdown-close")));

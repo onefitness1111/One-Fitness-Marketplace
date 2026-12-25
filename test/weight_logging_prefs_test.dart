@@ -79,7 +79,7 @@ void main() {
     );
     expect(
       loadKindFor(equipment: ["Dumbbell"], name: "Single-arm row", laterality: "unilateral"),
-      LoadKind.other,
+      LoadKind.singleDumbbell,
     );
     expect(
       enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.bilateralDumbbell),
@@ -92,6 +92,33 @@ void main() {
     expect(
       enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.other),
       35,
+    );
+    expect(
+      enteredToCanonicalLbs(entered: 35, prefs: per, kind: LoadKind.singleDumbbell),
+      35,
+    );
+  });
+
+  test("goblet, single-arm, and unilateral dumbbells classify as one bell", () {
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Goblet squat", laterality: "bilateral"),
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Single-arm DB press", laterality: "bilateral"),
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Bulgarian split squat", laterality: "unilateral"),
+      LoadKind.singleDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Dumbbell"], name: "Dumbbell bench press", laterality: "bilateral"),
+      LoadKind.bilateralDumbbell,
+    );
+    expect(
+      loadKindFor(equipment: ["Kettlebell"], name: "Goblet squat", laterality: "bilateral"),
+      LoadKind.other,
     );
   });
 

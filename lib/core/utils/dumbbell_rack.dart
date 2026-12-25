@@ -40,8 +40,11 @@ class DumbbellRackMatch {
   final List<double> nearest;
 
   /// Gold status copy for the sheet. Exact pairs read "Exact pair".
-  String get note {
-    if (exact) return "Exact pair";
+  String get note => noteFor(pair: true);
+
+  /// Gold status copy for a pair or a single dumbbell.
+  String noteFor({required bool pair}) {
+    if (exact) return pair ? "Exact pair" : "Exact dumbbell";
     if (belowMin) return "Below 5 lb min";
     if (aboveMax) return "Above 200 lb max";
     if (nearest.length >= 2) {
