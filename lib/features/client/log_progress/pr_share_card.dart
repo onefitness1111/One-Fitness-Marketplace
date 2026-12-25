@@ -29,9 +29,13 @@ class PrShareBanner extends StatelessWidget {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           "You hit new PRs",
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+            color: AppColors.txt,
+          ),
         ),
         const SizedBox(height: 6),
         for (final lift in lifts)
@@ -39,7 +43,11 @@ class PrShareBanner extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
               lift.line,
-              style: const TextStyle(fontSize: 13, height: 1.35),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                color: AppColors.txt,
+              ),
             ),
           ),
         const SizedBox(height: 8),
@@ -75,7 +83,11 @@ class _PrShareButtonState extends State<PrShareButton> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: AppColors.line),
+        ),
         contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         content: SingleChildScrollView(
           child: RepaintBoundary(

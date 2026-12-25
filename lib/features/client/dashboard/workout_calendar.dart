@@ -36,15 +36,17 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
 
   String _iso(int day) => isoDate(DateTime(_view.year, _view.month, day));
 
-  CalendarDayStatus? _statusFor(int day) => calendarDayStatus(widget.client, widget.info, widget.bookings, _iso(day));
+  CalendarDayStatus? _statusFor(int day) =>
+      calendarDayStatus(widget.client, widget.info, widget.bookings, _iso(day));
 
   Color _dotColor(CalendarDayStatus s) => switch (s) {
-        CalendarDayStatus.done => AppColors.calendarDone,
-        CalendarDayStatus.missed => AppColors.calendarMissed,
-        CalendarDayStatus.upcoming => AppColors.calendarUpcoming,
-      };
+    CalendarDayStatus.done => AppColors.txt,
+    CalendarDayStatus.missed => AppColors.statusYellow,
+    CalendarDayStatus.upcoming => AppColors.goldDim,
+  };
 
-  void _shift(int n) => setState(() => _view = DateTime(_view.year, _view.month + n, 1));
+  void _shift(int n) =>
+      setState(() => _view = DateTime(_view.year, _view.month + n, 1));
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +55,11 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
     final monthName = "${_monthNames[_view.month - 1]} ${_view.year}";
     final todayStr = isoToday();
 
-    final counts = {CalendarDayStatus.done: 0, CalendarDayStatus.missed: 0, CalendarDayStatus.upcoming: 0};
+    final counts = {
+      CalendarDayStatus.done: 0,
+      CalendarDayStatus.missed: 0,
+      CalendarDayStatus.upcoming: 0,
+    };
     for (var d = 1; d <= daysInMonth; d++) {
       final s = _statusFor(d);
       if (s != null) counts[s] = counts[s]! + 1;
@@ -67,7 +73,11 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
             onTap: () => setState(() => _open = !_open),
             child: Row(
               children: [
-                Icon(LucideIcons.calendar, size: 16, color: AppColors.gold),
+                Icon(
+                  LucideIcons.calendar,
+                  size: 16,
+                  color: AppColors.statusYellow,
+                ),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
@@ -79,114 +89,167 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
                   ),
                 ),
                 if (!_open) ...[
-                  _CountBadge(color: AppColors.calendarDone, value: counts[CalendarDayStatus.done]!),
+                  _CountBadge(
+                    color: AppColors.txt,
+                    value: counts[CalendarDayStatus.done]!,
+                  ),
                   const SizedBox(width: 10),
-                  _CountBadge(color: AppColors.calendarMissed, value: counts[CalendarDayStatus.missed]!),
+                  _CountBadge(
+                    color: AppColors.statusYellow,
+                    value: counts[CalendarDayStatus.missed]!,
+                  ),
                   const SizedBox(width: 10),
-                  _CountBadge(color: AppColors.calendarUpcoming, value: counts[CalendarDayStatus.upcoming]!),
+                  _CountBadge(
+                    color: AppColors.goldDim,
+                    value: counts[CalendarDayStatus.upcoming]!,
+                  ),
                   const SizedBox(width: 10),
                 ],
-                Icon(_open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 18, color: AppColors.mute),
+                Icon(
+                  _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                  size: 18,
+                  color: AppColors.mute,
+                ),
               ],
             ),
           ),
-          if (_open) ...[
-            const SizedBox(height: 14),
-            Row(
+          SmoothCollapse(
+            visible: _open,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                IconButton(
-                  onPressed: gateLoginTap(() => _shift(-1)),
-                  icon: Icon(LucideIcons.chevronLeft, size: 18, color: AppColors.mute),
-                  visualDensity: VisualDensity.compact,
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: gateLoginTap(() => _shift(-1)),
+                      icon: Icon(
+                        LucideIcons.chevronLeft,
+                        size: 18,
+                        color: AppColors.mute,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    Expanded(
+                      child: Text(
+                        monthName,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: gateLoginTap(() => _shift(1)),
+                      icon: Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: AppColors.mute,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: Text(
-                    monthName,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                GridView.count(
+                  crossAxisCount: 7,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: const ["S", "M", "T", "W", "T", "F", "S"]
+                      .map(
+                        (d) => Center(
+                          child: Text(
+                            d,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppColors.mute,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
                   ),
+                  itemCount: startDay + daysInMonth,
+                  itemBuilder: (context, i) {
+                    final day = i - startDay + 1;
+                    if (day < 1) return const SizedBox.shrink();
+                    final status = _statusFor(day);
+                    final dateStr = _iso(day);
+                    final isToday = dateStr == todayStr;
+                    return TapHighlight(
+                      onTapFrom: (cell) => armMorph(
+                        cell,
+                        () => widget.onPickDate(dateStr),
+                        radius: BorderRadius.circular(12),
+                      ),
+                      child: Container(
+                        margin: const EdgeInsets.all(1),
+                        decoration: BoxDecoration(
+                          color: isToday
+                              ? AppColors.selectedOverlay
+                              : Colors.transparent,
+                          border: isToday
+                              ? Border.all(
+                                  color: AppColors.statusYellow.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                )
+                              : null,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              "$day",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.txt,
+                                fontWeight: isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: status != null
+                                    ? _dotColor(status)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
-                IconButton(
-                  onPressed: gateLoginTap(() => _shift(1)),
-                  icon: Icon(LucideIcons.chevronRight, size: 18, color: AppColors.mute),
-                  visualDensity: VisualDensity.compact,
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 14,
+                  runSpacing: 6,
+                  children: [
+                    _Legend(color: AppColors.txt, label: "Completed"),
+                    _Legend(color: AppColors.statusYellow, label: "Missed"),
+                    _Legend(color: AppColors.goldDim, label: "Upcoming"),
+                  ],
                 ),
               ],
             ),
-            GridView.count(
-              crossAxisCount: 7,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              children: const ["S", "M", "T", "W", "T", "F", "S"]
-                  .map((d) => Center(
-                        child: Text(d, style: TextStyle(fontSize: 10, color: AppColors.mute, fontWeight: FontWeight.w700)),
-                      ))
-                  .toList(),
-            ),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7),
-              itemCount: startDay + daysInMonth,
-              itemBuilder: (context, i) {
-                final day = i - startDay + 1;
-                if (day < 1) return const SizedBox.shrink();
-                final status = _statusFor(day);
-                final dateStr = _iso(day);
-                final isToday = dateStr == todayStr;
-                return TapHighlight(
-                  onTapFrom: (cell) => armMorph(
-                    cell,
-                    () => widget.onPickDate(dateStr),
-                    radius: BorderRadius.circular(7),
-                  ),
-                  child: Container(
-                    margin: const EdgeInsets.all(1),
-                    decoration: BoxDecoration(
-                      color: isToday ? AppColors.gold.withValues(alpha: 0.1) : Colors.transparent,
-                      border: isToday ? Border.all(color: AppColors.goldDim) : null,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          "$day",
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isToday ? AppColors.gold : AppColors.txt,
-                            fontWeight: isToday ? FontWeight.w700 : FontWeight.normal,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: status != null ? _dotColor(status) : Colors.transparent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 14,
-              runSpacing: 6,
-              children: [
-                _Legend(color: AppColors.calendarDone, label: "Completed"),
-                _Legend(color: AppColors.calendarMissed, label: "Missed"),
-                _Legend(color: AppColors.calendarUpcoming, label: "Upcoming"),
-              ],
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -194,8 +257,18 @@ class _WorkoutCalendarState extends State<WorkoutCalendar> {
 }
 
 const _monthNames = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 
 class _CountBadge extends StatelessWidget {
@@ -205,7 +278,10 @@ class _CountBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text("$value", style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12));
+    return Text(
+      "$value",
+      style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12),
+    );
   }
 }
 
@@ -219,7 +295,11 @@ class _Legend extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+        ),
         const SizedBox(width: 4),
         Text(label, style: TextStyle(fontSize: 10, color: AppColors.mute)),
       ],

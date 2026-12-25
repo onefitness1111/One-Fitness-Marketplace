@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
 
+import "../../../core/motion/crisp_entrance.dart";
 import "../../../core/motion/fluid_sheet.dart";
 import "../../../core/motion/tactile_press.dart";
 import "../../../core/theme/app_colors.dart";
@@ -50,10 +51,12 @@ class WeightLoggingSettingsSheet extends StatefulWidget {
   final WeightLoggingStore store;
 
   @override
-  State<WeightLoggingSettingsSheet> createState() => _WeightLoggingSettingsSheetState();
+  State<WeightLoggingSettingsSheet> createState() =>
+      _WeightLoggingSettingsSheetState();
 }
 
-class _WeightLoggingSettingsSheetState extends State<WeightLoggingSettingsSheet> {
+class _WeightLoggingSettingsSheetState
+    extends State<WeightLoggingSettingsSheet> {
   @override
   void initState() {
     super.initState();
@@ -76,78 +79,108 @@ class _WeightLoggingSettingsSheetState extends State<WeightLoggingSettingsSheet>
   @override
   Widget build(BuildContext context) {
     final prefs = widget.store.prefs;
+    final gold = AppColors.statusYellow;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            "Weight logging",
-            style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w800, fontSize: 16),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            "Saved lifts stay total pounds and always display the same. These choices only change how you enter a new weight.",
-            style: TextStyle(color: AppColors.mute, fontSize: 12, height: 1.35),
-          ),
-          const SizedBox(height: 16),
-          _ToggleBlock(
-            label: "Weight",
-            child: SegmentedToggle(
-              key: const Key("weight-unit-toggle"),
-              labels: const ["lbs", "kg"],
-              index: prefs.unit == WeightUnit.kg ? 1 : 0,
-              fontSize: 12,
-              pillColor: AppColors.txt,
-              activeLabelColor: AppColors.bg,
-              inactiveLabelColor: AppColors.mute,
-              trackColor: AppColors.bg,
-              trackBorderColor: AppColors.line,
-              onChanged: (i) => _save(prefs.copyWith(unit: i == 1 ? WeightUnit.kg : WeightUnit.lbs)),
+      child: CrispEntrance(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              "WEIGHT LOGGING",
+              style: TextStyle(
+                color: gold,
+                fontWeight: FontWeight.w800,
+                fontSize: 11,
+                letterSpacing: 1.5,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _ToggleBlock(
-            label: "Barbell",
-            child: SegmentedToggle(
-              key: const Key("barbell-mode-toggle"),
-              labels: const ["Weight added to bar", "Total weight including bar"],
-              index: prefs.barbell == BarbellLogMode.addedToBar ? 0 : 1,
-              fontSize: 11,
-              pillColor: AppColors.txt,
-              activeLabelColor: AppColors.bg,
-              inactiveLabelColor: AppColors.mute,
-              trackColor: AppColors.bg,
-              trackBorderColor: AppColors.line,
-              onChanged: (i) => _save(
-                prefs.copyWith(
-                  barbell: i == 0 ? BarbellLogMode.addedToBar : BarbellLogMode.totalIncludingBar,
+            const SizedBox(height: 6),
+            Text(
+              "Weight logging",
+              style: TextStyle(
+                color: AppColors.txt,
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              "Saved lifts stay total pounds and always display the same. These choices only change how you enter a new weight.",
+              style: TextStyle(
+                color: AppColors.mute,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _ToggleBlock(
+              label: "Weight",
+              child: SegmentedToggle(
+                key: const Key("weight-unit-toggle"),
+                labels: const ["lbs", "kg"],
+                index: prefs.unit == WeightUnit.kg ? 1 : 0,
+                fontSize: 12,
+                pillColor: AppColors.txt,
+                activeLabelColor: AppColors.bg,
+                inactiveLabelColor: AppColors.mute,
+                trackColor: AppColors.bg,
+                trackBorderColor: AppColors.line,
+                onChanged: (i) => _save(
+                  prefs.copyWith(unit: i == 1 ? WeightUnit.kg : WeightUnit.lbs),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _ToggleBlock(
-            label: "Bilateral Dumbbells",
-            child: SegmentedToggle(
-              key: const Key("dumbbell-mode-toggle"),
-              labels: const ["Per dumbbell", "Total weight"],
-              index: prefs.dumbbell == DumbbellLogMode.perDumbbell ? 0 : 1,
-              fontSize: 12,
-              pillColor: AppColors.txt,
-              activeLabelColor: AppColors.bg,
-              inactiveLabelColor: AppColors.mute,
-              trackColor: AppColors.bg,
-              trackBorderColor: AppColors.line,
-              onChanged: (i) => _save(
-                prefs.copyWith(
-                  dumbbell: i == 0 ? DumbbellLogMode.perDumbbell : DumbbellLogMode.totalWeight,
+            const SizedBox(height: 10),
+            _ToggleBlock(
+              label: "Barbell",
+              child: SegmentedToggle(
+                key: const Key("barbell-mode-toggle"),
+                labels: const [
+                  "Weight added to bar",
+                  "Total weight including bar",
+                ],
+                index: prefs.barbell == BarbellLogMode.addedToBar ? 0 : 1,
+                fontSize: 11,
+                pillColor: AppColors.txt,
+                activeLabelColor: AppColors.bg,
+                inactiveLabelColor: AppColors.mute,
+                trackColor: AppColors.bg,
+                trackBorderColor: AppColors.line,
+                onChanged: (i) => _save(
+                  prefs.copyWith(
+                    barbell: i == 0
+                        ? BarbellLogMode.addedToBar
+                        : BarbellLogMode.totalIncludingBar,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 10),
+            _ToggleBlock(
+              label: "Bilateral Dumbbells",
+              child: SegmentedToggle(
+                key: const Key("dumbbell-mode-toggle"),
+                labels: const ["Per dumbbell", "Total weight"],
+                index: prefs.dumbbell == DumbbellLogMode.perDumbbell ? 0 : 1,
+                fontSize: 12,
+                pillColor: AppColors.txt,
+                activeLabelColor: AppColors.bg,
+                inactiveLabelColor: AppColors.mute,
+                trackColor: AppColors.bg,
+                trackBorderColor: AppColors.line,
+                onChanged: (i) => _save(
+                  prefs.copyWith(
+                    dumbbell: i == 0
+                        ? DumbbellLogMode.perDumbbell
+                        : DumbbellLogMode.totalWeight,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -161,20 +194,28 @@ class _ToggleBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: AppColors.txt,
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: AppColors.txt,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        child,
-      ],
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
     );
   }
 }

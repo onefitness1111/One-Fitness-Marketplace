@@ -79,7 +79,7 @@ class _SessionTimerState extends State<SessionTimer> {
     return h > 0 ? "$h:${m.toString().padLeft(2, "0")}:$sec" : "$m:$sec";
   }
 
-  /// Under five minutes the clock turns amber — enough warning to start
+  /// Under five minutes the clock turns gold — enough warning to start
   /// wrapping up without it nagging for the whole session.
   bool get _nearlyDone {
     final d = widget.run.remaining;
@@ -89,7 +89,8 @@ class _SessionTimerState extends State<SessionTimer> {
   @override
   Widget build(BuildContext context) {
     final text = _left();
-    final accent = _nearlyDone ? AppColors.warning : AppColors.gold;
+    final gold = AppColors.statusYellow;
+    final accent = _nearlyDone ? gold : AppColors.txt;
 
     if (widget.compact) {
       return Text(
@@ -104,11 +105,13 @@ class _SessionTimerState extends State<SessionTimer> {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: AppColors.card,
-        border: Border.all(color: _nearlyDone ? accent : AppColors.goldDim),
-        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: _nearlyDone ? gold.withValues(alpha: 0.7) : AppColors.line,
+        ),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -123,17 +126,18 @@ class _SessionTimerState extends State<SessionTimer> {
               fontSize: 10,
               fontWeight: FontWeight.w800,
               color: accent,
-              letterSpacing: 1,
+              letterSpacing: 1.2,
             ),
           ),
           const SizedBox(width: 8),
           Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
+              color: AppColors.txt,
               // Fixed-width digits, so the row doesn't jitter every second.
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(width: 4),

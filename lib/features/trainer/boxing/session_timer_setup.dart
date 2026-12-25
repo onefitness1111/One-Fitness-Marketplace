@@ -32,7 +32,9 @@ class SessionTimerSetupView extends StatefulWidget {
 }
 
 class _SessionTimerSetupState extends State<SessionTimerSetupView> {
-  late List<BoxingBlock> _blocks = List<BoxingBlock>.of(widget.initial.effectiveBlocks);
+  late List<BoxingBlock> _blocks = List<BoxingBlock>.of(
+    widget.initial.effectiveBlocks,
+  );
 
   void _start() {
     Navigator.of(context).pop(BoxingProgram.fromBlocks(_blocks));
@@ -40,38 +42,55 @@ class _SessionTimerSetupState extends State<SessionTimerSetupView> {
 
   @override
   Widget build(BuildContext context) {
+    final gold = AppColors.statusYellow;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.line,
-                borderRadius: BorderRadius.circular(4),
-              ),
+          Text(
+            "SESSION TIMER",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: gold,
+              letterSpacing: 1.5,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
           Text(
             "Session timer",
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.txt),
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.txt,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             "One clock for everyone in this session. Each person keeps their own drills. The clock follows each block, round by round.",
             style: TextStyle(fontSize: 13, color: AppColors.mute, height: 1.35),
           ),
-          const SizedBox(height: 8),
-          BoxingBlocksEditor(
-            blocks: _blocks,
-            onChanged: (next) => setState(() => _blocks = next),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            decoration: BoxDecoration(
+              color: AppColors.bg,
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: BoxingBlocksEditor(
+              blocks: _blocks,
+              onChanged: (next) => setState(() => _blocks = next),
+            ),
           ),
           const SizedBox(height: 16),
-          BtnGold(full: true, onPressed: _start, child: const Text("Start timer")),
+          BtnGold(
+            full: true,
+            onPressed: _start,
+            child: const Text("Start timer"),
+          ),
         ],
       ),
     );

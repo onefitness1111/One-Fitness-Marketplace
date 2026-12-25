@@ -41,6 +41,7 @@ class HistoryScreen extends ConsumerWidget {
       }
       return null;
     }
+
     final intake = intakeJourneyLines(
       client.intake,
       (key) => assessmentDefFor(key)?.title ?? "Intake",
@@ -56,63 +57,74 @@ class HistoryScreen extends ConsumerWidget {
     if (cards.isEmpty && intake.isEmpty && past.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(18),
-        child: HintBox(text: "Nothing logged yet. Log a session from your Dashboard."),
+        child: HintBox(
+          text: "Nothing logged yet. Log a session from your Dashboard.",
+        ),
       );
     }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionLabel("Your history"),
-          for (final line in intake)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(line.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  ),
-                  Text(
-                    line.at.isEmpty ? "" : line.at,
-                    style: TextStyle(fontSize: 12, color: AppColors.mute),
-                  ),
-                ],
+      child: CrispEntrance(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionLabel("Your history"),
+            for (final line in intake)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        line.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      line.at.isEmpty ? "" : line.at,
+                      style: TextStyle(fontSize: 12, color: AppColors.mute),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          if (intake.isNotEmpty && (cards.isNotEmpty || past.isNotEmpty)) Divider(height: 28, color: AppColors.line),
-          if (past.isNotEmpty) ...[
-            const SectionLabel("Past sessions"),
-            for (final b in past)
-              PastSessionCard(
-                key: Key("past-session-${b.id}"),
-                booking: b,
-                trainer: trainerFor(b.trainerId),
+            if (intake.isNotEmpty && (cards.isNotEmpty || past.isNotEmpty))
+              Divider(height: 28, color: AppColors.line),
+            if (past.isNotEmpty) ...[
+              const SectionLabel("Past sessions"),
+              for (final b in past)
+                PastSessionCard(
+                  key: Key("past-session-${b.id}"),
+                  booking: b,
+                  trainer: trainerFor(b.trainerId),
+                ),
+              if (cards.isNotEmpty) const SizedBox(height: 14),
+            ],
+            if (cards.isNotEmpty) ...[
+              if (past.isNotEmpty) const SectionLabel("Logged workouts"),
+              WorkoutHistoryList(
+                cards: cards,
+                bannerBuilder: (card) {
+                  final log = logFor(card);
+                  if (log == null) return const SizedBox.shrink();
+                  return PrShareBanner(
+                    lifts: visibleCoachPrs(log, client.workoutLogs),
+                    clientFirstName: firstName,
+                    embedded: true,
+                  );
+                },
+                shareBuilder: (card) {
+                  final log = logFor(card);
+                  if (log == null) return const SizedBox.shrink();
+                  return SessionShareButton(log: log, padded: false);
+                },
               ),
-            if (cards.isNotEmpty) const SizedBox(height: 14),
+            ],
           ],
-          if (cards.isNotEmpty) ...[
-            if (past.isNotEmpty) const SectionLabel("Logged workouts"),
-            WorkoutHistoryList(
-              cards: cards,
-              bannerBuilder: (card) {
-                final log = logFor(card);
-                if (log == null) return const SizedBox.shrink();
-                return PrShareBanner(
-                  lifts: visibleCoachPrs(log, client.workoutLogs),
-                  clientFirstName: firstName,
-                  embedded: true,
-                );
-              },
-              shareBuilder: (card) {
-                final log = logFor(card);
-                if (log == null) return const SizedBox.shrink();
-                return SessionShareButton(log: log, padded: false);
-              },
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
