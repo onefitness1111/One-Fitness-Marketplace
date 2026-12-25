@@ -6,6 +6,7 @@ import "package:flutter/physics.dart";
 import "package:flutter/semantics.dart";
 import "package:flutter/services.dart";
 
+import "../motion/motion.dart";
 import "../theme/app_colors.dart";
 
 /// How far a finger has to travel, as a fraction of the tile width, before a
@@ -252,8 +253,8 @@ class _SlideToConfirmTileState extends State<SlideToConfirmTile>
     if (from == 0) return;
     final simulation = SpringSimulation(
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 320),
-        bounce: 0.12,
+        duration: motionLuxury,
+        bounce: 0,
       ),
       from,
       0,

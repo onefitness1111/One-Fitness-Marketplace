@@ -190,8 +190,8 @@ class _AnimatedScreenSwitcherState extends State<AnimatedScreenSwitcher>
             ],
           );
         }
-        final inT = Curves.easeOut.transform(raw);
-        final outT = Curves.easeIn.transform(raw);
+        final inT = motionLuxuryCurve.transform(raw);
+        final outT = motionLuxuryCurve.transform(raw);
         return Stack(
           fit: StackFit.expand,
           children: [

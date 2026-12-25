@@ -160,7 +160,9 @@ class _TactilePressState extends State<TactilePress>
     final pressed = widget.enabled && _down && !reduce;
     final scaled = AnimatedScale(
       scale: pressed ? widget.scale : 1.0,
-      duration: reduce ? Duration.zero : motionTactilePress,
+      duration: reduce
+          ? Duration.zero
+          : (pressed ? motionTactilePress : motionTactileRelease),
       curve: motionLuxuryCurve,
       child: widget.child,
     );

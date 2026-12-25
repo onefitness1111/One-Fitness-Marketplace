@@ -1,27 +1,26 @@
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
 
-/// Shared timing. Effects stay short so the app never feels like it is waiting.
-const motionPress = Duration(milliseconds: 150);
-const motionEnter = Duration(milliseconds: 220);
-const motionExpand = Duration(milliseconds: 280);
+/// Shared timing. Effects stay unhurried so the eye can follow every glide.
+const motionPress = Duration(milliseconds: 140);
+const motionEnter = Duration(milliseconds: 420);
+const motionExpand = Duration(milliseconds: 440);
 
-/// Card-to-page expansion and the matching shrink. Inside the 220–280ms band.
-const motionMorph = Duration(milliseconds: 260);
+/// Card-to-page expansion and the matching shrink.
+const motionMorph = Duration(milliseconds: 440);
 
 /// Menus and popovers growing out of the control that opened them.
-const motionMenu = Duration(milliseconds: 240);
+const motionMenu = Duration(milliseconds: 440);
 
 /// Tap-pill glide: leading edge races ahead, trailing edge catches up, then
-/// a short spring settle. Long enough to read as elastic, short enough to
-/// stay native.
+/// a calm ease-out settle. Long enough to read as a glide, with no bounce.
 const motionPillGlide = Duration(milliseconds: 360);
 
-/// Pill button shrinking into a progress track. Inside the 200–300ms band.
-const motionButtonMorph = Duration(milliseconds: 260);
+/// Pill button shrinking into a progress track.
+const motionButtonMorph = Duration(milliseconds: 380);
 
 /// Skeleton blocks crossfading into the loaded program card.
-const motionSkeletonHandoff = Duration(milliseconds: 360);
+const motionSkeletonHandoff = Duration(milliseconds: 400);
 
 /// How long a program build is expected to take. Progress eases toward 92%
 /// across this window, then finishes when the backend returns.
@@ -29,46 +28,60 @@ const programBuildExpected = Duration(minutes: 2);
 
 /// Crisp luxury baseline — Apple Fitness+ ease, zero bounce.
 const motionLuxuryCurve = Cubic(0.22, 1.0, 0.36, 1.0);
-const motionLuxury = Duration(milliseconds: 320);
-const motionLuxuryFast = Duration(milliseconds: 220);
+const motionLuxury = Duration(milliseconds: 380);
+const motionLuxuryFast = Duration(milliseconds: 360);
 
-/// Snappy athletic punch for workout and fast-tracking moments.
-const motionAthleticCurve = Cubic(0.2, 0.9, 0.25, 1.0);
-const motionAthletic = Duration(milliseconds: 160);
+/// Workout / fast-tracking moments. Same calm ease-out as luxury.
+const motionAthleticCurve = motionLuxuryCurve;
+const motionAthletic = Duration(milliseconds: 420);
+
+/// Rolling numbers. Smooth and unhurried.
+const motionRoll = Duration(milliseconds: 460);
+
+/// Progress fills easing to a precise rest.
+const motionProgressFill = Duration(milliseconds: 460);
+
+/// Loading-bar sweep. One calm pass across the track.
+const motionLoadingSweep = Duration(milliseconds: 1600);
 
 /// Press feedback. Buttons compress a little more than cards.
-const motionTactilePress = Duration(milliseconds: 110);
+/// Press-in stays immediate; release is a gentler ease back to rest.
+const motionTactilePress = Duration(milliseconds: 140);
+const motionTactileRelease = Duration(milliseconds: 280);
 const motionPressScaleButton = 0.95;
 const motionPressScaleCard = 0.97;
 
-/// Confirm pulse after a clean tap. Fast enough to feel crisp, short
-/// enough that a following navigation never waits on it.
-const motionConfirmPulse = Duration(milliseconds: 200);
+/// Confirm pulse after a clean tap. Long enough to read, short enough
+/// that a following navigation never waits on it.
+const motionConfirmPulse = Duration(milliseconds: 280);
 
 /// Light and selection ticks that land inside this window count as one
 /// pulse, so a nested button's own tap haptic never doubles the confirm.
 const motionHapticDebounce = Duration(milliseconds: 50);
 
 /// PR 2 fluid card and screen transitions. Same Apple Fitness+ cubic as
-/// [motionLuxuryCurve], ~320ms, zero bounce.
+/// [motionLuxuryCurve], ~440ms, zero bounce.
 const motionCrispCurve = motionLuxuryCurve;
-const motionCrisp = motionLuxury;
+const motionCrisp = Duration(milliseconds: 440);
 
 /// Detail-screen content glide. Inside the 12–16px band.
 const motionCrispReveal = 14.0;
 
 /// Stagger between revealed blocks. Capped so a long page never feels slow.
-const motionCrispStagger = Duration(milliseconds: 36);
-const motionCrispStaggerCap = Duration(milliseconds: 144);
+const motionCrispStagger = Duration(milliseconds: 48);
+const motionCrispStaggerCap = Duration(milliseconds: 192);
 
 /// Pill button morphing into a compact loading / success state.
-const motionFluidButton = Duration(milliseconds: 280);
+const motionFluidButton = Duration(milliseconds: 380);
 
 /// How long a success check stays visible before the control settles.
 const motionFluidSuccessHold = Duration(milliseconds: 720);
 
 /// Swipe thumb gliding home after a short drag. Crisp ease-out, zero bounce.
-const motionSwipeSnap = Duration(milliseconds: 240);
+const motionSwipeSnap = Duration(milliseconds: 360);
+
+/// Edge-drag settle back onto a fully open page or sheet.
+const motionDragSettle = Duration(milliseconds: 280);
 
 /// Fraction of the track the thumb must cross before a release confirms.
 const swipeConfirmThreshold = 0.82;

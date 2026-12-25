@@ -4,7 +4,7 @@ import "morph_page_route.dart";
 import "motion.dart";
 
 /// Pushes [builder] so the page grows out of [context]'s rectangle with the
-/// crisp ~320ms curve. Reduce Motion fades instead of expanding.
+/// crisp ~440ms curve. Reduce Motion fades instead of expanding.
 Future<T?> pushFluid<T>(
   BuildContext context,
   WidgetBuilder builder, {

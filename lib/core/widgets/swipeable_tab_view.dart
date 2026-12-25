@@ -1,5 +1,6 @@
 import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
+import "../motion/motion.dart";
 import "../navigation/local_back_stack.dart";
 import "segmented_toggle.dart";
 
@@ -84,7 +85,15 @@ class _SwipeableTabViewState extends State<SwipeableTabView> {
 
   void _animate(int i) {
     _animatingTo = i;
-    _controller.animateToPage(i, duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
+    if (reduceMotionOf(context)) {
+      _controller.jumpToPage(i);
+      return;
+    }
+    _controller.animateToPage(
+      i,
+      duration: motionPillGlide,
+      curve: motionLuxuryCurve,
+    );
   }
 
   void _goTo(int i) {

@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 
+import "../motion/motion.dart";
 import "../theme/app_colors.dart";
 import "swipe_action_layer.dart";
 
@@ -75,10 +76,10 @@ class _SwipeToDeleteState extends State<SwipeToDelete> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _snap = AnimationController(vsync: this, duration: const Duration(milliseconds: 180))
+    _snap = AnimationController(vsync: this, duration: motionSwipeSnap)
       ..addListener(() {
         if (_dragging) return;
-        setState(() => _offset = _from + (_target - _from) * Curves.easeOut.transform(_snap.value));
+        setState(() => _offset = _from + (_target - _from) * motionLuxuryCurve.transform(_snap.value));
       });
   }
 

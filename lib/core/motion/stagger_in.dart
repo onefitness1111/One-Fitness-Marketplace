@@ -52,7 +52,7 @@ class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMix
     if (reduceMotionOf(context)) return widget.child;
     final c = _c;
     if (c == null) return widget.child;
-    final t = CurvedAnimation(parent: c, curve: Curves.easeOut);
+    final t = CurvedAnimation(parent: c, curve: motionLuxuryCurve);
     return AnimatedBuilder(
       animation: t,
       builder: (context, child) {

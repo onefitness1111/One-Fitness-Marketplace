@@ -27,25 +27,24 @@ void main() {
 
   test("PR 2 crisp tokens sit on the PR 211 luxury baseline", () {
     expect(motionCrispCurve, motionLuxuryCurve);
-    expect(motionCrisp, motionLuxury);
-    expect(motionCrisp, const Duration(milliseconds: 320));
+    expect(motionCrisp, const Duration(milliseconds: 440));
     expect(motionCrispReveal, 14.0);
-    expect(motionCrispStaggerCap, const Duration(milliseconds: 144));
+    expect(motionCrispStaggerCap, const Duration(milliseconds: 192));
   });
 
   test("PR 209, PR 210, and PR 211 timings stay exported", () {
-    expect(motionPress, const Duration(milliseconds: 150));
-    expect(motionEnter, const Duration(milliseconds: 220));
-    expect(motionExpand, const Duration(milliseconds: 280));
-    expect(motionMorph, const Duration(milliseconds: 260));
-    expect(motionMenu, const Duration(milliseconds: 240));
+    expect(motionPress, const Duration(milliseconds: 140));
+    expect(motionEnter, const Duration(milliseconds: 420));
+    expect(motionExpand, const Duration(milliseconds: 440));
+    expect(motionMorph, const Duration(milliseconds: 440));
+    expect(motionMenu, const Duration(milliseconds: 440));
     expect(motionPillGlide, const Duration(milliseconds: 360));
-    expect(motionButtonMorph, const Duration(milliseconds: 260));
-    expect(motionSkeletonHandoff, const Duration(milliseconds: 360));
+    expect(motionButtonMorph, const Duration(milliseconds: 380));
+    expect(motionSkeletonHandoff, const Duration(milliseconds: 400));
     expect(programBuildExpected, const Duration(minutes: 2));
     expect(motionLuxuryCurve, const Cubic(0.22, 1.0, 0.36, 1.0));
-    expect(motionLuxury, const Duration(milliseconds: 320));
-    expect(motionLuxuryFast, const Duration(milliseconds: 220));
+    expect(motionLuxury, const Duration(milliseconds: 380));
+    expect(motionLuxuryFast, const Duration(milliseconds: 360));
   });
 
   test("fluid hero tags stay unique across sections, ids, and scopes", () {

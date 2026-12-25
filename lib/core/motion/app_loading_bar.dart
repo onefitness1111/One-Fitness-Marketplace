@@ -28,7 +28,7 @@ class _AppLoadingBarState extends State<AppLoadingBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1400),
+    duration: motionLoadingSweep,
   );
 
   @override

@@ -1,16 +1,18 @@
 import "package:flutter/material.dart";
 
+import "../motion/motion.dart";
+
 /// A one-shot fade + gentle upward-slide entrance, played once when this
 /// widget first mounts (optionally after [delay], for staggering several of
-/// these across a screen). Subtle by design — short duration, small offset —
-/// to read as "premium polish" rather than a flashy reveal.
+/// these across a screen). Subtle by design — unhurried duration, small
+/// offset — to read as "premium polish" rather than a flashy reveal.
 class FadeSlideIn extends StatefulWidget {
   const FadeSlideIn({
     super.key,
     required this.child,
     this.delay = Duration.zero,
     this.offset = 14,
-    this.duration = const Duration(milliseconds: 380),
+    this.duration = motionLuxury,
   });
 
   final Widget child;
@@ -30,7 +32,7 @@ class _FadeSlideInState extends State<FadeSlideIn>
   );
   late final Animation<double> _curved = CurvedAnimation(
     parent: _controller,
-    curve: Curves.easeOutCubic,
+    curve: motionLuxuryCurve,
   );
 
   @override
@@ -53,6 +55,7 @@ class _FadeSlideInState extends State<FadeSlideIn>
 
   @override
   Widget build(BuildContext context) {
+    if (reduceMotionOf(context)) return widget.child;
     return AnimatedBuilder(
       animation: _curved,
       child: widget.child,
