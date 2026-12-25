@@ -69,9 +69,22 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
     return s[kind.key];
   }
 
+  /// Owner signs in as `"owner"`, while beep rows keep the session coach's
+  /// id. Matching only the signed-in id would hide every Spot from the owner.
+  bool _forThisCoach(Beep beep) {
+    if (widget.trainerId.isEmpty || widget.trainerId == "owner") return true;
+    return beep.trainerId == widget.trainerId;
+  }
+
+  List<Beep> _openQueue(List<Beep> all) {
+    final open = all.where((b) => b.isOpen && _forThisCoach(b)).toList()
+      ..sort(compareBeepPriority);
+    return open;
+  }
+
   Future<void> _rebuzzUnansweredSpots() async {
     if (!mounted) return;
-    final outstanding = ref.read(beepsProvider.notifier).openFor(widget.trainerId);
+    final outstanding = _openQueue(ref.read(beepsProvider));
     final spot = outstanding.where((b) => b.kind.isUrgent).toList();
     if (spot.isEmpty) return;
     await BeepPlayer.instance.alert(BeepKind.spot, _soundIdFor(BeepKind.spot));
@@ -82,7 +95,7 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
   /// truth for what exists — this only decides what has not been heard yet.
   void _announceNew(List<Beep> beeps) {
     for (final beep in beeps) {
-      if (beep.trainerId != widget.trainerId) continue;
+      if (!_forThisCoach(beep)) continue;
       if (beep.isCancelled || _announced.contains(beep.id)) continue;
       _announced.add(beep.id);
 
@@ -125,7 +138,7 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
       if (mounted) _announceNew(all);
     });
 
-    final queue = ref.read(beepsProvider.notifier).openFor(widget.trainerId);
+    final queue = _openQueue(all);
     final top = queue.isEmpty ? null : queue.first;
 
     return Stack(
@@ -133,8 +146,9 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
       children: [
         widget.child,
 
-        // Done: a small banner, deliberately out of the way of the grid.
-        if (_banners.isNotEmpty)
+        // Keep the top client strip tappable. Spot sits at the bottom so
+        // the coach can still switch to the client who asked.
+        if (top != null || _banners.isNotEmpty)
           Positioned(
             left: 12,
             right: 12,
@@ -142,26 +156,19 @@ class _CoachBeepAlertsState extends ConsumerState<CoachBeepAlerts> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (top != null)
+                  _BeepPopup(
+                    beep: top,
+                    name: _nameFor(top.clientId),
+                    queued: queue.length - 1,
+                    onAcknowledge: () => _acknowledge(top),
+                  ),
                 for (final b in _banners.take(3))
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: _DoneBanner(beep: b, name: _nameFor(b.clientId)),
                   ),
               ],
-            ),
-          ),
-
-        // Help and Spot: a pop-up that stays until the coach taps it.
-        if (top != null)
-          Positioned(
-            left: 12,
-            right: 12,
-            top: 12,
-            child: _BeepPopup(
-              beep: top,
-              name: _nameFor(top.clientId),
-              queued: queue.length - 1,
-              onAcknowledge: () => _acknowledge(top),
             ),
           ),
       ],
@@ -193,8 +200,9 @@ class _BeepPopup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final urgent = beep.kind.isUrgent;
-    final accent = urgent ? AppColors.danger : AppColors.gold;
-    final what = urgent ? "needs a spot" : "needs help";
+    // ONE Fitness alerts stay gold in both themes. Spot is never painted red.
+    final accent = AppColors.gold;
+    final what = urgent ? "needs a spot" : "needs you";
 
     return Material(
       color: Colors.transparent,
@@ -204,14 +212,20 @@ class _BeepPopup extends StatelessWidget {
           color: AppColors.card,
           border: Border.all(color: accent, width: 2),
           borderRadius: BorderRadius.circular(12),
-          boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.txt.withValues(alpha: 0.18),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(urgent ? LucideIcons.triangleAlert : LucideIcons.circleHelp, size: 20, color: accent),
+                Icon(urgent ? LucideIcons.triangleAlert : LucideIcons.bell, size: 20, color: accent),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
@@ -237,7 +251,7 @@ class _BeepPopup extends StatelessWidget {
                 onPressed: onAcknowledge,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
-                  foregroundColor: urgent ? Colors.white : AppColors.onGold,
+                  foregroundColor: AppColors.onGold,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                 ),
                 child: const Text(
