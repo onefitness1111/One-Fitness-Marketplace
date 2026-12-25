@@ -55,8 +55,8 @@ class WeightLoggingPrefs {
   int get hashCode => Object.hash(unit, barbell, dumbbell);
 }
 
-/// Phone-local prefs. Trainer and client each keep their own display
-/// choices; saved weights stay canonical total pounds.
+/// Phone-local prefs. Trainer and client each keep their own logging
+/// choices; saved and displayed weights stay canonical total pounds.
 class WeightLoggingStore extends ChangeNotifier {
   WeightLoggingStore({Future<SharedPreferences> Function()? preferences})
       : _preferences = preferences ?? SharedPreferences.getInstance;
@@ -149,11 +149,26 @@ bool isDumbbellLoad({required Iterable<String> equipment, required String name})
   return _nameHas(name, "dumbbell") || _nameHas(name, "dumbell");
 }
 
+String _normalizeLoadText(String text) => text.toLowerCase().replaceAll("-", " ");
+
+/// True only when the equipment or name actually names a barbell, EZ bar,
+/// trap/hex bar, or landmine. Mats, kettlebells, and unknown kit are not bars.
+bool _textIndicatesBarbell(String text) {
+  final n = _normalizeLoadText(text);
+  return n.contains("barbell") ||
+      n.contains("ez bar") ||
+      n.contains("ezbar") ||
+      n.contains("trap bar") ||
+      n.contains("trapbar") ||
+      n.contains("hex bar") ||
+      n.contains("hexbar") ||
+      n.contains("landmine");
+}
+
 bool isBarbellLoad({required Iterable<String> equipment, required String name}) {
   if (isDumbbellLoad(equipment: equipment, name: name)) return false;
-  if (equipment.isNotEmpty) return plateKindFor(equipment) == PlateKind.barbell;
-  // Unknown kit still uses plate math, matching the previous logger.
-  return true;
+  if (equipment.any(_textIndicatesBarbell)) return true;
+  return _textIndicatesBarbell(name);
 }
 
 /// Unilateral dumbbells stay a single implement. Only a pair is doubled.
@@ -186,7 +201,8 @@ double enteredToCanonicalLbs({
   return lbs;
 }
 
-/// Turns stored total pounds into the number the current toggles expect.
+/// Turns stored total pounds into the number the current logging toggles
+/// expect. Used when converting a typed entry, never when displaying a log.
 double canonicalLbsToEntered({
   required double totalLbs,
   required WeightLoggingPrefs prefs,
@@ -203,17 +219,17 @@ double canonicalLbsToEntered({
   return prefs.unit == WeightUnit.kg ? lbsToKg(lbs) : lbs;
 }
 
+/// Canonical stored pounds, formatted the same for everyone. Logging
+/// settings never change a displayed or already-saved weight.
 String displayLoggedWeight({
   required double totalLbs,
   required WeightLoggingPrefs prefs,
   required LoadKind kind,
 }) {
-  return formatLoggedWeight(
-    canonicalLbsToEntered(totalLbs: totalLbs, prefs: prefs, kind: kind),
-    unit: prefs.unit,
-  );
+  // Callers still pass prefs and kind; display ignores both so every log
+  // shows the stored total, including after a mid-workout settings change.
+  return formatLoggedWeight(totalLbs);
 }
 
-/// Canonical pounds as the live-log / session text. Display conversion
-/// happens only in the field.
+/// Canonical pounds as the live-log / session text.
 String canonicalWeightRaw(double totalLbs) => formatLoggedWeight(totalLbs);

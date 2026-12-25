@@ -8,6 +8,7 @@ import "package:onefitness/data/models/client_record.dart";
 import "package:onefitness/data/models/exercise_prescription.dart";
 import "package:onefitness/data/models/program_day.dart";
 import "package:onefitness/data/models/saved_program.dart";
+import "package:onefitness/data/models/workout_log.dart";
 import "package:onefitness/data/providers/client_providers.dart";
 import "package:onefitness/features/client/plans/exercise_set_grid.dart";
 import "package:onefitness/features/client/plans/weight_logging_settings.dart";
@@ -260,8 +261,134 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text("Sugg. 31.8"));
+    await tester.tap(find.text("Sugg. 70"));
     await tester.pumpAndSettle();
     expect(find.text("Per dumbbell: 15.9 kg each (31.8 kg total)"), findsOneWidget);
+  });
+
+  testWidgets("Last Wt stays canonical when barbell and dumbbell logging modes change", (tester) async {
+    WeightLoggingStore.instance.debugReset(
+      const WeightLoggingPrefs(
+        barbell: BarbellLogMode.addedToBar,
+        dumbbell: DumbbellLogMode.perDumbbell,
+      ),
+    );
+
+    Future<void> pumpLift({
+      required String id,
+      required String name,
+      required String lastWeight,
+      required int lastReps,
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: ExerciseSetGrid(
+                exercise: ExercisePrescription(
+                  id: id,
+                  name: name,
+                  sets: 1,
+                  reps: lastReps,
+                  weight: lastWeight,
+                ),
+                client: ClientRecord(
+                  id: "alex",
+                  workoutLogs: [
+                    WorkoutLogEntry(
+                      id: "log-1",
+                      date: "2026-12-01",
+                      programId: "p",
+                      programName: "Program",
+                      dayId: "day",
+                      dayTitle: "Day",
+                      exercises: [
+                        LoggedExercise(
+                          name: name,
+                          sets: [
+                            LoggedSet(
+                              setNum: 1,
+                              completed: true,
+                              completedWeight: double.parse(lastWeight),
+                              completedReps: lastReps,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                sessionData: const {},
+                onSetChange: (_, _, _, _) {},
+                dayId: "day",
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await pumpLift(id: "dead-bug", name: "Dead bug", lastWeight: "8", lastReps: 12);
+    expect(find.text("8×12"), findsOneWidget);
+    expect(find.text("0×12"), findsNothing);
+
+    await pumpLift(id: "goblet", name: "Goblet squat", lastWeight: "35", lastReps: 10);
+    expect(find.text("35×10"), findsOneWidget);
+    expect(find.text("0×10"), findsNothing);
+
+    await pumpLift(id: "bench", name: "Barbell bench press", lastWeight: "135", lastReps: 5);
+    expect(find.text("135×5"), findsOneWidget);
+    expect(find.text("90×5"), findsNothing);
+
+    await pumpLift(id: "curl", name: "Dumbbell curl", lastWeight: "20", lastReps: 10);
+    expect(find.text("20×10"), findsOneWidget);
+    expect(find.text("10×10"), findsNothing);
+
+    WeightLoggingStore.instance.debugReset(const WeightLoggingPrefs());
+    await tester.pump();
+    expect(find.text("20×10"), findsOneWidget);
+  });
+
+  testWidgets("Dead bug and Goblet squat do not add 45 lb when logging added-to-bar", (tester) async {
+    WeightLoggingStore.instance.debugReset(
+      const WeightLoggingPrefs(barbell: BarbellLogMode.addedToBar),
+    );
+    double? saved;
+    Future<void> pumpAndLog(String name, String typed) async {
+      saved = null;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: ExerciseSetGrid(
+                exercise: ExercisePrescription(
+                  id: name,
+                  name: name,
+                  sets: 1,
+                  reps: 8,
+                ),
+                client: const ClientRecord(id: "alex"),
+                sessionData: const {},
+                onSetChange: (_, _, field, value) {
+                  if (field == "weight") saved = value as double?;
+                },
+                dayId: "day",
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.enterText(find.byType(TextField).last, typed);
+      await tester.pump();
+    }
+
+    await pumpAndLog("Dead bug", "8");
+    expect(saved, 8);
+    await pumpAndLog("Goblet squat", "35");
+    expect(saved, 35);
+    await pumpAndLog("Barbell bench press", "90");
+    expect(saved, 135);
   });
 }
