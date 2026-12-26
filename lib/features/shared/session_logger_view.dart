@@ -23,6 +23,7 @@ import "../../core/programs/exchange_exercise.dart";
 import "../../core/programs/rationale_queue.dart";
 import "../../core/programs/suggested_days.dart";
 import "../../core/programs/suggested_days_view.dart";
+import "../../core/programs/superset_blocks.dart";
 import "../../core/supabase/supabase_service.dart";
 import "../../core/feature_flags.dart";
 import "../../core/theme/app_colors.dart";
@@ -775,6 +776,11 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
 
   /// Which exercise the one-at-a-time view is showing.
   ///
+  /// This stays an exercise index even when that row sits inside a
+  /// superset, so saved place, Beep Your Coach, and Full list highlight
+  /// still name a single movement. The view itself shows every consecutive
+  /// partner that shares the same `supersetId`.
+  ///
   /// This stays put while this logger stays on screen, so a coach can flip
   /// to another client — or another live session — and come back to the
   /// same exercise and scroll position. A fresh open of a program still
@@ -834,8 +840,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     _persistViewPref(full);
   }
 
-  /// Full List is an overview. Tapping a row returns to Single View on
-  /// that exact exercise so the set grid is ready to log.
+  /// Full List is an overview. Tapping a row returns to Single View.
+  /// A row inside a superset opens that whole block, with [_focusIndex]
+  /// still naming the tapped movement for notes, beep, and saved place.
   void _openExerciseFromFullList(int index) {
     setState(() {
       _focusIndex = index;
@@ -844,6 +851,13 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     _writePlace();
     _scrollPlaceToTop();
     _persistViewPref(false);
+  }
+
+  void _goToWorkoutStep(List<WorkoutStep> steps, int stepIndex) {
+    if (stepIndex < 0 || stepIndex >= steps.length) return;
+    setState(() => _focusIndex = steps[stepIndex].start);
+    _writePlace();
+    _scrollPlaceToTop();
   }
 
   /// One at a time / Full list, side by side. [compact] is the short form
@@ -866,7 +880,9 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     );
   }
 
-  /// One exercise at a time: progress, set grid, notes, and Previous / Next.
+  /// One step at a time: a single exercise, or every consecutive partner
+  /// that shares a non-empty `supersetId`. Progress, notes, and Previous /
+  /// Next follow those blocks so a paired set does not need a page flip.
   Widget _singleExerciseView({
     required ProgramDay activeDay,
     required SavedProgram prog,
@@ -877,13 +893,16 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     // program.
     final total = activeDay.exercises.length;
     if (total == 0) return const SizedBox.shrink();
-    final index = _focusIndex.clamp(0, total - 1);
-    final ex = activeDay.exercises[index];
+    final steps = groupWorkoutSteps(activeDay.exercises);
+    final focus = _focusIndex.clamp(0, total - 1);
+    final stepIndex = workoutStepIndexForExercise(steps, focus);
+    final step = steps[stepIndex];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          "EXERCISE ${index + 1} OF $total",
+          workoutStepHeader(step: step, exerciseTotal: total),
+          key: const Key("workout-step-header"),
           style: TextStyle(
             fontSize: 10,
             color: AppColors.mute,
@@ -895,14 +914,16 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
         // A segmented bar rather than the count alone —
         // "how much is left" is what gets asked
         // mid-session, and this answers it at a glance.
+        // One segment per step, so a superset counts as one block.
         Row(
-          children: List.generate(total, (i) {
+          key: const Key("workout-progress-bar"),
+          children: List.generate(steps.length, (i) {
             return Expanded(
               child: Container(
                 height: 3,
-                margin: EdgeInsets.only(right: i == total - 1 ? 0 : 3),
+                margin: EdgeInsets.only(right: i == steps.length - 1 ? 0 : 3),
                 decoration: BoxDecoration(
-                  color: i <= index ? kWorkoutGoldHint : AppColors.line,
+                  color: i <= stepIndex ? kWorkoutGoldHint : AppColors.line,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -910,6 +931,134 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
           }),
         ),
         const SizedBox(height: 14),
+        if (step.isSuperset)
+          _supersetBlock(
+            activeDay: activeDay,
+            prog: prog,
+            client: client,
+            step: step,
+          )
+        else
+          _exerciseLoggerBlock(
+            ex: activeDay.exercises[step.start],
+            index: step.start,
+            activeDay: activeDay,
+            prog: prog,
+            client: client,
+          ),
+        const SizedBox(height: 14),
+        // Previous is wider than half of a 320-wide phone.
+        // Scale the label down instead of overflowing the button.
+        Row(
+          children: [
+            Expanded(
+              child: BtnGhost(
+                onPressed: stepIndex == 0
+                    ? null
+                    : () => _goToWorkoutStep(steps, stepIndex - 1),
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.chevronLeft, size: 15),
+                      SizedBox(width: 4),
+                      Text("Previous"),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: BtnGold(
+                onPressed: stepIndex >= steps.length - 1
+                    ? null
+                    : () => _goToWorkoutStep(steps, stepIndex + 1),
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text("Next"),
+                      SizedBox(width: 4),
+                      Icon(LucideIcons.chevronRight, size: 15),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+
+  /// Stacked partners on one screen. Thin gold hint, never a gold fill.
+  Widget _supersetBlock({
+    required ProgramDay activeDay,
+    required SavedProgram prog,
+    required ClientRecord client,
+    required WorkoutStep step,
+  }) {
+    return AnimatedContainer(
+      key: const Key("workout-superset-block"),
+      duration: motionDurationOf(context, motionLuxury),
+      curve: motionLuxuryCurve,
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kWorkoutGoldHint, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            workoutSupersetLabel(step.length),
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: kWorkoutGoldHint,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (var i = step.start; i <= step.end; i++)
+            CrispEntrance(
+              index: i - step.start,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: i == step.end ? 8 : 14),
+                child: _exerciseLoggerBlock(
+                  ex: activeDay.exercises[i],
+                  index: i,
+                  activeDay: activeDay,
+                  prog: prog,
+                  client: client,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Set grid, live notes, and the per-exercise footer for one movement.
+  /// Swap keeps the row id, so a partner stays in the same superset.
+  Widget _exerciseLoggerBlock({
+    required ExercisePrescription ex,
+    required int index,
+    required ProgramDay activeDay,
+    required SavedProgram prog,
+    required ClientRecord client,
+  }) {
+    return Column(
+      key: Key("workout-exercise-$index"),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         ExerciseSetGrid(
           key: ValueKey("${widget.client.id}|${widget.sessionId}|${_shown(ex).exerciseId ?? ex.id}|${_shown(ex).name}"),
           exercise: _shown(ex),
@@ -941,61 +1090,6 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
           ),
         if (widget.exerciseFooterBuilder != null)
           widget.exerciseFooterBuilder!(prog, activeDay, _shown(ex)),
-        const SizedBox(height: 14),
-        // Previous is wider than half of a 320-wide phone.
-        // Scale the label down instead of overflowing the button.
-        Row(
-          children: [
-            Expanded(
-              child: BtnGhost(
-                onPressed: index == 0
-                    ? null
-                    : () {
-                        setState(() => _focusIndex = index - 1);
-                        _writePlace();
-                        _scrollPlaceToTop();
-                      },
-                child: const FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(LucideIcons.chevronLeft, size: 15),
-                      SizedBox(width: 4),
-                      Text("Previous"),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: BtnGold(
-                onPressed: index >= total - 1
-                    ? null
-                    : () {
-                        setState(() => _focusIndex = index + 1);
-                        _writePlace();
-                        _scrollPlaceToTop();
-                      },
-                child: const FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text("Next"),
-                      SizedBox(width: 4),
-                      Icon(LucideIcons.chevronRight, size: 15),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
       ],
     );
   }
@@ -1163,7 +1257,21 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
     Object? value,
   ) {
     final exercise = _exerciseNamed(exerciseName);
+    final day = _currentDay();
+    var loggedIndex = _focusIndex;
+    if (day != null) {
+      for (var i = 0; i < day.exercises.length; i++) {
+        final shown = _shown(day.exercises[i]);
+        if (shown.name == exerciseName ||
+            shown.id == exerciseName ||
+            shown.exerciseId == exerciseName) {
+          loggedIndex = i;
+          break;
+        }
+      }
+    }
     setState(() {
+      _focusIndex = loggedIndex;
       final keys = <String>{
         "${exerciseName}__$setNum",
         if (exercise != null) "${exercise.id}__$setNum",
@@ -1188,6 +1296,7 @@ class _SessionLoggerViewState extends State<SessionLoggerView> with WidgetsBindi
         _sessionData[key] = draft;
       }
     });
+    _writePlace();
     // Shared with the other side right away (queued if offline).
     if (field == "reps" || field == "weight") {
       _live?.setField(exercise?.id ?? exerciseName, setNum, field, value);
