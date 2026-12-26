@@ -146,7 +146,8 @@ Future<BiometricUnlockResult> unlockBiometricCredentials({
   return biometric.unlock(role);
 }
 
-/// Restore the unlocked session and refuse to skip MFA.
+/// Restore the unlocked session. If a verified authenticator is enrolled,
+/// the staff gate still asks for the 6-digit code after Face ID.
 Future<void> restoreUnlockedBiometricSession(BiometricSession session) async {
   final gateway = SupabaseBiometricSessionGateway();
   await gateway.restore(session);

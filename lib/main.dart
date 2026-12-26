@@ -386,10 +386,15 @@ class _RootGateState extends ConsumerState<_RootGate> {
         _schedulePortalRoute();
         final trainerAuth = ref.watch(trainerAuthProvider);
         if (trainerAuth != null) {
-          if (_staffMfa == null && !_staffMfaBusy) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              unawaited(_refreshStaffMfa());
-            });
+          // Wait for the factor check so a coach who opted in does not flash
+          // the staff shell before the authenticator screen. A missing or
+          // unverified factor is not blocking — staff enter immediately.
+          if (_staffMfa == null) {
+            if (!_staffMfaBusy) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                unawaited(_refreshStaffMfa());
+              });
+            }
             return Scaffold(backgroundColor: AppColors.bg, body: const AppLoading());
           }
           if (_staffMfa?.blocking == true) {
