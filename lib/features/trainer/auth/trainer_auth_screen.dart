@@ -154,12 +154,20 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "coach", roleGate: roleF);
     } catch (e) {
+      // Face ID restored the session. A verified authenticator still needs
+      // the 6-digit code on StaffMfaScreen — do not drop Face ID for that.
+      if (e is BiometricMfaRequired) {
+        try {
+          final roleF = SupabaseService.currentRole();
+          await loadAndSeedCoreData(ref, knownRole: "coach", roleGate: roleF);
+          if (mounted) setState(() => _busy = false);
+          return;
+        } catch (_) {}
+      }
       await biometric.clearSession(BiometricAccountRole.coach);
       if (!mounted) return;
       setState(() {
-        _biometricNotice = e is BiometricMfaRequired
-            ? kBiometricMfaRequired
-            : kBiometricCredentialsRejected;
+        _biometricNotice = kBiometricCredentialsRejected;
         _coachBiometric = BiometricSignInSnapshot(
           availability: _coachBiometric.availability,
           enabled: false,
@@ -232,12 +240,20 @@ class _TrainerAuthScreenState extends ConsumerState<TrainerAuthScreen> {
       final roleF = SupabaseService.currentRole();
       await loadAndSeedCoreData(ref, knownRole: "owner", roleGate: roleF);
     } catch (e) {
+      // Face ID restored the session. A verified authenticator still needs
+      // the 6-digit code on StaffMfaScreen — do not drop Face ID for that.
+      if (e is BiometricMfaRequired) {
+        try {
+          final roleF = SupabaseService.currentRole();
+          await loadAndSeedCoreData(ref, knownRole: "owner", roleGate: roleF);
+          if (mounted) setState(() => _ownerBusy = false);
+          return;
+        } catch (_) {}
+      }
       await biometric.clearSession(BiometricAccountRole.owner);
       if (!mounted) return;
       setState(() {
-        _ownerBiometricNotice = e is BiometricMfaRequired
-            ? kBiometricMfaRequired
-            : kBiometricCredentialsRejected;
+        _ownerBiometricNotice = kBiometricCredentialsRejected;
         _ownerBiometric = BiometricSignInSnapshot(
           availability: _ownerBiometric.availability,
           enabled: false,

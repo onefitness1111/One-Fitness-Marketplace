@@ -13,6 +13,7 @@ import "../../../core/widgets/delete_account_screen.dart";
 import "../../../core/widgets/change_password_form.dart";
 import "../../../core/widgets/widgets.dart";
 import "../../auth/biometric_sign_in_ui.dart";
+import "../../auth/staff_mfa_settings.dart";
 import "../../../data/providers/client_providers.dart";
 import "../../../data/providers/trainer_providers.dart";
 import "../shell/trainer_shell_state.dart";
@@ -49,8 +50,9 @@ class MyProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
-  /// null = the profile form; otherwise "terms" or "delete".
+  /// null = the profile form; otherwise "terms", "delete", "mfa", or "password".
   String? _section;
+  final _mfaSettingKey = GlobalKey<StaffTwoFactorSettingState>();
 
   void _close() => setState(() => _section = null);
 
@@ -135,6 +137,19 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
         ),
       );
     }
+    if (_section == "mfa") {
+      return LocalBackScope(
+        isOpen: true,
+        onBack: _close,
+        child: StaffMfaSetupScreen(
+          onBack: _close,
+          onEnabled: () {
+            _close();
+            _mfaSettingKey.currentState?.refresh();
+          },
+        ),
+      );
+    }
 
     return Column(
       children: [
@@ -152,6 +167,13 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                 ? BiometricAccountRole.owner
                 : BiometricAccountRole.coach,
             email: matches.first.email ?? SupabaseService.currentUser?.email,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+          child: StaffTwoFactorSetting(
+            key: _mfaSettingKey,
+            onOpenSetup: () => setState(() => _section = "mfa"),
           ),
         ),
         Padding(

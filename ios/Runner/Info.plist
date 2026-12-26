@@ -133,6 +133,9 @@
 			<string>facebook-stories</string>
 			<string>fb</string>
 			<string>twitter</string>
+			<!-- Two-Factor Authentication setup opens Apple Passwords or
+			     Google Authenticator with the otpauth:// enrollment link. -->
+			<string>otpauth</string>
 		</array>
 		<!-- Meta App Events. Placeholders until the real App ID and client
 		     token are filled in (see docs/meta-app-events.md). Auto-init

@@ -22,6 +22,7 @@ import "../../../data/providers/trainer_providers.dart";
 import "automation_emails_screen.dart";
 import "manage_coupons_screen.dart";
 import "../../auth/biometric_sign_in_ui.dart";
+import "../../auth/staff_mfa_settings.dart";
 import "../dashboard/sms_opt_in_ask_card.dart";
 import "../dashboard/update_announcement_card.dart";
 import "../memberships/manage_intake_forms_screen.dart";
@@ -119,6 +120,8 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
   bool _saving = false;
   bool _savedFlash = false;
   String? _saveError;
+  bool _mfaSetupOpen = false;
+  final _mfaSettingKey = GlobalKey<StaffTwoFactorSettingState>();
 
   void _set(PlatformSettings Function(PlatformSettings) f) {
     setState(() {
@@ -204,6 +207,16 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
 
   @override
   Widget build(BuildContext context) {
+    if (_mfaSetupOpen) {
+      return LocalBackScope(
+        isOpen: true,
+        onBack: () => setState(() => _mfaSetupOpen = false),
+        child: StaffMfaSetupScreen(
+          onBack: () => setState(() => _mfaSetupOpen = false),
+          onEnabled: () => setState(() => _mfaSetupOpen = false),
+        ),
+      );
+    }
     return LocalBackScope(
       isOpen: _tabHistory.isNotEmpty,
       onBack: _backTab,
@@ -379,6 +392,10 @@ class _CustomizePlatformScreenState extends ConsumerState<CustomizePlatformScree
                   BiometricSignInSetting(
                     role: BiometricAccountRole.owner,
                     email: SupabaseService.currentUser?.email,
+                  ),
+                  StaffTwoFactorSetting(
+                    key: _mfaSettingKey,
+                    onOpenSetup: () => setState(() => _mfaSetupOpen = true),
                   ),
                   _ChoiceRow(
                     label: "Require two-factor authentication",
