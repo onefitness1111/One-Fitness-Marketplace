@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:lucide_flutter/lucide_flutter.dart";
@@ -21,6 +23,7 @@ import "../../../core/programs/client_tips.dart";
 import "../../../core/programs/exchange_exercise.dart";
 import "../../../core/programs/exercise_rationale.dart";
 import "../../../core/programs/plan_template.dart";
+import "../../../core/programs/ordered_save.dart";
 import "../../../core/programs/program_edit.dart";
 import "../../../core/programs/rationale_queue.dart";
 import "../../../core/widgets/swipe_reveal.dart";
@@ -196,6 +199,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   final _tips = TextEditingController();
   String? _saveError;
   bool _committing = false;
+  final _autosave = OrderedProgramSave();
 
   /// Structure template this edit was copied from. Null for an ordinary program.
   String? _templateOrigin;
@@ -548,23 +552,43 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
   void _persistEdit(String clientId, ProgramWrite edit, {required bool allowEmpty}) {
     if (!edit.persistDays && !edit.persistPrograms && edit.libraryUpdate == null) return;
     if (edit.persistDays || edit.persistPrograms) {
-      SupabaseService.updateClientWorkoutProgram(
-        clientId,
-        programDays: edit.persistDays ? edit.days : null,
-        savedPrograms: edit.persistPrograms ? edit.programs : null,
-        allowEmptyDays: allowEmpty,
-      ).catchError((Object _) {});
       ref.read(trainerClientRecordsProvider.notifier).update(clientId, (record) {
         return record.copyWith(
           programDays: edit.persistDays ? edit.days : record.programDays,
           savedPrograms: edit.persistPrograms ? edit.programs : record.savedPrograms,
         );
       });
+      unawaited(_autosave.enqueue(
+        snapshot: edit.days,
+        work: () => SupabaseService.updateClientWorkoutProgram(
+          clientId,
+          programDays: edit.persistDays ? edit.days : null,
+          savedPrograms: edit.persistPrograms ? edit.programs : null,
+          allowEmptyDays: allowEmpty,
+        ),
+      ).then((ok) {
+        if (!mounted) return;
+        if (!ok && _autosave.lastError != null) {
+          setState(() => _saveError = "Couldn't save — your latest edits are still here.");
+        } else if (ok) {
+          setState(() => _saveError = null);
+        }
+      }));
     }
     final libraryUpdate = edit.libraryUpdate;
     if (libraryUpdate == null) return;
-    SupabaseService.upsertProgramLibraryEntry(libraryUpdate).catchError((Object _) {});
-    ref.read(programsLibraryProvider.notifier).upsert(libraryUpdate);
+    unawaited(_autosave.enqueue(
+      snapshot: libraryUpdate,
+      work: () => SupabaseService.upsertProgramLibraryEntry(libraryUpdate),
+    ).then((ok) {
+      if (!mounted) return;
+      if (!ok && _autosave.lastError != null) {
+        setState(() => _saveError = "Couldn't save — your latest edits are still here.");
+      }
+    }));
+    if (libraryUpdate.id.isNotEmpty) {
+      ref.read(programsLibraryProvider.notifier).upsert(libraryUpdate);
+    }
   }
 
   void _addDay() {
@@ -918,7 +942,7 @@ class _ProgramBuilderScreenState extends ConsumerState<ProgramBuilderScreen> {
                   if (_saveError != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: Text(_saveError!, style: TextStyle(color: AppColors.errorText, fontSize: 12)),
+                      child: Text(_saveError!, style: TextStyle(color: AppColors.statusYellow, fontSize: 12)),
                     ),
                   _templateBanner(),
                   const SizedBox(height: 14),

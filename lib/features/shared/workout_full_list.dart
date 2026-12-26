@@ -50,11 +50,15 @@ int workoutLoggedSetCount({
   final sets = exercise.sets > 0 ? exercise.sets : 3;
   var logged = 0;
   for (var n = 1; n <= sets; n++) {
-    final draft = sessionData["${exercise.name}__$n"];
+    final draft = sessionData["${exercise.id}__$n"] ??
+        sessionData["${exercise.exerciseId}__$n"] ??
+        sessionData["${exercise.name}__$n"];
     if (draft == null) continue;
-    final hasReps = draft.reps != null;
+    final hasReps = draft.reps != null && draft.reps! > 0;
     final hasWeight = draft.weight != null && draft.weight != 0;
-    if (hasReps || hasWeight) logged++;
+    final hasTime = (draft.time ?? "").trim().isNotEmpty;
+    final hasDistance = (draft.distance ?? "").trim().isNotEmpty;
+    if (hasReps || hasWeight || hasTime || hasDistance) logged++;
   }
   return logged;
 }

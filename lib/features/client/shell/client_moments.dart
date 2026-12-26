@@ -6,7 +6,6 @@ import "package:supabase_flutter/supabase_flutter.dart";
 
 import "../../../core/motion/pr_bus.dart";
 import "../../../core/motion/pr_celebration.dart";
-import "../../../core/motion/pr_logic.dart";
 import "../../../core/motion/workout_complete_gate.dart";
 import "../../../core/session/prompt_data.dart";
 import "../../../core/motion/workout_complete_screen.dart";
@@ -106,10 +105,7 @@ class _ClientMomentsState extends ConsumerState<ClientMoments> with WidgetsBindi
       previousBest: bestLoggedWeightNamed(logs, name),
       appInForeground: _foreground,
     );
-    if (weightIsPersonalRecord(previousBest: bestLoggedWeightNamed(logs, name), weight: weight)) {
-      final id = ref.read(clientInfoProvider).id;
-      if (id.isNotEmpty) unawaited(SupabaseService.awardMeritBadge(id, "record_breaker"));
-    }
+    // A live weight is not a completed set. The PR badge stays coach-awarded.
   }
 
   bool _baselined = false;

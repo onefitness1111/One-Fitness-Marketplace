@@ -1955,6 +1955,8 @@ class SupabaseService {
     targetReps: _asInt(j["targetReps"]) ?? 0,
     completedReps: _asInt(j["completedReps"]),
     completedWeight: (j["completedWeight"] as num?)?.toDouble(),
+    completedTime: j["completedTime"] as String?,
+    completedDistance: j["completedDistance"] as String?,
     completed: j["completed"] as bool? ?? false,
   );
 
@@ -6936,6 +6938,8 @@ class SupabaseService {
     "targetReps": s.targetReps,
     "completedReps": s.completedReps,
     "completedWeight": s.completedWeight,
+    if (s.completedTime != null && s.completedTime!.trim().isNotEmpty) "completedTime": s.completedTime,
+    if (s.completedDistance != null && s.completedDistance!.trim().isNotEmpty) "completedDistance": s.completedDistance,
     "completed": s.completed,
   };
 

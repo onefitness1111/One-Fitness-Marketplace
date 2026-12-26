@@ -34,9 +34,11 @@ import "../log_progress/line_chart_painter.dart";
 
 /// One set's live (unsaved) input while a session is in progress.
 class SetDraft {
-  SetDraft({this.reps, this.weight});
+  SetDraft({this.reps, this.weight, this.time, this.distance});
   int? reps;
   double? weight;
+  String? time;
+  String? distance;
 }
 
 /// Mirrors ExerciseSetGrid.jsx, trimmed to the interactive logging grid
@@ -66,6 +68,8 @@ class ExerciseSetGrid extends StatefulWidget {
     this.showsPr,
     this.rationalePending = false,
     this.programId,
+    this.dayIdForStore,
+    this.attemptId = "",
     this.savedPrograms,
     this.liveDays,
     this.onSaveCue,
@@ -112,6 +116,13 @@ class ExerciseSetGrid extends StatefulWidget {
   /// The program on screen. The cue is written there when that program
   /// holds the row, and onto the live split when the split has it too.
   final String? programId;
+
+  /// Program day used to scope the local draft. Distinct from [dayId],
+  /// which last-weight lookup already uses.
+  final String? dayIdForStore;
+
+  /// Open workout attempt. Drafts from another attempt never appear here.
+  final String attemptId;
 
   /// Programs and live days to write. When omitted, the client's own lists
   /// are used. The logger passes the copy it has already adopted so a cue
@@ -184,6 +195,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     super.didUpdateWidget(old);
     final identityChanged = old.clientId != widget.clientId ||
         old.sessionId != widget.sessionId ||
+        old.attemptId != widget.attemptId ||
         old.exercise.id != widget.exercise.id ||
         old.logExerciseId != widget.logExerciseId;
     if (identityChanged) {
@@ -223,6 +235,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
           exerciseId: widget.logExerciseId,
           setIndex: setNum,
           field: field,
+          programId: widget.attemptId.isEmpty ? "" : (widget.programId ?? ""),
+          dayId: widget.attemptId.isEmpty ? "" : (widget.dayIdForStore ?? widget.dayId ?? ""),
+          attemptId: widget.attemptId,
         ) ??
         "";
   }
@@ -236,6 +251,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       field: field,
       raw: raw,
       at: DateTime.now().toUtc(),
+      programId: widget.attemptId.isEmpty ? "" : (widget.programId ?? ""),
+      dayId: widget.attemptId.isEmpty ? "" : (widget.dayIdForStore ?? widget.dayId ?? ""),
+      attemptId: widget.attemptId,
     );
   }
 
@@ -359,9 +377,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
     _loadKind = _kindFor(exercise);
     final numSets = exercise.sets > 0 ? exercise.sets : 3;
     final sets = List.generate(numSets, (i) => i + 1);
-    // Displayed saved weights stay canonical pounds for everyone, so the
-    // row label stays (lbs) even when the input unit is kg.
+    // Saved and last-session weights stay canonical pounds for everyone.
     const unit = "lbs";
+    final inputLabel = weightInputLabel(prefs: _prefs, kind: _loadKind);
 
     return SlideToConfirmTile(
       right: SlideConfirmAction(
@@ -542,7 +560,7 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
                             Expanded(
                               child: Align(
                                 alignment: Alignment.centerLeft,
-                                child: _RowLabel("Wt ($unit)"),
+                                child: _RowLabel(inputLabel),
                               ),
                             ),
                           ],
@@ -565,6 +583,16 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
             );
           },
         ),
+        if ((exercise.time ?? "").trim().isNotEmpty || (exercise.distance ?? "").trim().isNotEmpty)
+          _LoggedMeasureRow(
+            exercise: exercise,
+            storedTime: _stored("time", 1),
+            storedDistance: _stored("distance", 1),
+            onChanged: (field, value) {
+              _remember(field, 1, value);
+              widget.onSetChange(exercise.name, 1, field, value);
+            },
+          ),
       ],
       ),
     );
@@ -624,7 +652,9 @@ class _ExerciseSetGridState extends State<ExerciseSetGrid> {
       return;
     }
     final reps = liveLogReps(_repsControllers[next - 2].text);
-    final weight = _canonicalFromEntered(_weightControllers[next - 2].text);
+    // The previous box may show canonical pounds after a reopen, or the
+    // typed entry while it is still focused. Always copy the stored total.
+    final weight = _canonicalStoredWeight(next - 1);
     if (reps == null) {
       _tell("Log your first set, then swipe to repeat it.");
       return;
@@ -1410,6 +1440,88 @@ class _SwipeHintState extends State<_SwipeHint> {
       child: Text(
         _swipeHintText,
         style: TextStyle(fontSize: 11, color: AppColors.mute, height: 1.35),
+      ),
+    );
+  }
+}
+
+/// Time and distance boxes for a prescribed hold or carry. Values stay as
+/// typed; they are not converted with weight-logging settings.
+class _LoggedMeasureRow extends StatefulWidget {
+  const _LoggedMeasureRow({
+    required this.exercise,
+    required this.storedTime,
+    required this.storedDistance,
+    required this.onChanged,
+  });
+
+  final ExercisePrescription exercise;
+  final String storedTime;
+  final String storedDistance;
+  final void Function(String field, String value) onChanged;
+
+  @override
+  State<_LoggedMeasureRow> createState() => _LoggedMeasureRowState();
+}
+
+class _LoggedMeasureRowState extends State<_LoggedMeasureRow> {
+  late final TextEditingController _time;
+  late final TextEditingController _distance;
+
+  @override
+  void initState() {
+    super.initState();
+    _time = TextEditingController(text: widget.storedTime);
+    _distance = TextEditingController(text: widget.storedDistance);
+  }
+
+  @override
+  void dispose() {
+    _time.dispose();
+    _distance.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final time = (widget.exercise.time ?? "").trim();
+    final distance = (widget.exercise.distance ?? "").trim();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          if (time.isNotEmpty)
+            Expanded(
+              child: TextField(
+                key: const Key("exercise-logged-time"),
+                controller: _time,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: "Time",
+                  hintText: time,
+                  labelStyle: TextStyle(color: AppColors.mute, fontSize: 12),
+                ),
+                style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700),
+                onChanged: (v) => widget.onChanged("time", v),
+              ),
+            ),
+          if (time.isNotEmpty && distance.isNotEmpty) const SizedBox(width: 10),
+          if (distance.isNotEmpty)
+            Expanded(
+              child: TextField(
+                key: const Key("exercise-logged-distance"),
+                controller: _distance,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: "Distance",
+                  hintText: distance,
+                  labelStyle: TextStyle(color: AppColors.mute, fontSize: 12),
+                ),
+                style: TextStyle(color: AppColors.txt, fontWeight: FontWeight.w700),
+                onChanged: (v) => widget.onChanged("distance", v),
+              ),
+            ),
+        ],
       ),
     );
   }

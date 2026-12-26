@@ -9,10 +9,19 @@ Color get _liveGoldHint => AppColors.statusYellow.withValues(alpha: 0.42);
 
 /// "Live" / "Offline" strip for the shared session log.
 class LiveSyncBanner extends StatelessWidget {
-  const LiveSyncBanner({super.key, required this.otherParty});
+  const LiveSyncBanner({
+    super.key,
+    required this.otherParty,
+    this.saving = false,
+    this.saved = false,
+    this.failed = false,
+  });
 
   /// "your coach" or "your client" — who is on the other end of the log.
   final String otherParty;
+  final bool saving;
+  final bool saved;
+  final bool failed;
 
   @override
   Widget build(BuildContext context) {
@@ -231,6 +240,45 @@ class _LiveNotesBoxState extends State<LiveNotesBox> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Saving / saved / failed line for a workout that is not on live sync.
+class WorkoutSaveStatusLine extends StatelessWidget {
+  const WorkoutSaveStatusLine({
+    super.key,
+    required this.saving,
+    required this.saved,
+    required this.failed,
+  });
+
+  final bool saving;
+  final bool saved;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = AppColors.statusYellow;
+    final text = failed
+        ? "Couldn't save — your sets are still on this phone."
+        : saving
+            ? "Saving…"
+            : saved
+                ? "Saved"
+                : "";
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const Key("workout-save-status"),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: failed ? gold : AppColors.txt,
+        ),
+      ),
     );
   }
 }

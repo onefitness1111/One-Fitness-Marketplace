@@ -83,7 +83,8 @@ class _WeightLoggingSettingsSheetState
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: CrispEntrance(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -159,6 +160,32 @@ class _WeightLoggingSettingsSheetState
             ),
             const SizedBox(height: 10),
             _ToggleBlock(
+              label: "Bar weight",
+              child: Wrap(
+                key: const Key("bar-weight-toggle"),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final size in selectableBarWeightsLb)
+                    ChoiceChip(
+                      key: Key("bar-weight-${size.round()}"),
+                      label: Text("${formatLoggedWeight(size)} lb"),
+                      selected: (prefs.barWeightLb - size).abs() < 0.01,
+                      selectedColor: AppColors.gold.withValues(alpha: 0.16),
+                      backgroundColor: AppColors.card,
+                      side: BorderSide(color: AppColors.line),
+                      labelStyle: TextStyle(
+                        color: AppColors.txt,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                      onSelected: (_) => _save(prefs.copyWith(barWeightLb: size)),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            _ToggleBlock(
               label: "Bilateral Dumbbells",
               child: SegmentedToggle(
                 key: const Key("dumbbell-mode-toggle"),
@@ -180,6 +207,7 @@ class _WeightLoggingSettingsSheetState
               ),
             ),
           ],
+        ),
         ),
       ),
     );

@@ -2,10 +2,9 @@
 // Only the owner can start generation. A second build for the same client
 // is refused, and success is returned only after the draft is read back.
 // The draft itself is unchanged.
-// Drafts a client's first workout program with Claude once both intake
-// forms (Personal Training + Physical Assessment) are complete. Called
-// fire-and-forget from IntakeArea.jsx's saveAssessment the moment the
-// second of the two completes. The result is NEVER visible to the client
+// Drafts a client's first workout program with Claude once the Personalized
+// Training Intake is complete. Physical Assessment is optional extra context
+// and never blocks generation. The result is NEVER visible to the client
 // directly — it's written into client_records.data.savedPrograms as
 // { source: "ai", status: "draft" }, which trg_prevent_client_ai_draft_self_approve
 // (schema_phase19_ai_draft_lock.sql) stops a client from ever flipping to

@@ -209,7 +209,7 @@ void main() {
       expect(edited.programs.single.programDays, hasLength(3));
     });
 
-    test("the library row the program came from is the one that changes", () {
+    test("a client's assigned copy does not rewrite the library template", () {
       final clientProgram = split(three, id: "client-copy", sourceLibraryId: "lib");
       final libraryRow = split(three, id: "lib");
       final edited = applyProgramEdit(
@@ -221,8 +221,7 @@ void main() {
 
       expect(edited.programs.single.id, "client-copy");
       expect(edited.programs.single.programDays, hasLength(4));
-      expect(edited.libraryUpdate!.id, "lib");
-      expect(edited.libraryUpdate!.programDays, hasLength(4));
+      expect(edited.libraryUpdate, isNull);
       expect(libraryAfter([libraryRow], edited.libraryUpdate).map((p) => p.id), ["lib"]);
     });
   });
