@@ -4,6 +4,7 @@ import "package:lucide_flutter/lucide_flutter.dart";
 import "../../core/motion/crisp_entrance.dart";
 import "../../core/motion/motion.dart";
 import "../../core/motion/tactile_press.dart";
+import "../../core/programs/superset_blocks.dart";
 import "../../core/theme/app_colors.dart";
 import "../../core/widgets/tap_highlight.dart";
 import "../../data/models/exercise_prescription.dart";
@@ -64,7 +65,8 @@ int workoutLoggedSetCount({
 }
 
 /// Scannable Full List of the day's exercises. Each row jumps back into
-/// Single View on that exact movement.
+/// Single View. Consecutive partners that share a `supersetId` sit in one
+/// group, and tapping any of them opens that whole block.
 class WorkoutFullList extends StatelessWidget {
   const WorkoutFullList({
     super.key,
@@ -83,14 +85,96 @@ class WorkoutFullList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final steps = groupWorkoutSteps(exercises);
+    final currentStep = workoutStepIndexForExercise(
+      steps,
+      exercises.isEmpty ? 0 : currentIndex.clamp(0, exercises.length - 1),
+    );
     return Column(
       key: const Key("workout-full-list"),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < exercises.length; i++)
+        for (var s = 0; s < steps.length; s++)
           CrispEntrance(
-            index: i,
+            index: steps[s].start,
             child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: steps[s].isSuperset
+                  ? _FullListSupersetGroup(
+                      exercises: exercises,
+                      shownOf: shownOf,
+                      sessionData: sessionData,
+                      step: steps[s],
+                      currentIndex: currentIndex,
+                      blockCurrent: s == currentStep,
+                      onOpenExercise: onOpenExercise,
+                    )
+                  : WorkoutFullListRow(
+                      index: steps[s].start,
+                      exercise: shownOf(exercises[steps[s].start]),
+                      sessionData: sessionData,
+                      current: steps[s].start == currentIndex,
+                      onTap: () => onOpenExercise(steps[s].start),
+                    ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Consecutive Full List rows that belong to one programmed superset.
+class _FullListSupersetGroup extends StatelessWidget {
+  const _FullListSupersetGroup({
+    required this.exercises,
+    required this.shownOf,
+    required this.sessionData,
+    required this.step,
+    required this.currentIndex,
+    required this.blockCurrent,
+    required this.onOpenExercise,
+  });
+
+  final List<ExercisePrescription> exercises;
+  final ExercisePrescription Function(ExercisePrescription exercise) shownOf;
+  final Map<String, SetDraft> sessionData;
+  final WorkoutStep step;
+  final int currentIndex;
+  final bool blockCurrent;
+  final ValueChanged<int> onOpenExercise;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      key: Key("full-list-superset-${step.start}"),
+      duration: motionDurationOf(context, motionLuxury),
+      curve: motionLuxuryCurve,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: blockCurrent ? kWorkoutGoldHint : AppColors.line,
+          width: blockCurrent ? 1.2 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+            child: Text(
+              workoutSupersetLabel(step.length),
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: kWorkoutGoldHint,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          for (var i = step.start; i <= step.end; i++)
+            Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: WorkoutFullListRow(
                 index: i,
@@ -100,8 +184,8 @@ class WorkoutFullList extends StatelessWidget {
                 onTap: () => onOpenExercise(i),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
